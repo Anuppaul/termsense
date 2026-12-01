@@ -31,6 +31,11 @@ enum Command {
         /// Executable name or path; diagnostic text is read from stdin.
         program: String,
     },
+    /// Preview a privacy-safe search query without making network requests.
+    ResearchPreview {
+        /// Executable name or path; diagnostic text is read from stdin.
+        program: String,
+    },
     /// Report the diagnostic engine's current capabilities.
     Status,
     /// Check whether the diagnostic engine can run.
@@ -81,11 +86,20 @@ fn run(cli: Cli) -> Result<(), String> {
                 serde_json::to_string(&result).map_err(|e| e.to_string())?
             );
         }
+        Command::ResearchPreview { program } => {
+            let output = read_diagnostic_input()?;
+            let result = diagnosis::web_query::preview(&program, &output)?;
+            println!(
+                "{}",
+                serde_json::to_string(&result).map_err(|e| e.to_string())?
+            );
+        }
         Command::Status => {
             println!("TermSense {}", env!("CARGO_PKG_VERSION"));
             println!("platform: linux");
             println!("engine: deterministic diagnostics");
             println!("knowledge retrieval: lexical (offline)");
+            println!("web research: offline query preview only");
             println!("network required: no");
             println!("automatic capture: unavailable");
             println!("AI inference: unavailable");
