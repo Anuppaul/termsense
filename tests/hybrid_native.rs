@@ -39,3 +39,17 @@ fn native_model_rejects_wrong_length() {
     assert!(!output.status.success());
     assert!(output.stdout.is_empty());
 }
+
+
+#[test]
+fn investigation_uses_local_context_without_subprocess_or_repair() {
+    let result = invoke(&["investigate", "cat", "--status", "1"], "Permission denied");
+    assert_eq!(result["diagnosis"]["selected_issue"], "system.permission_denied");
+    assert_eq!(result["subprocesses_executed"], false);
+    assert_eq!(result["network_used"], false);
+    assert_eq!(result["repair_executed"], false);
+    let success = invoke(&["investigate", "cat", "--status", "0"], "Permission denied");
+    assert!(success["system"].is_null());
+    assert!(success["runtime"].is_null());
+    assert!(success["executable"].is_null());
+}
