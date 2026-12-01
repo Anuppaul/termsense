@@ -1,0 +1,106 @@
+//! Orchestrate existing diagnostic stages without promoting experimental evidence.
+use super::{context, hybrid, local_snapshot, reasoning, research, system_context, web_query};
+use serde::Serialize;
+use serde_json::Value;
+use std::ffi::OsString;
+use std::path::Path;
+
+pub struct Options<'a> {
+    pub model: Option<&'a Path>,
+    pub local: bool,
+    pub provider: research::Provider,
+    pub approved_query: Option<&'a str>,
+}
+
+#[derive(Serialize)]
+pub struct Report {
+    schema_version: u32,
+    pub diagnosis: reasoning::Report,
+    hybrid: Option<hybrid::Report>,
+    local_snapshot: Option<local_snapshot::Report>,
+    pub research_query: Option<String>,
+    research_status: &'static str,
+    research_evidence: Option<Value>,
+    research_assessment: Option<context::Report>,
+    warnings: Vec<&'static str>,
+    network_attempted: bool,
+    repair_executed: bool,
+    confirmed_cause: bool,
+}
+
+pub fn run(program: &str, status: i32, text: &str, complete: bool, arguments: &[OsString],
+           options: Options<'_>) -> Report {
+    let diagnosis = reasoning::analyze(program, status, text, complete, arguments, false);
+    let mut report = Report { schema_version: 1, diagnosis, hybrid: None, local_snapshot: None,
+        research_query: None, research_status: "not_applicable", research_evidence: None,
+        research_assessment: None, warnings: Vec::new(), network_attempted: false,
+        repair_executed: false, confirmed_cause: false };
+    if !matches!(report.diagnosis.outcome, reasoning::Outcome::Unknown | reasoning::Outcome::PossibleIssue) {
+        return report;
+    }
+    match hybrid::analyze(program, status, text, complete, options.model) {
+        Ok(value) => report.hybrid = Some(value),
+        Err(_) => {
+            report.warnings.push("Experimental model or knowledge unavailable; deterministic report preserved.");
+            if options.model.is_some() {
+                report.hybrid = hybrid::analyze(program, status, text, complete, None).ok();
+            }
+        }
+    }
+    if options.local {
+        report.local_snapshot = Some(local_snapshot::inspect(program, status, text, complete, arguments));
+    }
+    // Only a unique production issue may authorize a fixed public query.
+    // Neither neural nor draft candidates may decide what leaves the device.
+    let Some(selected) = report.diagnosis.selected_issue.as_deref() else {
+        report.research_status = "no_unique_production_issue";
+        return report;
+    };
+    let Ok(preview) = web_query::preview(program, text) else {
+        report.research_status = "query_unavailable";
+        return report;
+    };
+    if preview.issue_id() != Some(selected) {
+        report.research_status = "query_unavailable";
+        return report;
+    }
+    let Some(query) = preview.public_query() else {
+        report.research_status = "query_unavailable";
+        return report;
+    };
+    report.research_query = Some(query.to_owned());
+    if options.approved_query != Some(query) {
+        report.research_status = if options.approved_query.is_some() { "approval_mismatch" } else { "approval_required" };
+        return report;
+    }
+    let Ok(request) = research::prepare(options.provider, query, true) else {
+        report.research_status = "request_rejected";
+        return report;
+    };
+    report.network_attempted = true;
+    let evidence = match options.provider {
+        research::Provider::Github => research::execute(options.provider, &request)
+            .and_then(|value| serde_json::to_value(value).map_err(|_| "Serialization failed".to_owned())),
+        _ => research::execute_solutions(options.provider, &request),
+    };
+    match evidence {
+        Ok(value) => {
+            report.research_status = "unverified_evidence_received";
+            if options.local && !matches!(options.provider, research::Provider::Github) {
+                if let Ok(system) = system_context::local() {
+                    if let (Some(os), Some(version)) = (system.os, system.os_version) {
+                        if let Ok(bytes) = serde_json::to_vec(&value) {
+                            report.research_assessment = context::assess(&os, &version, query, &bytes).ok();
+                        }
+                    }
+                }
+                if report.research_assessment.is_none() {
+                    report.warnings.push("Compatibility assessment unavailable; review source manually.");
+                }
+            }
+            report.research_evidence = Some(value);
+        }
+        Err(_) => report.research_status = "research_failed",
+    }
+    report
+}
