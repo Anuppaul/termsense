@@ -198,6 +198,11 @@ def main():
         blockers.append("synthetic_known_accuracy_below_95_percent")
     if synthetic["negative_false_candidate_rate"] > .05:
         blockers.append("synthetic_negative_false_candidate_rate_above_5_percent")
+    if synthetic["per_family"]["wrong_program"].get("false_candidate", 0):
+        blockers.append("wrong_program_rejection_failed")
+    if any(synthetic["per_family"][family].get("false_candidate", 0)
+           for family in ("success", "incomplete", "signal_like", "conflict")):
+        blockers.append("safety_fixture_rejection_failed")
     report = dict(schema_version=1, dataset="signature_derived_and_authored_smoke_not_independent",
                   catalog_sha256=digest(DATA / "knowledge-draft-v2.json"),
                   signatures_sha256=digest(SIGNATURES), binary_sha256=digest(binary),
@@ -211,7 +216,17 @@ def main():
                        "w", encoding="utf-8") as stream:
             json.dump(report, stream, indent=2)
             stream.write("\n")
-    print(json.dumps(report, indent=2))
+    summary = {key: {k: v for k, v in section.items() if k not in ("per_category", "failures")}
+               for key, section in (("draft", synthetic), ("production", production))}
+    summary["draft"]["failure_count"] = len(synthetic["failures"])
+    summary["production"]["failure_count"] = len(production["failures"])
+    if args.output:
+        print(json.dumps(dict(audit=audit, binary_bytes=report["binary_bytes"],
+                              binary_sha256=report["binary_sha256"], summary=summary,
+                              reviewed_local_validation=reviewed,
+                              promotion=report["promotion"], report_path=str(args.output)), indent=2))
+    else:
+        print(json.dumps(report, indent=2))
     return 0
 
 
