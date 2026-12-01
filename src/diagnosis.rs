@@ -8,6 +8,7 @@ mod knowledge;
 pub mod package_context;
 pub mod research;
 pub mod retrieval;
+pub mod runtime_context;
 pub mod solutions;
 pub mod software_context;
 pub mod system_context;
