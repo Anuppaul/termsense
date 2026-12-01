@@ -57,6 +57,13 @@ enum Command {
         #[arg(long)]
         query: Option<String>,
     },
+    /// Link saved Stack Exchange questions and answers without network access.
+    ResearchSolutions {
+        #[arg(long, value_enum)]
+        provider: diagnosis::research::Provider,
+        #[arg(long)]
+        query: String,
+    },
     /// Report the diagnostic engine's current capabilities.
     Status,
     /// Check whether the diagnostic engine can run.
@@ -148,6 +155,16 @@ fn run(cli: Cli) -> Result<(), String> {
                 "{}",
                 serde_json::to_string(&report).map_err(|e| e.to_string())?
             );
+        }
+        Command::ResearchSolutions { provider, query } => {
+            use std::io::Read;
+            let mut bytes = Vec::new();
+            std::io::stdin()
+                .lock()
+                .take((diagnosis::solutions::MAX_INPUT + 1) as u64)
+                .read_to_end(&mut bytes)
+                .map_err(|_| "Unable to read solution input".to_string())?;
+            println!("{}", diagnosis::solutions::discover(provider, &query, &bytes)?);
         }
         Command::Status => {
             println!("TermSense {}", env!("CARGO_PKG_VERSION"));
