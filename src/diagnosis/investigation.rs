@@ -106,12 +106,12 @@ fn file_operand(program: &str, arguments: &[OsString]) -> Option<String> {
     quote(operand)
 }
 
-pub(super) fn inspect(id: &str, program: &str, arguments: &[OsString], text: &str) -> Investigation {
+pub(super) fn inspect_with_context(id: &str, program: &str, arguments: &[OsString], text: &str, local_context: bool) -> Investigation {
     let mut result = Investigation::default();
     match id {
         "git.repository_missing" | "git.upstream_missing" | "git.dirty_worktree"
         | "git.unrelated_histories" => {
-            result.observations.push(git_observation());
+            if local_context { result.observations.push(git_observation()); }
             result.command = Some(match id {
                 "git.upstream_missing" => "git branch -vv",
                 "git.dirty_worktree" => "git status --short",
@@ -120,11 +120,11 @@ pub(super) fn inspect(id: &str, program: &str, arguments: &[OsString], text: &st
         }
         "python.module_missing" | "python.import_symbol_missing" | "python.circular_import"
         | "python.externally_managed" => {
-            result.observations.push(if env_present("VIRTUAL_ENV") || env_present("CONDA_PREFIX") {
+            if local_context { result.observations.push(if env_present("VIRTUAL_ENV") || env_present("CONDA_PREFIX") {
                 "A virtual-environment marker is set; the actual interpreter environment is not verified."
             } else {
                 "No VIRTUAL_ENV or CONDA_PREFIX marker is set; the actual interpreter environment remains unknown."
-            });
+            }); }
             result.command = match program {
                 "python" => Some("python -m pip --version".to_owned()),
                 "python3" => Some("python3 -m pip --version".to_owned()),
@@ -145,7 +145,7 @@ pub(super) fn inspect(id: &str, program: &str, arguments: &[OsString], text: &st
             }
         }
         "apt.package_unavailable" => {
-            result.observations.push(package_observation(arguments));
+            if local_context { result.observations.push(package_observation(arguments)); }
             result.command = Some(match package_name(arguments) {
                 Some(name) => format!("apt-cache policy -- '{name}'"),
                 None => "apt-cache policy".to_owned(),
@@ -154,15 +154,15 @@ pub(super) fn inspect(id: &str, program: &str, arguments: &[OsString], text: &st
             result.risk = Some("Repository or package changes modify system state.");
         }
         "docker.daemon_unavailable" => {
-            result.observations.push(docker_observation());
+            if local_context { result.observations.push(docker_observation()); }
             result.command = Some("docker context show".to_owned());
         }
         "systemd.unit_missing" => {
-            result.observations.push(if Path::new("/run/systemd/system").is_dir() {
+            if local_context { result.observations.push(if Path::new("/run/systemd/system").is_dir() {
                 "A systemd runtime directory exists; manager reachability is not verified."
             } else {
                 "The conventional systemd runtime directory was not detected; manager state is uncertain."
-            });
+            }); }
             result.command = Some("systemctl --no-pager list-unit-files".to_owned());
         }
         "storage.allocation_failed" => result.command = Some("df -h . && df -i .".to_owned()),
@@ -179,6 +179,11 @@ pub(super) fn inspect(id: &str, program: &str, arguments: &[OsString], text: &st
         "shell.command_not_found" => result.command = Some("printf '%s\\n' \"$PATH\"".to_owned()),
         _ => {}
     }
+    if local_context && id == "filesystem.path_missing" {
+        if let Some(observation) = super::terminal_capture::missing_path_observation(program, arguments) {
+            result.observations.push(observation);
+        }
+    }
     result
 }
 
@@ -194,8 +199,8 @@ mod tests {
     }
     #[test]
     fn python_suggestion_uses_known_interpreter_only() {
-        assert_eq!(inspect("python.module_missing", "python3", &[], "").command.as_deref(), Some("python3 -m pip --version"));
-        assert!(inspect("python.module_missing", "arbitrary;command", &[], "").command.is_none());
+        assert_eq!(inspect_with_context("python.module_missing", "python3", &[], "", false).command.as_deref(), Some("python3 -m pip --version"));
+        assert!(inspect_with_context("python.module_missing", "arbitrary;command", &[], "", false).command.is_none());
     }
     #[test]
     fn dynamic_entities_are_constrained() {
@@ -208,7 +213,7 @@ mod tests {
     }
     #[test]
     fn unsupported_issue_has_no_invented_action() {
-        let report = inspect("unknown", "custom", &[], "");
+        let report = inspect_with_context("unknown", "custom", &[], "", false);
         assert!(report.observations.is_empty());
         assert!(report.command.is_none());
     }
