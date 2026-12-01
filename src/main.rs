@@ -42,6 +42,25 @@ enum Command {
         #[arg(long)]
         local_context: bool,
     },
+    /// Combine diagnostic, experimental and explicitly approved research stages.
+    Troubleshoot {
+        program: String,
+        #[arg(long)]
+        status: i32,
+        #[arg(long)]
+        incomplete: bool,
+        #[arg(long)]
+        local: bool,
+        #[arg(long)]
+        model: Option<std::path::PathBuf>,
+        #[arg(long, value_enum, default_value = "ask-ubuntu")]
+        provider: diagnosis::research::Provider,
+        /// Authorize only this exact fixed public query.
+        #[arg(long)]
+        approve_query: Option<String>,
+        #[arg(last = true)]
+        arguments: Vec<std::ffi::OsString>,
+    },
     /// Run experimental native V1 inference using an explicitly supplied model.
     NeuralPredict {
         program: String,
@@ -213,6 +232,15 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             );
             println!("{}", serde_json::to_string(&report).map_err(|e| e.to_string())?);
         }
+        Command::Troubleshoot { program, status, incomplete, local, model, provider, approve_query, arguments } => {
+            if !(0..=255).contains(&status) {
+                return Err("shell exit status must be between 0 and 255".into());
+            }
+            let output = read_diagnostic_input()?;
+            let report = diagnosis::troubleshoot::run(&program, status, &output, !incomplete, &arguments,
+                diagnosis::troubleshoot::Options { model: model.as_deref(), local, provider, approved_query: approve_query.as_deref() });
+            println!("{}", serde_json::to_string(&report).map_err(|e| e.to_string())?);
+        }
         Command::NeuralPredict { program, status, model, incomplete } => {
             if !(0..=255).contains(&status) {
                 return Err("shell exit status must be between 0 and 255".into());
@@ -379,6 +407,7 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             println!("platform: linux");
             println!("engine: deterministic diagnostics");
             println!("structured reasoning: available (analyze)");
+            println!("unified troubleshooting: available (troubleshoot); research requires exact query approval");
             println!("knowledge retrieval: lexical (offline)");
             println!("draft knowledge: experimental isolated retrieval (draft-retrieve, knowledge-audit)");
             println!("web research: live HTTPS (opt-in)");
