@@ -190,6 +190,9 @@ _termsense_dev_eligible() {
         apt)
             [[ $# == 2 && $1 == show && $2 != -* && -n $2 ]]
             ;;
+        cargo)
+            [[ $# == 1 && ( $1 == check || $1 == build ) ]]
+            ;;
         docker)
             [[ $# == 1 && ( $1 == ps || $1 == version || $1 == info ) ]]
             ;;
@@ -220,7 +223,7 @@ termsense_watch_dev() {
     if [[ ${_termsense_dev_active:-0} == 1 ]]; then return 0; fi
     declare -gA _termsense_dev_defs=()
     local name
-    for name in git python python3 node apt docker systemctl; do
+    for name in git python python3 node apt cargo docker systemctl; do
         if alias "$name" >/dev/null 2>&1 || declare -F "$name" >/dev/null ||
            ! type -P "$name" >/dev/null; then
             continue
@@ -231,6 +234,7 @@ termsense_watch_dev() {
             python3) function python3 { _termsense_dev_command python3 "$@"; } ;;
             node) function node { _termsense_dev_command node "$@"; } ;;
             apt) function apt { _termsense_dev_command apt "$@"; } ;;
+            cargo) function cargo { _termsense_dev_command cargo "$@"; } ;;
             docker) function docker { _termsense_dev_command docker "$@"; } ;;
             systemctl) function systemctl { _termsense_dev_command systemctl "$@"; } ;;
         esac
