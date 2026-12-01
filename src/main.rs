@@ -53,6 +53,9 @@ enum Command {
     ResearchNormalize {
         #[arg(long, value_enum)]
         provider: diagnosis::research::Provider,
+        /// Optional local query used to rank evidence; no network access.
+        #[arg(long)]
+        query: Option<String>,
     },
     /// Report the diagnostic engine's current capabilities.
     Status,
@@ -132,7 +135,7 @@ fn run(cli: Cli) -> Result<(), String> {
                 );
             }
         }
-        Command::ResearchNormalize { provider } => {
+        Command::ResearchNormalize { provider, query } => {
             use std::io::Read;
             let mut bytes = Vec::new();
             std::io::stdin()
@@ -140,7 +143,7 @@ fn run(cli: Cli) -> Result<(), String> {
                 .take((diagnosis::evidence::MAX_RESPONSE + 1) as u64)
                 .read_to_end(&mut bytes)
                 .map_err(|_| "Unable to read provider response".to_string())?;
-            let report = diagnosis::evidence::normalize(provider, &bytes)?;
+            let report = diagnosis::evidence::normalize(provider, &bytes, query.as_deref())?;
             println!(
                 "{}",
                 serde_json::to_string(&report).map_err(|e| e.to_string())?
