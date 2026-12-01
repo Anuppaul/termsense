@@ -37,9 +37,11 @@ termsense_enable() {
 
 _termsense_prompt() {
     local rc=$?
+    # Generic status notices are opt-in: a prompt cannot reliably determine
+    # whether a nested command already rendered a diagnosis.
     # Status alone cannot identify the failed command or its cause.
     # No inference on expected status 1, interrupts, or ambiguous signals.
-    if [[ ${TERMSENSE_STATUS_NOTICE:-auto} != never ]] && (( rc >= 2 && rc <= 128 )); then
+    if [[ ${TERMSENSE_STATUS_NOTICE:-never} == always ]] && (( rc >= 2 && rc <= 128 )); then
         if [[ ${TERMSENSE_COLOR:-auto} == always ||
               ( ${TERMSENSE_COLOR:-auto} != never && ! -v NO_COLOR && ${TERM:-} != dumb && -t 2 ) ]]; then
             printf '\033[1;36mTermSense: shell exit %d; stderr unavailable, cause not determined.\033[0m\n' "$rc" >&2
