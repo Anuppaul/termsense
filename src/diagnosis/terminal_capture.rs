@@ -156,6 +156,15 @@ fn render(program: &str, arguments: &[OsString], status: u8, capture: Capture) {
             if report.outcome == Outcome::ConflictingEvidence {
                 line("  Conflicting symptom candidates; recommendations withheld.");
             }
+            if report.outcome == Outcome::Unknown
+                && std::env::var("TERMSENSE_EXPERIMENTAL").as_deref() == Ok("1")
+            {
+                if let Ok(draft) = super::draft_knowledge::retrieve(program, i32::from(status), text, true) {
+                    if let Some(id) = draft.unique_id() {
+                        line(&format!("  Experimental draft candidate: {id} (unreviewed; no repair recommendation)."));
+                    }
+                }
+            }
             line("  For additional evidence, use the manual research-preview command with sanitized error text; network research requires approval.");
         }
         Outcome::PossibleIssue => {
