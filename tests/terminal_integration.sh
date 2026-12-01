@@ -8,7 +8,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 
 # Run in a disposable interactive shell; no real rc or history file.
-HISTFILE=/dev/null bash --noprofile --norc -ic '
+if HISTFILE=/dev/null bash --noprofile --norc -ic '
     unset PROMPT_COMMAND
     source "$TS_TEST_INTEGRATION" || exit 11
     termsense_enable "$TS_TEST_BINARY" || exit 12
@@ -27,7 +27,14 @@ HISTFILE=/dev/null bash --noprofile --norc -ic '
     termsense_disable || exit 20
     ! declare -F cat >/dev/null || exit 21
     ! declare -p PROMPT_COMMAND >/dev/null 2>&1 || exit 22
-' >"$tmp/out" 2>"$tmp/err"
+' >"$tmp/out" 2>"$tmp/err"; then
+    :
+else
+    rc=$?
+    printf 'Bash integration scenario 1 failed: exit %s\n' "$rc" >&2
+    cat "$tmp/err" >&2
+    exit "$rc"
+fi
 grep -Fq 'shell exit 42; stderr unavailable' "$tmp/err"
 grep -Fq 'filesystem.path_missing (not confirmed)' "$tmp/err"
 test "$(grep -c '^TermSense:' "$tmp/err")" -eq 2
@@ -42,9 +49,17 @@ HISTFILE=/dev/null bash --noprofile --norc -ic '
     alias cat | grep -q custom || exit 35
     termsense_disable || exit 36
     [[ ${#PROMPT_COMMAND[@]} == 2 && ${PROMPT_COMMAND[0]} == : && ${PROMPT_COMMAND[1]} == true ]] || exit 37
+    unset PROMPT_COMMAND
     PROMPT_COMMAND=":"
     termsense_enable "$TS_TEST_BINARY" || exit 38
     termsense_disable || exit 39
     [[ $(declare -p PROMPT_COMMAND) == "declare -- PROMPT_COMMAND=\":\"" ]] || exit 40
-' >"$tmp/out2" 2>"$tmp/err2"
+' >"$tmp/out2" 2>"$tmp/err2"; then
+    :
+else
+    rc=$?
+    printf 'Bash integration scenario 2 failed: exit %s\n' "$rc" >&2
+    cat "$tmp/err2" >&2
+    exit "$rc"
+fi
 printf '%s\n' 'Interactive Bash integration: PASS'
