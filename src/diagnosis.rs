@@ -24,39 +24,62 @@ pub struct Diagnosis {
 }
 
 pub fn classify(program: &str, status: i32, output: &str) -> Diagnosis {
-    let (kind, explanation) = if status == 0 {
-        (Kind::Success, "The supplied exit status indicates success.")
-    } else if program == "grep" && status == 1 && output.trim().is_empty() {
-        (Kind::ExpectedNonMatch, "grep found no matching lines.")
-    } else if status == 127 && output.contains("command not found") {
-        (
-            Kind::CommandNotFound,
-            "The shell reported a missing command; check command spelling, PATH and installation.",
-        )
-    } else if program == "git" && output.contains("has no upstream branch") {
-        (
-            Kind::GitUpstreamMissing,
-            "Git reported an absent upstream; inspect the current branch and configured remotes.",
-        )
-    } else if matches!(program, "apt" | "apt-get") && output.contains("Unable to locate package") {
-        (Kind::AptPackageUnavailable, "APT could not locate a package; inspect spelling, configured repositories and local indexes.")
-    } else if output.contains("Permission denied") {
-        (Kind::PermissionDenied, "A permission error was reported; inspect the relevant resource and effective permissions.")
-    } else if output.contains("No space left on device") {
-        (
-            Kind::DiskFull,
-            "A storage allocation failed; inspect available blocks, inodes and quotas.",
-        )
-    } else {
-        (
-            Kind::Unknown,
-            "Insufficient evidence to classify this outcome.",
-        )
-    };
-    Diagnosis {
+    let result = |kind, explanation| Diagnosis {
         kind,
         explanation,
         confirmed_cause: false,
+    };
+
+    if status == 0 {
+        return result(Kind::Success, "The supplied exit status indicates success.");
+    }
+    // A shell status above 128 can denote signal termination, but an
+    // application can also return it explicitly. Do not infer either cause.
+    if !(1..=128).contains(&status) {
+        return result(Kind::Unknown, "Ambiguous or invalid command exit status.");
+    }
+    if program == "grep" && status == 1 && output.trim().is_empty() {
+        return result(Kind::ExpectedNonMatch, "grep found no matching lines.");
+    }
+
+    let candidates = [
+        (
+            status == 127 && output.contains("command not found"),
+            Kind::CommandNotFound,
+            "The shell reported a missing command; check command spelling, PATH and installation.",
+        ),
+        (
+            program == "git" && output.contains("has no upstream branch"),
+            Kind::GitUpstreamMissing,
+            "Git reported an absent upstream; inspect the current branch and configured remotes.",
+        ),
+        (
+            matches!(program, "apt" | "apt-get") && output.contains("Unable to locate package"),
+            Kind::AptPackageUnavailable,
+            "APT could not locate a package; inspect spelling, configured repositories and local indexes.",
+        ),
+        (
+            output.contains("Permission denied"),
+            Kind::PermissionDenied,
+            "A permission error was reported; inspect the relevant resource and effective permissions.",
+        ),
+        (
+            output.contains("No space left on device"),
+            Kind::DiskFull,
+            "A storage allocation failed; inspect available blocks, inodes and quotas.",
+        ),
+    ];
+    let mut matches = candidates.into_iter().filter(|candidate| candidate.0);
+    match (matches.next(), matches.next()) {
+        (Some((_, kind, explanation)), None) => result(kind, explanation),
+        (Some(_), Some(_)) => result(
+            Kind::Unknown,
+            "Multiple error signatures were found; additional evidence is required.",
+        ),
+        _ => result(
+            Kind::Unknown,
+            "Insufficient evidence to classify this outcome.",
+        ),
     }
 }
 
