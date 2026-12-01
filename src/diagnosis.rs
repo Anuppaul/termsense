@@ -9,6 +9,7 @@ mod knowledge;
 pub mod package_context;
 pub mod research;
 pub mod retrieval;
+pub mod reasoning;
 pub mod runtime_context;
 pub mod solutions;
 pub mod software_context;
