@@ -2,6 +2,7 @@
 //! The artifact contains only fixed-size little-endian float32 arrays.
 use serde::{Deserialize, Serialize};
 use std::io::Read;
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 const BUCKETS: usize = 4096;
 const WIDTH: usize = 32;
@@ -51,13 +52,25 @@ fn feature_ids(program: &str, text: &str) -> Vec<usize> {
 
 impl Model {
     pub fn load(path: &Path) -> Result<Self, String> {
-        let metadata = std::fs::metadata(path).map_err(|_| "Cannot inspect model artifact")?;
+        // Open the actual object without following a final symlink or blocking
+        // on a FIFO. Validate the opened descriptor, not a separate path lookup.
+        let file = std::fs::OpenOptions::new().read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(path).map_err(|_| "Cannot open model artifact")?;
+        let metadata = file.metadata().map_err(|_| "Cannot inspect model artifact")?;
         if !metadata.is_file() || metadata.len() != SIZE as u64 {
             return Err("Invalid V1 artifact size or file type".into());
         }
         let mut bytes = Vec::with_capacity(SIZE);
-        std::fs::File::open(path).map_err(|_| "Cannot open model artifact")?
-            .take((SIZE+1) as u64).read_to_end(&mut bytes).map_err(|_| "Cannot read model artifact")?;
+        file.take((SIZE+1) as u64).read_to_end(&mut bytes).map_err(|_| "Cannot read model artifact")?;
+        // Pin the V1 artifact verified against the existing Python reference.
+        // Arbitrary retrained weights require a reviewed versioned update.
+        let expected = "645895c17dadfb9fc7aa27480c75e989289f4a8e199a410b99ccbbc996c52719";
+        let digest = ring::digest::digest(&ring::digest::SHA256, &bytes);
+        let actual = digest.as_ref().iter().map(|b| format!("{b:02x}")).collect::<String>();
+        if actual != expected {
+            return Err("Unrecognized V1 model digest; experimental inference withheld".into());
+        }
         if bytes.len() != SIZE || !bytes.starts_with(MAGIC) {
             return Err("Invalid V1 model format".into());
         }
