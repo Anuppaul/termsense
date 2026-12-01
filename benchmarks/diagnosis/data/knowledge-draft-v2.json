@@ -1,0 +1,471 @@
+{
+  "schema_version": 1,
+  "entries": [
+    {
+      "id": "filesystem.path_missing",
+      "programs": [
+        "cat",
+        "stat",
+        "python3",
+        "node"
+      ],
+      "symptom": "Path lookup failed",
+      "hypotheses": [
+        "Missing path component",
+        "dangling symbolic link"
+      ],
+      "verification": "Inspect the requested path and each parent component without modifying them",
+      "confusable": [
+        "filesystem.not_directory",
+        "system.permission_denied"
+      ],
+      "source": "https://man7.org/linux/man-pages/man2/open.2.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "filesystem.not_directory",
+      "programs": [
+        "cat",
+        "stat",
+        "python3",
+        "node"
+      ],
+      "symptom": "A path component is not a directory",
+      "hypotheses": [
+        "A regular file is used as a parent directory"
+      ],
+      "verification": "Inspect the type of each parent path component",
+      "confusable": [
+        "filesystem.path_missing",
+        "filesystem.is_directory"
+      ],
+      "source": "https://man7.org/linux/man-pages/man2/open.2.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "filesystem.is_directory",
+      "programs": [
+        "cat",
+        "head",
+        "tail",
+        "python3",
+        "node"
+      ],
+      "symptom": "A file operation received a directory",
+      "hypotheses": [
+        "The supplied path identifies a directory rather than the expected file"
+      ],
+      "verification": "Inspect the target file type and requested operation",
+      "confusable": [
+        "filesystem.not_directory",
+        "filesystem.path_missing"
+      ],
+      "source": "https://man7.org/linux/man-pages/man2/open.2.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "filesystem.already_exists",
+      "programs": [
+        "mkdir",
+        "ln",
+        "python3",
+        "node"
+      ],
+      "symptom": "Creation encountered an existing entry",
+      "hypotheses": [
+        "The requested destination already exists"
+      ],
+      "verification": "Inspect the destination type and whether exclusive creation was requested",
+      "confusable": [
+        "filesystem.path_missing",
+        "filesystem.read_only"
+      ],
+      "source": "https://man7.org/linux/man-pages/man2/mkdir.2.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "filesystem.symlink_loop",
+      "programs": [
+        "cat",
+        "stat"
+      ],
+      "symptom": "Symbolic link resolution failed",
+      "hypotheses": [
+        "A cyclic or excessively deep link chain"
+      ],
+      "verification": "Inspect link targets with a bounded traversal",
+      "confusable": [
+        "filesystem.path_missing",
+        "filesystem.name_too_long"
+      ],
+      "source": "https://man7.org/linux/man-pages/man7/path_resolution.7.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "filesystem.name_too_long",
+      "programs": [
+        "cat",
+        "stat"
+      ],
+      "symptom": "Path length exceeded a supported limit",
+      "hypotheses": [
+        "A component or complete path exceeds a filesystem or kernel limit"
+      ],
+      "verification": "Inspect component lengths and filesystem limits",
+      "confusable": [
+        "filesystem.symlink_loop",
+        "filesystem.path_missing"
+      ],
+      "source": "https://man7.org/linux/man-pages/man7/path_resolution.7.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "shell.argument_error",
+      "programs": [
+        "bash",
+        "ls",
+        "head",
+        "tail",
+        "sort",
+        "grep"
+      ],
+      "symptom": "Command argument rejected",
+      "hypotheses": [
+        "Unsupported option",
+        "invalid argument syntax"
+      ],
+      "verification": "Compare the argument with documentation for the installed executable version",
+      "confusable": [
+        "shell.syntax_error",
+        "shell.command_not_found"
+      ],
+      "source": "https://www.gnu.org/software/coreutils/manual/html_node/Common-options.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "shell.syntax_error",
+      "programs": [
+        "bash"
+      ],
+      "symptom": "Shell parser rejected input",
+      "hypotheses": [
+        "Unclosed quotation",
+        "malformed compound command"
+      ],
+      "verification": "Inspect syntax without executing the script",
+      "confusable": [
+        "shell.expansion_error",
+        "shell.argument_error"
+      ],
+      "source": "https://www.gnu.org/software/bash/manual/html_node/Shell-Syntax.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "shell.invalid_identifier",
+      "programs": [
+        "bash"
+      ],
+      "symptom": "Invalid shell variable identifier",
+      "hypotheses": [
+        "Variable name violates shell identifier rules"
+      ],
+      "verification": "Inspect the identifier supplied to the shell builtin",
+      "confusable": [
+        "shell.syntax_error",
+        "shell.expansion_error"
+      ],
+      "source": "https://www.gnu.org/software/bash/manual/html_node/Shell-Parameters.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "shell.expansion_error",
+      "programs": [
+        "bash"
+      ],
+      "symptom": "Shell expansion failed",
+      "hypotheses": [
+        "Unset variable under nounset",
+        "invalid parameter expansion"
+      ],
+      "verification": "Inspect shell options and variable presence without exposing values",
+      "confusable": [
+        "shell.syntax_error",
+        "shell.invalid_identifier"
+      ],
+      "source": "https://www.gnu.org/software/bash/manual/html_node/Shell-Parameter-Expansion.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "shell.command_not_found",
+      "programs": [
+        "bash"
+      ],
+      "symptom": "Executable lookup failed",
+      "hypotheses": [
+        "Executable absent",
+        "PATH omission",
+        "misspelled name"
+      ],
+      "verification": "Inspect executable lookup and PATH directories",
+      "confusable": [
+        "shell.interpreter_missing",
+        "system.permission_denied"
+      ],
+      "source": "https://www.gnu.org/software/bash/manual/html_node/Command-Search-and-Execution.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "git.repository_missing",
+      "programs": [
+        "git"
+      ],
+      "symptom": "Git repository discovery failed",
+      "hypotheses": [
+        "Current directory lies outside a repository",
+        "repository metadata missing"
+      ],
+      "verification": "Inspect repository discovery and working directory",
+      "confusable": [
+        "git.reference_missing",
+        "git.upstream_missing"
+      ],
+      "source": "https://git-scm.com/docs/git-rev-parse",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "python.module_missing",
+      "programs": [
+        "python",
+        "python3",
+        "pytest"
+      ],
+      "symptom": "Python module lookup failed",
+      "hypotheses": [
+        "Module absent from active environment",
+        "import path mismatch"
+      ],
+      "verification": "Inspect active interpreter and module search path",
+      "confusable": [
+        "python.import_symbol_missing",
+        "python.circular_import"
+      ],
+      "source": "https://docs.python.org/3/library/exceptions.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "python.import_symbol_missing",
+      "programs": [
+        "python",
+        "python3"
+      ],
+      "symptom": "Import could not resolve a requested symbol",
+      "hypotheses": [
+        "Symbol absent from module",
+        "incompatible API",
+        "partially initialized module"
+      ],
+      "verification": "Inspect module origin and exported symbol without importing untrusted code",
+      "confusable": [
+        "python.module_missing",
+        "python.circular_import"
+      ],
+      "source": "https://docs.python.org/3/library/exceptions.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "python.syntax_error",
+      "programs": [
+        "python",
+        "python3"
+      ],
+      "symptom": "Python parser rejected source",
+      "hypotheses": [
+        "Invalid syntax",
+        "indentation mismatch",
+        "incompatible syntax version"
+      ],
+      "verification": "Inspect parser location and interpreter version",
+      "confusable": [
+        "python.type_error",
+        "python.value_error"
+      ],
+      "source": "https://docs.python.org/3/library/exceptions.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "python.type_error",
+      "programs": [
+        "python",
+        "python3"
+      ],
+      "symptom": "Operation received an incompatible object type",
+      "hypotheses": [
+        "Unsupported operand or call",
+        "incompatible argument type"
+      ],
+      "verification": "Inspect traceback location and expected operand or argument types",
+      "confusable": [
+        "python.value_error",
+        "python.syntax_error"
+      ],
+      "source": "https://docs.python.org/3/library/exceptions.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "python.value_error",
+      "programs": [
+        "python",
+        "python3"
+      ],
+      "symptom": "Operation rejected an argument value",
+      "hypotheses": [
+        "Value outside accepted domain or conversion format"
+      ],
+      "verification": "Inspect the operation's value contract and sanitized input shape",
+      "confusable": [
+        "python.type_error",
+        "python.syntax_error"
+      ],
+      "source": "https://docs.python.org/3/library/exceptions.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "node.module_missing",
+      "programs": [
+        "node",
+        "npm",
+        "pnpm"
+      ],
+      "symptom": "JavaScript module resolution failed",
+      "hypotheses": [
+        "Dependency missing",
+        "incorrect module path or package exports"
+      ],
+      "verification": "Inspect module specifier, package metadata and dependency presence",
+      "confusable": [
+        "node.esm_incompatible",
+        "node.type_error"
+      ],
+      "source": "https://nodejs.org/api/modules.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "node.type_error",
+      "programs": [
+        "node"
+      ],
+      "symptom": "JavaScript operation rejected a value type",
+      "hypotheses": [
+        "Invalid call target",
+        "property access on null or undefined"
+      ],
+      "verification": "Inspect stack frame and expected runtime value type",
+      "confusable": [
+        "node.module_missing",
+        "node.invalid_package_json"
+      ],
+      "source": "https://nodejs.org/api/errors.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "dpkg.package_corrupt",
+      "programs": [
+        "dpkg-deb",
+        "dpkg"
+      ],
+      "symptom": "Package archive could not be parsed",
+      "hypotheses": [
+        "Invalid archive format",
+        "truncated or damaged input"
+      ],
+      "verification": "Inspect archive format and compare checksum with trusted package metadata",
+      "confusable": [
+        "dpkg.configuration_failure",
+        "dpkg.file_conflict"
+      ],
+      "source": "https://manpages.debian.org/dpkg-deb",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "build.header_missing",
+      "programs": [
+        "gcc",
+        "clang"
+      ],
+      "symptom": "Compiler could not locate an included header",
+      "hypotheses": [
+        "Header absent",
+        "include search path incomplete"
+      ],
+      "verification": "Inspect include directive and compiler include paths",
+      "confusable": [
+        "build.compiler_missing",
+        "build.linker_symbol_missing"
+      ],
+      "source": "https://gcc.gnu.org/onlinedocs/cpp/Search-Path.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "build.target_missing",
+      "programs": [
+        "make"
+      ],
+      "symptom": "Build target has no applicable rule",
+      "hypotheses": [
+        "Target absent",
+        "incorrect makefile or target name"
+      ],
+      "verification": "Inspect makefile definitions and requested target without running recipes",
+      "confusable": [
+        "build.configuration_failure",
+        "build.header_missing"
+      ],
+      "source": "https://www.gnu.org/software/make/manual/html_node/Error-Messages.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    }
+  ]
+}
