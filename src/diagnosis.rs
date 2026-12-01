@@ -8,6 +8,7 @@ mod knowledge;
 pub mod research;
 pub mod retrieval;
 pub mod solutions;
+pub mod software_context;
 pub mod system_context;
 pub mod web_query;
 
