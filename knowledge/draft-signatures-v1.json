@@ -1,0 +1,975 @@
+{
+  "schema_version": 1,
+  "review_state": "experimental_unreviewed",
+  "entries": [
+    {
+      "id": "filesystem.path_missing",
+      "patterns": [
+        "no such file or directory"
+      ],
+      "requires": [],
+      "excludes": [
+        "bad interpreter"
+      ]
+    },
+    {
+      "id": "filesystem.not_directory",
+      "patterns": [
+        "not a directory"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "filesystem.is_directory",
+      "patterns": [
+        "is a directory"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "filesystem.already_exists",
+      "patterns": [
+        "file exists"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "filesystem.symlink_loop",
+      "patterns": [
+        "too many levels of symbolic links"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "filesystem.name_too_long",
+      "patterns": [
+        "file name too long"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "filesystem.read_only",
+      "patterns": [
+        "read-only file system"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "filesystem.cross_device_link",
+      "patterns": [
+        "invalid cross-device link"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "filesystem.file_busy",
+      "patterns": [
+        "target is busy"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "shell.argument_error",
+      "patterns": [
+        "unrecognized option",
+        "invalid option"
+      ],
+      "requires": [],
+      "excludes": [
+        "not a valid identifier"
+      ]
+    },
+    {
+      "id": "shell.syntax_error",
+      "patterns": [
+        "syntax error near unexpected token",
+        "unexpected end of file"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "shell.invalid_identifier",
+      "patterns": [
+        "not a valid identifier"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "shell.expansion_error",
+      "patterns": [
+        "unbound variable",
+        "bad substitution"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "shell.command_not_found",
+      "patterns": [
+        "command not found"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "shell.exec_format",
+      "patterns": [
+        "exec format error"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "shell.interpreter_missing",
+      "patterns": [
+        "bad interpreter: no such file or directory"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "shell.resource_limit",
+      "patterns": [
+        "cannot modify limit"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "git.repository_missing",
+      "patterns": [
+        "not a git repository"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "git.upstream_missing",
+      "patterns": [
+        "has no upstream branch"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "git.authentication_failure",
+      "patterns": [
+        "authentication failed"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "git.merge_conflict",
+      "patterns": [
+        "automatic merge failed",
+        "conflict (content)"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "git.non_fast_forward",
+      "patterns": [
+        "non-fast-forward"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "git.unrelated_histories",
+      "patterns": [
+        "refusing to merge unrelated histories"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "git.dirty_worktree",
+      "patterns": [
+        "your local changes to the following files would be overwritten"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "git.reference_missing",
+      "patterns": [
+        "not a valid object name",
+        "unknown revision or path not in the working tree"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "python.module_missing",
+      "patterns": [
+        "modulenotfounderror: no module named"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "python.import_symbol_missing",
+      "patterns": [
+        "importerror: cannot import name"
+      ],
+      "requires": [],
+      "excludes": [
+        "partially initialized module"
+      ]
+    },
+    {
+      "id": "python.syntax_error",
+      "patterns": [
+        "syntaxerror:",
+        "indentationerror:",
+        "taberror:"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "python.type_error",
+      "patterns": [
+        "typeerror:"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "python.value_error",
+      "patterns": [
+        "valueerror:"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "python.circular_import",
+      "patterns": [
+        "partially initialized module"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "python.externally_managed",
+      "patterns": [
+        "externally-managed-environment"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "python.dependency_conflict",
+      "patterns": [
+        "resolutionimpossible"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "python.abi_mismatch",
+      "patterns": [
+        "numpy.dtype size changed",
+        "module compiled against api version"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "node.module_missing",
+      "patterns": [
+        "cannot find module",
+        "err_module_not_found"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "node.type_error",
+      "patterns": [
+        "typeerror:"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "node.port_in_use",
+      "patterns": [
+        "eaddrinuse"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "node.esm_incompatible",
+      "patterns": [
+        "err_require_esm"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "node.dependency_conflict",
+      "patterns": [
+        "eresolve unable to resolve dependency tree"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "node.engine_mismatch",
+      "patterns": [
+        "ebadengine"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "node.invalid_package_json",
+      "patterns": [
+        "err_invalid_package_config"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "dpkg.package_corrupt",
+      "patterns": [
+        "not a debian format archive"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "dpkg.interrupted",
+      "patterns": [
+        "dpkg was interrupted"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "dpkg.file_conflict",
+      "patterns": [
+        "trying to overwrite"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "dpkg.configuration_failure",
+      "patterns": [
+        "post-installation script subprocess returned error exit status"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "build.target_missing",
+      "patterns": [
+        "no rule to make target"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "build.compiler_missing",
+      "patterns": [
+        "no cmake_c_compiler could be found",
+        "no cmake_cxx_compiler could be found"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "build.linker_symbol_missing",
+      "patterns": [
+        "undefined reference to"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "build.configuration_failure",
+      "patterns": [
+        "configuring incomplete, errors occurred"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "network.dns_resolution",
+      "patterns": [
+        "could not resolve host",
+        "temporary failure in name resolution"
+      ],
+      "requires": [],
+      "excludes": [
+        "could not resolve proxy"
+      ]
+    },
+    {
+      "id": "network.connection_refused",
+      "patterns": [
+        "connection refused"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "network.connection_timeout",
+      "patterns": [
+        "connection timed out",
+        "operation timed out"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "network.network_unreachable",
+      "patterns": [
+        "network is unreachable"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "network.host_unreachable",
+      "patterns": [
+        "no route to host",
+        "destination host unreachable"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "network.connection_reset",
+      "patterns": [
+        "connection reset by peer"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "network.tls_certificate",
+      "patterns": [
+        "ssl certificate problem",
+        "certificate verify failed"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "network.tls_handshake",
+      "patterns": [
+        "ssl handshake failed",
+        "tls handshake failure"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "network.address_unavailable",
+      "patterns": [
+        "cannot assign requested address"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "network.http_error",
+      "patterns": [
+        "the requested url returned error"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "network.proxy_failure",
+      "patterns": [
+        "could not resolve proxy",
+        "proxy authentication required"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "network.broken_pipe",
+      "patterns": [
+        "broken pipe"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "storage.allocation_failed",
+      "patterns": [
+        "no space left on device"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "storage.quota_exceeded",
+      "patterns": [
+        "disk quota exceeded"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "storage.io_error",
+      "patterns": [
+        "input/output error"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "system.permission_denied",
+      "patterns": [
+        "permission denied",
+        "operation not permitted"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "system.authentication_failure",
+      "patterns": [
+        "authentication failure"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "system.resource_exhausted",
+      "patterns": [
+        "resource temporarily unavailable"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "system.process_missing",
+      "patterns": [
+        "no such process"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "system.memory_allocation",
+      "patterns": [
+        "cannot allocate memory"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "apt.package_unavailable",
+      "patterns": [
+        "unable to locate package",
+        "no installation candidate",
+        "no packages found"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "apt.lock_busy",
+      "patterns": [
+        "could not get lock"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "apt.dependency_conflict",
+      "patterns": [
+        "unmet dependencies",
+        "unable to correct problems, you have held broken packages"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "apt.signature_failure",
+      "patterns": [
+        "no_pubkey",
+        "expkeysig"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "apt.repository_metadata",
+      "patterns": [
+        "does not have a release file"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "apt.hash_mismatch",
+      "patterns": [
+        "hash sum mismatch"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "rpm.dependency_conflict",
+      "patterns": [
+        "failed dependencies"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "rpm.signature_failure",
+      "patterns": [
+        "signature verification failed"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "rpm.database_error",
+      "patterns": [
+        "rpmdb open failed"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "rpm.transaction_conflict",
+      "patterns": [
+        "conflicts with file from package"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "pacman.lock_busy",
+      "patterns": [
+        "unable to lock database"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "pacman.signature_failure",
+      "patterns": [
+        "invalid or corrupted package (pgp signature)"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "pacman.dependency_conflict",
+      "patterns": [
+        "could not satisfy dependencies"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "pacman.database_sync",
+      "patterns": [
+        "failed to synchronize all databases"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "apk.package_unavailable",
+      "patterns": [
+        "no such package"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "apk.dependency_conflict",
+      "patterns": [
+        "unable to select packages"
+      ],
+      "requires": [],
+      "excludes": [
+        "no such package"
+      ]
+    },
+    {
+      "id": "apk.signature_failure",
+      "patterns": [
+        "untrusted signature"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "docker.daemon_unavailable",
+      "patterns": [
+        "cannot connect to the docker daemon"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "docker.image_missing",
+      "patterns": [
+        "manifest unknown",
+        "no such image"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "docker.registry_authentication",
+      "patterns": [
+        "unauthorized: authentication required"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "docker.mount_invalid",
+      "patterns": [
+        "invalid mount config"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "docker.network_conflict",
+      "patterns": [
+        "port is already allocated"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "docker.build_failure",
+      "patterns": [
+        "failed to solve"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "podman.storage_failure",
+      "patterns": [
+        "error creating overlay mount"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "podman.registry_authentication",
+      "patterns": [
+        "unauthorized: authentication required"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "systemd.unit_masked",
+      "patterns": [
+        "is masked"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "systemd.service_failed",
+      "patterns": [
+        "failed with result"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "systemd.bus_unavailable",
+      "patterns": [
+        "failed to connect to bus"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "systemd.dependency_failure",
+      "patterns": [
+        "dependency failed for"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "systemd.start_timeout",
+      "patterns": [
+        "start operation timed out"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "rust.type_mismatch",
+      "patterns": [
+        "error[e0308]"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "rust.borrow_conflict",
+      "patterns": [
+        "error[e0502]",
+        "error[e0499]",
+        "error[e0382]"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "rust.unresolved_import",
+      "patterns": [
+        "error[e0432]",
+        "error[e0433]"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "rust.manifest_invalid",
+      "patterns": [
+        "failed to parse manifest"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "rust.dependency_conflict",
+      "patterns": [
+        "failed to select a version for"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "hardware.gpu_driver_failure",
+      "patterns": [
+        "nvidia-smi has failed because it couldn't communicate with the nvidia driver"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "hardware.kernel_module_missing",
+      "patterns": [
+        "module not found in directory"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "hardware.device_permission",
+      "patterns": [
+        "couldn't open device"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "build.header_missing",
+      "patterns": [
+        "no such file or directory"
+      ],
+      "requires": [
+        "fatal error:"
+      ],
+      "excludes": []
+    },
+    {
+      "id": "apt.architecture_mismatch",
+      "patterns": [
+        "does not match system"
+      ],
+      "requires": [
+        "package architecture"
+      ],
+      "excludes": []
+    },
+    {
+      "id": "podman.user_namespace",
+      "patterns": [
+        "not enough ids available in the namespace"
+      ],
+      "requires": [],
+      "excludes": []
+    },
+    {
+      "id": "systemd.unit_missing",
+      "patterns": [
+        "could not be found"
+      ],
+      "requires": [
+        "unit "
+      ],
+      "excludes": []
+    },
+    {
+      "id": "rust.linker_failure",
+      "patterns": [
+        "linking with"
+      ],
+      "requires": [
+        "failed:"
+      ],
+      "excludes": []
+    },
+    {
+      "id": "hardware.firmware_missing",
+      "patterns": [
+        "direct firmware load for"
+      ],
+      "requires": [
+        "failed with error"
+      ],
+      "excludes": []
+    },
+    {
+      "id": "docker.container_conflict",
+      "patterns": [
+        "is already in use by container"
+      ],
+      "requires": [
+        "container name"
+      ],
+      "excludes": []
+    },
+    {
+      "id": "podman.container_conflict",
+      "patterns": [
+        "is already in use"
+      ],
+      "requires": [
+        "container name"
+      ],
+      "excludes": []
+    }
+  ]
+}
