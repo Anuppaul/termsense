@@ -9,10 +9,10 @@ use std::path::Path;
 #[derive(Serialize)]
 pub struct Report {
     schema_version: u32,
-    diagnosis: reasoning::Report,
-    system: Option<Value>,
+    pub(super) diagnosis: reasoning::Report,
+    pub(super) system: Option<Value>,
     runtime: Option<Value>,
-    executable: Option<Value>,
+    pub(super) executable: Option<Value>,
     unavailable: Vec<&'static str>,
     subprocesses_executed: bool,
     network_used: bool,
