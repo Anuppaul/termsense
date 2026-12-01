@@ -171,6 +171,7 @@ pub fn audit() -> Result<Audit, String> {
 // language understanding. Do not treat quoted examples or negated mentions
 // as positive evidence. Never cross line boundaries to satisfy a signature.
 fn eligible_line(line: &str) -> bool {
+    if !super::assertion::eligible(line) { return false; }
     let trimmed = line.trim_start();
     if trimmed.is_empty() || trimmed.starts_with(['"', '\'', '>'])
         || trimmed.starts_with("example:") || trimmed.starts_with("note:")
