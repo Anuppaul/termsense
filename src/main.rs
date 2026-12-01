@@ -16,6 +16,11 @@ struct Cli {
 
 #[derive(Subcommand, Debug)]
 enum Command {
+    /// Run one external command with opt-in local stderr diagnosis.
+    Run {
+        #[arg(required = true, num_args = 1.., trailing_var_arg = true, allow_hyphen_values = true)]
+        command: Vec<std::ffi::OsString>,
+    },
     /// Classify a supplied command outcome; reads bounded UTF-8 output from stdin.
     Diagnose {
         /// Executable name, not a shell command line.
@@ -114,7 +119,7 @@ fn main() -> ExitCode {
     }
 
     match run(Cli::parse()) {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(code) => code,
         Err(err) => {
             eprintln!("termsense: {err}");
             ExitCode::FAILURE
@@ -122,8 +127,11 @@ fn main() -> ExitCode {
     }
 }
 
-fn run(cli: Cli) -> Result<(), String> {
+fn run(cli: Cli) -> Result<ExitCode, String> {
     match cli.command {
+        Command::Run { command } => {
+            return Ok(ExitCode::from(diagnosis::terminal_capture::run(&command)));
+        }
         Command::Diagnose {
             program,
             status,
@@ -274,6 +282,7 @@ fn run(cli: Cli) -> Result<(), String> {
             println!("knowledge retrieval: lexical (offline)");
             println!("web research: live HTTPS (opt-in)");
             println!("network required: no");
+            println!("explicit command capture: available (termsense run -- COMMAND)");
             println!("automatic capture: unavailable");
             println!("AI inference: unavailable");
         }
@@ -283,7 +292,7 @@ fn run(cli: Cli) -> Result<(), String> {
             println!("  Manual diagnostic CLI: available");
         }
     }
-    Ok(())
+    Ok(ExitCode::SUCCESS)
 }
 
 fn read_diagnostic_input() -> Result<String, String> {
