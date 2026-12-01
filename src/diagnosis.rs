@@ -1,6 +1,7 @@
 //! Pure, conservative classification of explicitly supplied command outcomes.
 //! No subprocesses, persistence, network access or repair execution.
 
+pub mod context;
 pub mod evidence;
 mod evidence_text;
 mod knowledge;
