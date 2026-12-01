@@ -217,6 +217,19 @@ fn best_pattern<'a>(signature: &'a Signature, lines: &[String]) -> Option<&'a st
         .max_by_key(|p| p.len()).map(String::as_str)
 }
 
+impl Report<'_> {
+    pub(super) fn unique_id(&self) -> Option<&str> {
+        if self.candidate_count == 1 {
+            self.candidates.first().map(|c| c.id)
+        } else {
+            None
+        }
+    }
+    pub(super) fn conflicting(&self) -> bool {
+        self.candidate_count > 1
+    }
+}
+
 pub fn retrieve(program: &str, status: i32, output: &str, complete: bool) -> Result<Report<'static>, String> {
     let mut report = Report {
         schema_version: 1, outcome: "unknown", experimental: true,
