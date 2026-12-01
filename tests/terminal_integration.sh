@@ -39,7 +39,7 @@ grep -Fq 'shell exit 42; stderr unavailable' "$tmp/err"
 grep -Fq 'filesystem.path_missing (not confirmed)' "$tmp/err"
 test "$(grep -c '^TermSense:' "$tmp/err")" -eq 2
 
-HISTFILE=/dev/null bash --noprofile --norc -ic '
+if HISTFILE=/dev/null bash --noprofile --norc -ic '
     PROMPT_COMMAND=(":" "true")
     source "$TS_TEST_INTEGRATION" || exit 31
     termsense_enable "$TS_TEST_BINARY" || exit 32
