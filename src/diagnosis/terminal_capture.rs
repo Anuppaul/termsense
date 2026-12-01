@@ -145,7 +145,24 @@ fn render(program: &str, arguments: &[OsString], status: u8, capture: Capture) {
         line("TermSense: stderr is not valid UTF-8; diagnosis withheld.");
         return;
     };
-    let report = reasoning::analyze(program, i32::from(status), text, true, arguments, true);
+    let advanced = std::env::var("TERMSENSE_EXPERIMENTAL").as_deref() == Ok("1");
+    let model = std::env::var_os("TERMSENSE_MODEL").map(std::path::PathBuf::from);
+    let unified = advanced.then(|| super::troubleshoot::run(
+        program, i32::from(status), text, true, arguments,
+        super::troubleshoot::Options {
+            model: model.as_deref().filter(|p| p.is_absolute()),
+            local: true,
+            provider: super::research::Provider::AskUbuntu,
+            approved_query: None,
+        },
+    ));
+    let fallback;
+    let report = if let Some(unified) = &unified {
+        unified.local_snapshot.as_ref().map_or(&unified.diagnosis, |s| &s.diagnosis)
+    } else {
+        fallback = reasoning::analyze(program, i32::from(status), text, true, arguments, true);
+        &fallback
+    };
     match report.outcome {
         Outcome::Success | Outcome::ExpectedNonMatch => {}
         Outcome::Incomplete => line("TermSense: incomplete stderr; diagnosis withheld."),
@@ -156,15 +173,6 @@ fn render(program: &str, arguments: &[OsString], status: u8, capture: Capture) {
             if report.outcome == Outcome::ConflictingEvidence {
                 line("  Conflicting symptom candidates; recommendations withheld.");
             }
-            if report.outcome == Outcome::Unknown
-                && std::env::var("TERMSENSE_EXPERIMENTAL").as_deref() == Ok("1")
-            {
-                if let Ok(draft) = super::draft_knowledge::retrieve(program, i32::from(status), text, true) {
-                    if let Some(id) = draft.unique_id() {
-                        line(&format!("  Experimental draft candidate: {id} (unreviewed; no repair recommendation)."));
-                    }
-                }
-            }
             line("  For additional evidence, use the manual research-preview command with sanitized error text; network research requires approval.");
         }
         Outcome::PossibleIssue => {
@@ -173,11 +181,11 @@ fn render(program: &str, arguments: &[OsString], status: u8, capture: Capture) {
             let compact = std::env::var("TERMSENSE_OUTPUT").as_deref() == Ok("compact");
             line(&format!("  {}", next_check(id)));
             if !compact {
-                for observation in report.observations {
+                for observation in &report.observations {
                     line(&format!("  Local check (current state): {observation}"));
                 }
             }
-            for command in report.diagnostic_commands {
+            for command in &report.diagnostic_commands {
                 line(&format!("  Diagnostic command (manual): {command}"));
                 if !compact {
                     line("  Review before running; no repair executed.");
@@ -191,6 +199,32 @@ fn render(program: &str, arguments: &[OsString], status: u8, capture: Capture) {
             if let Some(risk) = report.risk {
                 line(&format!("  Risk: {risk}"));
             }
+        }
+    }
+    if let Some(unified) = unified {
+        if let Some(hybrid) = unified.hybrid {
+            if hybrid.agreement == "conflicting_channels" {
+                line("  Experimental evidence disagrees; production diagnosis unchanged.");
+            } else if let Some(candidate) = hybrid.experimental_candidate {
+                line(&format!("  Experimental draft and neural agreement: {candidate} (unverified)."));
+            } else if let Some(candidate) = hybrid.draft.unique_id() {
+                line(&format!("  Experimental draft candidate: {candidate} (unreviewed)."));
+            }
+            if hybrid.neural.is_some() {
+                line("  Native CPU model evaluated; experimental scores are not proof.");
+            }
+        }
+        if let Some(snapshot) = unified.local_snapshot {
+            if snapshot.system.is_some() {
+                line("  Local system metadata inspected.");
+            }
+            if snapshot.executable.as_ref().and_then(|v| v["resolution"].as_str()) == Some("executable_candidate") {
+                line("  Executable candidate detected; actual version not verified.");
+            }
+        }
+        for warning in unified.warnings { line(&format!("  {warning}")); }
+        if let Some(query) = unified.research_query {
+            line(&format!("  Research query (approval required): {query}"));
         }
     }
 }
