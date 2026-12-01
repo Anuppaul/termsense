@@ -283,7 +283,8 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             println!("web research: live HTTPS (opt-in)");
             println!("network required: no");
             println!("explicit command capture: available (termsense run -- COMMAND)");
-            println!("automatic capture: unavailable");
+            println!("automatic capture: selective opt-in Bash integration (source checkout)");
+            println!("universal automatic stderr capture: unavailable");
             println!("AI inference: unavailable");
         }
         Command::Doctor => {
