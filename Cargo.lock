@@ -399,6 +399,8 @@ name = "termsense"
 version = "0.1.0"
 dependencies = [
  "clap",
+ "libc",
+ "ring",
  "serde",
  "serde_json",
  "ureq",
