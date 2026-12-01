@@ -56,15 +56,7 @@ pub fn run(program: &str, status: i32, text: &str, complete: bool, arguments: &[
         report.research_status = "no_unique_production_issue";
         return report;
     };
-    let Ok(preview) = web_query::preview(program, text) else {
-        report.research_status = "query_unavailable";
-        return report;
-    };
-    if preview.issue_id() != Some(selected) {
-        report.research_status = "query_unavailable";
-        return report;
-    }
-    let Some(query) = preview.public_query() else {
+    let Some(query) = web_query::query_for_issue(program, selected) else {
         report.research_status = "query_unavailable";
         return report;
     };
