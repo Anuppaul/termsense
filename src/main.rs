@@ -76,6 +76,12 @@ enum Command {
         #[arg(long)]
         query: String,
     },
+    /// Inspect bounded local Linux metadata without executing commands.
+    SystemContext {
+        /// Parse os-release data from stdin instead of inspecting the host.
+        #[arg(long)]
+        os_release_stdin: bool,
+    },
     /// Report the diagnostic engine's current capabilities.
     Status,
     /// Check whether the diagnostic engine can run.
@@ -198,6 +204,17 @@ fn run(cli: Cli) -> Result<(), String> {
             println!(
                 "{}",
                 serde_json::to_string(&report).map_err(|e| e.to_string())?
+            );
+        }
+        Command::SystemContext { os_release_stdin } => {
+            let context = if os_release_stdin {
+                diagnosis::system_context::fixture()?
+            } else {
+                diagnosis::system_context::local()?
+            };
+            println!(
+                "{}",
+                serde_json::to_string(&context).map_err(|e| e.to_string())?
             );
         }
         Command::Status => {
