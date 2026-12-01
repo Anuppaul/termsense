@@ -178,6 +178,14 @@ fn render(program: &str, arguments: &[OsString], status: u8, capture: Capture) {
         if id == "filesystem.path_missing" {
             inspect_missing_path(program, arguments);
         }
+        let investigation = super::investigation::inspect(id, program, arguments);
+        for observation in investigation.observations {
+            line(&format!("  Local check (current state): {observation}"));
+        }
+        if let Some(command) = investigation.command {
+            line(&format!("  Diagnostic command (manual): {command}"));
+            line("  Review before running; no repair executed.");
+        }
     } else {
         line("TermSense: insufficient evidence for a unique diagnosis.");
     }
