@@ -10,6 +10,7 @@ pub(super) fn candidates(program: &str, text: &str) -> Vec<&'static str> {
     };
     let last = text.lines().rev().find(|line| !line.trim().is_empty()).unwrap_or("");
     let python = matches!(program, "python" | "python3");
+    let program_prefix = format!("{program}:");
     for line in text.lines() {
         let lower = line.to_ascii_lowercase();
         let trimmed = lower.trim_start();
@@ -37,7 +38,7 @@ pub(super) fn candidates(program: &str, text: &str) -> Vec<&'static str> {
             add("git.dirty_worktree");
         }
         if matches!(program, "cat" | "head" | "tail" | "stat" | "wc" | "ls")
-            && trimmed.starts_with(&format!("{program}:"))
+            && trimmed.starts_with(program_prefix.as_str())
         {
             if trimmed.ends_with("not a directory") {
                 add("filesystem.not_directory");
