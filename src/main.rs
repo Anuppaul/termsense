@@ -22,6 +22,9 @@ enum Command {
         program: String,
         #[arg(long)]
         status: i32,
+        /// Mark output as incomplete; suppress diagnostic hypotheses.
+        #[arg(long)]
+        incomplete: bool,
     },
     /// Report the diagnostic engine's current capabilities.
     Status,
@@ -46,7 +49,11 @@ fn main() -> ExitCode {
 
 fn run(cli: Cli) -> Result<(), String> {
     match cli.command {
-        Command::Diagnose { program, status } => {
+        Command::Diagnose {
+            program,
+            status,
+            incomplete,
+        } => {
             use std::io::Read;
             const MAX_OUTPUT: usize = 64 * 1024;
             if !(0..=255).contains(&status) {
@@ -62,7 +69,11 @@ fn run(cli: Cli) -> Result<(), String> {
                 return Err("diagnostic input exceeds 64 KiB".into());
             }
             let output = std::str::from_utf8(&bytes).map_err(|e| e.to_string())?;
-            let result = diagnosis::classify(&program, status, output);
+            let result = if incomplete {
+                diagnosis::incomplete()
+            } else {
+                diagnosis::classify(&program, status, output)
+            };
             println!(
                 "{}",
                 serde_json::to_string(&result).map_err(|e| e.to_string())?
