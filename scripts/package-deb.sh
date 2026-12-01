@@ -104,8 +104,7 @@ fi
 stage="$(mktemp -d)"
 trap 'rm -rf -- "$stage"' EXIT
 
-mkdir -p   "$stage/DEBIAN"   "$stage/usr/bin"   "$stage/usr/share/doc/termsense" \
-
+mkdir -p "$stage/DEBIAN" "$stage/usr/bin" "$stage/usr/share/doc/termsense"
 
 install -m 0755 target/release/termsense "$stage/usr/bin/termsense"
 install -m 0644 README.md "$stage/usr/share/doc/termsense/README.md"
