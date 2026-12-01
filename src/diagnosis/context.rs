@@ -167,6 +167,20 @@ pub fn assess(os: &str, version: &str, query: &str, bytes: &[u8]) -> Result<Repo
             reasons: vec![compatibility_reason, risk_reason],
         });
     }
+    // Rank review candidates, not executable instructions. Platform mismatch
+    // and destructive indicators must not be overcome by keyword relevance.
+    fn platform_rank(value: &str) -> u8 {
+        match value { "candidate" => 0, "uncertain" => 1, _ => 2 }
+    }
+    fn risk_rank(value: &str) -> u8 {
+        match value { "read_only_candidate" => 0, "unknown" => 1, "state_changing" => 2, _ => 3 }
+    }
+    assessments.sort_by(|a,b| {
+        platform_rank(a.compatibility).cmp(&platform_rank(b.compatibility))
+            .then_with(|| risk_rank(a.risk).cmp(&risk_rank(b.risk)))
+            .then_with(|| b.relevance.cmp(&a.relevance))
+            .then_with(|| a.url.cmp(&b.url))
+    });
     let abstained = !assessments.iter().any(|item| {
         item.compatibility == "candidate" && item.risk == "read_only_candidate" && item.relevance > 0
     });
