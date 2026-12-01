@@ -72,7 +72,9 @@ pub fn retrieve(program: &str, output: &str) -> Result<Retrieval, String> {
         .file_name()
         .and_then(|name| name.to_str())
         .unwrap_or("");
-    let tokens = tokenize(output);
+    let lines: Vec<Vec<String>> = output.lines()
+        .filter(|line| super::assertion::eligible(line))
+        .map(tokenize).collect();
     let mut candidates = Vec::new();
 
     for entry in corpus.entries {
@@ -82,7 +84,7 @@ pub fn retrieve(program: &str, output: &str) -> Result<Retrieval, String> {
         let score = entry
             .patterns
             .iter()
-            .map(|pattern| pattern_score(&tokens, pattern))
+            .map(|pattern| lines.iter().map(|tokens| pattern_score(tokens, pattern)).max().unwrap_or(0))
             .max()
             .unwrap_or(0);
         if score == 0 {
