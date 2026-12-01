@@ -1,5 +1,5 @@
 //! Opt-in execution of a single external command. No shell evaluation or logging.
-use super::{classify, retrieval, Kind};
+use super::reasoning::{self, Outcome};
 use std::ffi::OsString;
 use std::io::{self, IsTerminal, Read, Write};
 use std::os::unix::process::ExitStatusExt;
@@ -105,20 +105,20 @@ fn next_check(id: &str) -> &'static str {
 
 // A bounded number of metadata lookups, never rerun the failed command.
 // This is a post-failure snapshot, not proof of the historical cause.
-fn inspect_missing_path(program: &str, arguments: &[OsString]) {
+pub(super) fn missing_path_observation(program: &str, arguments: &[OsString]) -> Option<&'static str> {
     if !matches!(program, "cat" | "head" | "tail" | "stat" | "wc" | "ls") {
-        return;
+        return None;
     }
-    let [operand] = arguments else { return; };
-    let Some(name) = operand.to_str() else { return; };
+    let [operand] = arguments else { return None; };
+    let name = operand.to_str()?;
     if name.is_empty() || name.starts_with('-') || name.len() > 4096 {
-        return;
+        return None;
     }
     let path = Path::new(name);
     if path.starts_with("/proc") || path.starts_with("/sys") || path.starts_with("/dev") {
-        return;
+        return None;
     }
-    let Some(parent) = path.parent() else { return; };
+    let parent = path.parent()?;
     let parent = if parent.as_os_str().is_empty() { Path::new(".") } else { parent };
     let observation = match std::fs::symlink_metadata(path) {
         Ok(metadata) if metadata.file_type().is_symlink() => {
@@ -133,7 +133,7 @@ fn inspect_missing_path(program: &str, arguments: &[OsString]) {
         },
         Err(_) => "Target metadata could not be inspected.",
     };
-    line(&format!("  Local check (current state): {observation}"));
+    Some(observation)
 }
 
 fn render(program: &str, arguments: &[OsString], status: u8, capture: Capture) {
@@ -145,56 +145,44 @@ fn render(program: &str, arguments: &[OsString], status: u8, capture: Capture) {
         line("TermSense: stderr is not valid UTF-8; diagnosis withheld.");
         return;
     };
-    let diagnosis = classify(program, i32::from(status), text);
-    if matches!(diagnosis.kind, Kind::Success | Kind::ExpectedNonMatch) {
-        return;
-    }
-    // The deterministic classifier and the lexical corpus describe possible
-    // symptoms, never verified root causes. Conflicting candidates abstain.
-    if !(1..=128).contains(&status) {
-        line("TermSense: ambiguous exit status; insufficient evidence.");
-        return;
-    }
-    let Ok(retrieval) = retrieval::retrieve(program, text) else {
-        line("TermSense: knowledge unavailable; insufficient evidence.");
-        return;
-    };
-    let mut candidates: Vec<String> = super::terminal_rules::candidates(program, text)
-        .into_iter()
-        .map(str::to_owned)
-        .collect();
-    candidates.extend(diagnosis.knowledge.iter().map(|known| known.id.to_owned()));
-    candidates.extend(retrieval.candidates.iter().map(|candidate| candidate.id.clone()));
-    candidates.sort_unstable();
-    candidates.dedup();
-    let id = match candidates.as_slice() {
-        [id] if diagnosis.kind != Kind::Unknown
-            || diagnosis.explanation == "Insufficient evidence to classify this outcome." => Some(id.as_str()),
-        _ => None,
-    };
-    if let Some(id) = id {
-        line(&format!("TermSense: possible issue: {id} (not confirmed)."));
-        line(&format!("  {}", next_check(id)));
-        if id == "filesystem.path_missing" {
-            inspect_missing_path(program, arguments);
+    let report = reasoning::analyze(program, i32::from(status), text, true, arguments, true);
+    match report.outcome {
+        Outcome::Success | Outcome::ExpectedNonMatch => {}
+        Outcome::Incomplete => line("TermSense: incomplete stderr; diagnosis withheld."),
+        Outcome::AmbiguousStatus => line("TermSense: ambiguous exit status; insufficient evidence."),
+        Outcome::KnowledgeUnavailable => line("TermSense: knowledge unavailable; insufficient evidence."),
+        Outcome::ConflictingEvidence | Outcome::Unknown => {
+            line("TermSense: insufficient evidence for a unique diagnosis.");
+            if report.outcome == Outcome::ConflictingEvidence {
+                line("  Conflicting symptom candidates; recommendations withheld.");
+            }
+            line("  For additional evidence, use the manual research-preview command with sanitized error text; network research requires approval.");
         }
-        let investigation = super::investigation::inspect(id, program, arguments, text);
-        for observation in investigation.observations {
-            line(&format!("  Local check (current state): {observation}"));
+        Outcome::PossibleIssue => {
+            let Some(id) = report.selected_issue.as_deref() else { return; };
+            line(&format!("TermSense: possible issue: {id} (not confirmed)."));
+            let compact = std::env::var("TERMSENSE_OUTPUT").as_deref() == Ok("compact");
+            line(&format!("  {}", next_check(id)));
+            if !compact {
+                for observation in report.observations {
+                    line(&format!("  Local check (current state): {observation}"));
+                }
+            }
+            for command in report.diagnostic_commands {
+                line(&format!("  Diagnostic command (manual): {command}"));
+                if !compact {
+                    line("  Review before running; no repair executed.");
+                }
+            }
+            if !compact {
+                if let Some(advice) = report.conditional_advice {
+                    line(&format!("  Possible next step: {advice}"));
+                }
+            }
+            if let Some(risk) = report.risk {
+                line(&format!("  Risk: {risk}"));
+            }
         }
-        if let Some(command) = investigation.command {
-            line(&format!("  Diagnostic command (manual): {command}"));
-            line("  Review before running; no repair executed.");
-        }
-        if let Some(advice) = investigation.advice {
-            line(&format!("  Possible next step: {advice}"));
-        }
-        if let Some(risk) = investigation.risk {
-            line(&format!("  Risk: {risk}"));
-        }
-    } else {
-        line("TermSense: insufficient evidence for a unique diagnosis.");
-        line("  For additional evidence, use the manual research-preview command with sanitized error text; network research requires approval.");
     }
 }
 
