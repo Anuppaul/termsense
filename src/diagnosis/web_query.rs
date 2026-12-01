@@ -6,8 +6,15 @@ use std::path::Path;
 #[derive(Serialize)]
 pub struct Preview {
     query: Option<&'static str>,
+    #[serde(skip)]
+    issue: Option<String>,
     requires_approval: bool,
     network_used: bool,
+}
+
+impl Preview {
+    pub(super) fn issue_id(&self) -> Option<&str> { self.issue.as_deref() }
+    pub(super) fn public_query(&self) -> Option<&'static str> { self.query }
 }
 
 pub fn preview(program: &str, output: &str) -> Result<Preview, String> {
@@ -43,8 +50,13 @@ pub fn preview(program: &str, output: &str) -> Result<Preview, String> {
         },
         _ => None,
     };
+    let issue = match result.candidates.as_slice() {
+        [candidate] => Some(candidate.id.clone()),
+        _ => None,
+    };
     Ok(Preview {
         query,
+        issue,
         requires_approval: true,
         network_used: false,
     })
