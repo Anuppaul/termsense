@@ -67,6 +67,13 @@ enum Command {
         #[arg(long)]
         query: String,
     },
+    /// Inspect Debian package metadata without running package managers.
+    PackageContext {
+        package: String,
+        /// Parse a saved dpkg status database from stdin.
+        #[arg(long)]
+        dpkg_status_stdin: bool,
+    },
     /// Inspect a named executable candidate without running it.
     SoftwareContext {
         program: String,
@@ -197,6 +204,13 @@ fn run(cli: Cli) -> Result<(), String> {
                 .read_to_end(&mut bytes)
                 .map_err(|_| "Unable to read solution input".to_string())?;
             println!("{}", diagnosis::solutions::discover(provider, &query, &bytes)?);
+        }
+        Command::PackageContext { package, dpkg_status_stdin } => {
+            let report = diagnosis::package_context::inspect(&package, dpkg_status_stdin)?;
+            println!(
+                "{}",
+                serde_json::to_string(&report).map_err(|e| e.to_string())?
+            );
         }
         Command::SoftwareContext { program } => {
             let report = diagnosis::software_context::inspect(&program)?;
