@@ -48,6 +48,9 @@ enum Command {
         /// Preview the request without accessing the network.
         #[arg(long)]
         dry_run: bool,
+        /// Also fetch linked Stack Exchange answer candidates.
+        #[arg(long)]
+        solutions: bool,
     },
     /// Normalize a saved provider JSON response without network access.
     ResearchNormalize {
@@ -127,9 +130,17 @@ fn run(cli: Cli) -> Result<(), String> {
             query,
             approve,
             dry_run,
+            solutions,
         } => {
             let request = diagnosis::research::prepare(provider, &query, approve)?;
-            if dry_run {
+            if solutions {
+                let report = if dry_run {
+                    diagnosis::research::solution_preview(provider, &request)?
+                } else {
+                    diagnosis::research::execute_solutions(provider, &request)?
+                };
+                println!("{}", serde_json::to_string(&report).map_err(|e| e.to_string())?);
+            } else if dry_run {
                 println!(
                     "{}",
                     serde_json::to_string(&request).map_err(|e| e.to_string())?
