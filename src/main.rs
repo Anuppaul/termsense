@@ -1,4 +1,5 @@
 mod apt_cache;
+mod diagnosis;
 mod man_cache;
 mod providers;
 mod runtime_cache;
@@ -32,6 +33,13 @@ struct Cli {
 
 #[derive(Subcommand, Debug)]
 enum Command {
+    /// Classify a supplied command outcome; reads bounded UTF-8 output from stdin.
+    Diagnose {
+        /// Executable name, not a shell command line.
+        program: String,
+        #[arg(long)]
+        status: i32,
+    },
     /// List commands currently discoverable through PATH.
     ListCommands {
         /// Return JSON instead of plain text.
@@ -109,6 +117,22 @@ fn main() -> ExitCode {
 
 fn run(cli: Cli) -> Result<(), String> {
     match cli.command {
+        Command::Diagnose { program, status } => {
+            use std::io::Read;
+            const MAX_OUTPUT: usize = 64 * 1024;
+            let mut bytes = Vec::new();
+            std::io::stdin()
+                .lock()
+                .take((MAX_OUTPUT + 1) as u64)
+                .read_to_end(&mut bytes)
+                .map_err(|e| e.to_string())?;
+            if bytes.len() > MAX_OUTPUT {
+                return Err("diagnostic input exceeds 64 KiB".into());
+            }
+            let output = std::str::from_utf8(&bytes).map_err(|e| e.to_string())?;
+            let result = diagnosis::classify(&program, status, output);
+            println!("{}", serde_json::to_string(&result).map_err(|e| e.to_string())?);
+        }
         Command::ListCommands { json } => {
             let index = load_or_refresh_index(false)?;
             if json {
