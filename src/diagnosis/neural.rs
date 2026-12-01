@@ -61,8 +61,8 @@ impl Model {
         if bytes.len() != SIZE || !bytes.starts_with(MAGIC) {
             return Err("Invalid V1 model format".into());
         }
-        let weights: Vec<f32> = bytes[8..].chunks_exact(4)
-            .map(|v| f32::from_le_bytes(v.try_into().expect("four bytes"))).collect();
+        let weights: Vec<f32> = bytes[8..].as_chunks::<4>().0.iter()
+            .map(|v| f32::from_le_bytes(*v)).collect();
         if weights.iter().any(|w| !w.is_finite() || w.abs() > 100.0) {
             return Err("Invalid model weight".into());
         }
