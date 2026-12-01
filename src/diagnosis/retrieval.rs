@@ -87,6 +87,11 @@ pub fn retrieve(program: &str, output: &str) -> Result<Retrieval, String> {
             .map(|pattern| lines.iter().map(|tokens| pattern_score(tokens, pattern)).max().unwrap_or(0))
             .max()
             .unwrap_or(0);
+        // Keep the frozen model-training corpus unchanged; this runtime-only
+        // alias covers APT's terminal diagnostic on newer releases.
+        let score = if entry.id == "apt.package_unavailable" && output.lines().any(|line| {
+            super::assertion::eligible(line) && matches!(line.trim(), "Error: No packages found" | "E: No packages found")
+        }) { score.max(3) } else { score };
         if score == 0 {
             continue;
         }
