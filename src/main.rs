@@ -131,7 +131,10 @@ fn run(cli: Cli) -> Result<(), String> {
             }
             let output = std::str::from_utf8(&bytes).map_err(|e| e.to_string())?;
             let result = diagnosis::classify(&program, status, output);
-            println!("{}", serde_json::to_string(&result).map_err(|e| e.to_string())?);
+            println!(
+                "{}",
+                serde_json::to_string(&result).map_err(|e| e.to_string())?
+            );
         }
         Command::ListCommands { json } => {
             let index = load_or_refresh_index(false)?;
@@ -530,7 +533,7 @@ mod tests {
         permissions.set_mode(0o755);
         fs::set_permissions(&executable, permissions).unwrap();
 
-        let commands = discover_path_commands(&[root.clone()]);
+        let commands = discover_path_commands(std::slice::from_ref(&root));
         assert!(commands.iter().any(|entry| entry.name == "hello"));
         assert!(!commands.iter().any(|entry| entry.name == "notes"));
 
@@ -555,7 +558,7 @@ mod tests {
         symlink("target", root.join("sudo")).unwrap();
         symlink("does-not-exist", root.join("broken")).unwrap();
 
-        let commands = discover_path_commands(&[root.clone()]);
+        let commands = discover_path_commands(std::slice::from_ref(&root));
         assert!(commands.iter().any(|entry| entry.name == "sudo"));
         assert!(!commands.iter().any(|entry| entry.name == "broken"));
 

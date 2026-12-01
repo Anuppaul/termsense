@@ -29,17 +29,29 @@ pub fn classify(program: &str, status: i32, output: &str) -> Diagnosis {
     } else if program == "grep" && status == 1 && output.trim().is_empty() {
         (Kind::ExpectedNonMatch, "grep found no matching lines.")
     } else if status == 127 && output.contains("command not found") {
-        (Kind::CommandNotFound, "The shell reported a missing command; check command spelling, PATH and installation.")
+        (
+            Kind::CommandNotFound,
+            "The shell reported a missing command; check command spelling, PATH and installation.",
+        )
     } else if program == "git" && output.contains("has no upstream branch") {
-        (Kind::GitUpstreamMissing, "Git reported an absent upstream; inspect the current branch and configured remotes.")
+        (
+            Kind::GitUpstreamMissing,
+            "Git reported an absent upstream; inspect the current branch and configured remotes.",
+        )
     } else if matches!(program, "apt" | "apt-get") && output.contains("Unable to locate package") {
         (Kind::AptPackageUnavailable, "APT could not locate a package; inspect spelling, configured repositories and local indexes.")
     } else if output.contains("Permission denied") {
         (Kind::PermissionDenied, "A permission error was reported; inspect the relevant resource and effective permissions.")
     } else if output.contains("No space left on device") {
-        (Kind::DiskFull, "A storage allocation failed; inspect available blocks, inodes and quotas.")
+        (
+            Kind::DiskFull,
+            "A storage allocation failed; inspect available blocks, inodes and quotas.",
+        )
     } else {
-        (Kind::Unknown, "Insufficient evidence to classify this outcome.")
+        (
+            Kind::Unknown,
+            "Insufficient evidence to classify this outcome.",
+        )
     };
     Diagnosis {
         kind,
@@ -71,7 +83,10 @@ mod tests {
 
     #[test]
     fn unrelated_program_does_not_match_git_rule() {
-        assert_eq!(classify("echo", 1, "has no upstream branch").kind, Kind::Unknown);
+        assert_eq!(
+            classify("echo", 1, "has no upstream branch").kind,
+            Kind::Unknown
+        );
     }
 
     #[test]

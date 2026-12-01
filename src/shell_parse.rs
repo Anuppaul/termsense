@@ -247,28 +247,29 @@ fn active_nested_start(buffer: &str, cursor: usize) -> usize {
             }
         }
 
-        if ch == ')' && quote == QuoteStyle::None {
-            if frames.last().is_some_and(|frame| {
+        if ch == ')'
+            && quote == QuoteStyle::None
+            && frames.last().is_some_and(|frame| {
                 matches!(
                     frame.kind,
                     FrameKind::DollarParen | FrameKind::ProcessSub | FrameKind::GroupParen
                 )
-            }) {
-                let frame = frames.pop().expect("frame exists");
-                quote = frame.outer_quote;
-                continue;
-            }
+            })
+        {
+            let frame = frames.pop().expect("frame exists");
+            quote = frame.outer_quote;
+            continue;
         }
 
-        if ch == '}' && quote == QuoteStyle::None {
-            if frames
+        if ch == '}'
+            && quote == QuoteStyle::None
+            && frames
                 .last()
                 .is_some_and(|frame| frame.kind == FrameKind::BraceGroup)
-            {
-                let frame = frames.pop().expect("frame exists");
-                quote = frame.outer_quote;
-                continue;
-            }
+        {
+            let frame = frames.pop().expect("frame exists");
+            quote = frame.outer_quote;
+            continue;
         }
 
         if ch == char::from(96u8) {

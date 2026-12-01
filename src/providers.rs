@@ -819,13 +819,12 @@ pub(crate) fn suggest(
     // tools, etc.). A path-shaped argument should reach the filesystem
     // provider even when the command has no dedicated schema.
     // Never override options, SSH hosts, package names, or other bare values.
-    if command != "cd" && looks_like_filesystem_path(&current.text) {
-        add_filesystem_candidates(&mut candidates, current, false);
-    } else if matches!(
-        command,
-        "code" | "codium" | "python" | "python3" | "bash" | "sh" | "source" | "."
-    ) && current.text != command
-        && !current.text.starts_with('-')
+    if (command != "cd" && looks_like_filesystem_path(&current.text))
+        || (matches!(
+            command,
+            "code" | "codium" | "python" | "python3" | "bash" | "sh" | "source" | "."
+        ) && current.text != command
+            && !current.text.starts_with('-'))
     {
         add_filesystem_candidates(&mut candidates, current, false);
     }
