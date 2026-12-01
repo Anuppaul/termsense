@@ -1,4 +1,5 @@
 //! Normalize untrusted provider responses without performing network requests.
+use super::evidence_text::{clean, decode, html_text};
 use super::research::Provider;
 use serde::{Deserialize, Serialize};
 
@@ -21,6 +22,23 @@ struct Item {
     title: Option<String>,
     body: Option<String>,
     body_markdown: Option<String>,
+    question_id: Option<u64>,
+    answer_id: Option<u64>,
+    accepted_answer_id: Option<u64>,
+    is_accepted: Option<bool>,
+    score: Option<i64>,
+    last_activity_date: Option<u64>,
+    owner: Option<Author>,
+    user: Option<Author>,
+    content_license: Option<String>,
+    pull_request: Option<serde_json::Value>,
+    state: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Author {
+    display_name: Option<String>,
+    login: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -28,6 +46,16 @@ struct Evidence {
     url: String,
     title: String,
     evidence: String,
+    source_type: &'static str,
+    question_id: Option<u64>,
+    answer_id: Option<u64>,
+    accepted_answer_id: Option<u64>,
+    is_accepted: Option<bool>,
+    score: Option<i64>,
+    last_activity_unix: Option<u64>,
+    author: Option<String>,
+    content_license: Option<String>,
+    state: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -62,21 +90,28 @@ fn safe_url(url: &str, host: &str) -> bool {
         .is_some_and(|(authority, path)| authority == host && !path.is_empty())
 }
 
-fn clean(text: &str, limit: usize) -> String {
-    text.chars()
-        .filter(|c| {
-            !c.is_control()
-                && !matches!(
-                    *c,
-                    '\u{061c}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}'
-                        | '\u{2060}'..='\u{206f}' | '\u{feff}'
-                )
+fn relevance(query: &str, item: &Evidence) -> usize {
+    let words: std::collections::BTreeSet<_> = query
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|word| word.len() > 2)
+        .map(str::to_lowercase)
+        .collect();
+    let title = item.title.to_lowercase();
+    let body = item.evidence.to_lowercase();
+    words
+        .iter()
+        .map(|word| {
+            usize::from(title.split(|c: char| !c.is_alphanumeric()).any(|w| w == word.as_str())) * 3
+                + usize::from(body.split(|c: char| !c.is_alphanumeric()).any(|w| w == word.as_str()))
         })
-        .take(limit)
-        .collect()
+        .sum()
 }
 
-pub fn normalize(provider: Provider, bytes: &[u8]) -> Result<Report, String> {
+pub fn normalize(
+    provider: Provider,
+    bytes: &[u8],
+    query: Option<&str>,
+) -> Result<Report, String> {
     if bytes.len() > MAX_RESPONSE {
         return Err("Provider response exceeds 1 MiB".into());
     }
@@ -94,29 +129,80 @@ pub fn normalize(provider: Provider, bytes: &[u8]) -> Result<Report, String> {
     };
     let mut results = Vec::new();
     for item in envelope.items {
-        let (url, body) = match provider {
-            Provider::Github => (item.html_url, item.body),
-            _ => (item.link, item.body_markdown.or(item.body)),
+        let github = matches!(provider, Provider::Github);
+        let source_type = if github {
+            if item.pull_request.is_some() {
+                "pull_request"
+            } else {
+                "issue"
+            }
+        } else if item.answer_id.is_some() {
+            "answer"
+        } else {
+            "question"
         };
-        let (Some(url), Some(title)) = (url, item.title) else {
+        let url = if github {
+            item.html_url
+        } else if let Some(id) = item.answer_id {
+            Some(format!("https://{host}/a/{id}"))
+        } else {
+            item.link
+        };
+        let Some(url) = url else {
             continue;
         };
         if !safe_url(&url, host) || results.iter().any(|entry: &Evidence| entry.url == url) {
             continue;
         }
-        let title = clean(&title, 300);
+        let raw_title = item.title.or_else(|| {
+            item.answer_id
+                .filter(|_| !github)
+                .map(|id| format!("Answer {id}"))
+        });
+        let Some(raw_title) = raw_title else {
+            continue;
+        };
+        let title = if github {
+            clean(&raw_title, 300, false)
+        } else {
+            clean(&decode(&raw_title), 300, false)
+        };
         if title.trim().is_empty() {
             continue;
         }
+        let evidence = if github {
+            clean(item.body.as_deref().unwrap_or(""), 4000, true)
+        } else if let Some(markdown) = item.body_markdown {
+            clean(&markdown, 4000, true)
+        } else {
+            clean(&html_text(item.body.as_deref().unwrap_or("")), 4000, true)
+        };
+        let author = item.owner.or(item.user).and_then(|author| {
+            author.display_name.or(author.login).map(|name| {
+                let name = if github { name } else { decode(&name) };
+                clean(&name, 200, false)
+            })
+        });
         results.push(Evidence {
             url,
             title,
-            evidence: clean(body.as_deref().unwrap_or(""), 4000),
+            evidence,
+            source_type,
+            question_id: item.question_id,
+            answer_id: item.answer_id,
+            accepted_answer_id: item.accepted_answer_id,
+            is_accepted: item.is_accepted,
+            score: item.score,
+            last_activity_unix: item.last_activity_date,
+            author,
+            content_license: item.content_license.map(|s| clean(&s, 100, false)),
+            state: item.state.map(|s| clean(&s, 50, false)),
         });
-        if results.len() == MAX_RESULTS {
-            break;
-        }
     }
+    if let Some(query) = query {
+        results.sort_by_cached_key(|item| std::cmp::Reverse(relevance(query, item)));
+    }
+    results.truncate(MAX_RESULTS);
     Ok(Report {
         provider: name,
         network_used: false,
