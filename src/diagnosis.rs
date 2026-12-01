@@ -1,6 +1,8 @@
 //! Pure, conservative classification of explicitly supplied command outcomes.
 //! No subprocesses, persistence, network access or repair execution.
 
+mod knowledge;
+
 use serde::Serialize;
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
@@ -21,14 +23,28 @@ pub struct Diagnosis {
     pub kind: Kind,
     pub explanation: &'static str,
     pub confirmed_cause: bool,
+    pub knowledge: Vec<knowledge::Knowledge>,
 }
 
-pub fn classify(program: &str, status: i32, output: &str) -> Diagnosis {
-    let result = |kind, explanation| Diagnosis {
+fn make_diagnosis(kind: Kind, explanation: &'static str) -> Diagnosis {
+    let knowledge = knowledge::lookup(&kind);
+    Diagnosis {
         kind,
         explanation,
         confirmed_cause: false,
-    };
+        knowledge,
+    }
+}
+
+pub fn incomplete() -> Diagnosis {
+    make_diagnosis(
+        Kind::Unknown,
+        "Incomplete command output; additional evidence is required.",
+    )
+}
+
+pub fn classify(program: &str, status: i32, output: &str) -> Diagnosis {
+    let result = make_diagnosis;
 
     if status == 0 {
         return result(Kind::Success, "The supplied exit status indicates success.");
