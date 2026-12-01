@@ -36,3 +36,8 @@ Untrusted terminal output, ambiguous exit status, shell semantics, secret leakag
 ## Execution ledger
 - Design and plan recorded on feature branch.
 - Local toolchain unavailable in current environment; baseline verification and RED/GREEN execution blocked. Do not label implementation or model benchmark complete.
+- User-provided verification at 50544da: 13 Rust tests passed; clippy, release build, installer and Debian release gate passed.
+- User-provided verification at 8da9339: 19 Rust tests passed; clippy, release build, installer and Debian release gate passed; structured APT knowledge output inspected.
+- Retrieval RED at 8b96638: 6 integration tests failed because retrieve was not implemented, as expected.
+- Ruling: deliver the native lexical baseline before model evaluation so it can be measured on identical inputs; smoke fixtures overlap the corpus and must not be interpreted as held-out accuracy.
+- Retrieval implementation and synthetic smoke evaluator committed; GREEN, full Rust suite and benchmark execution remain pending on user's Linux machine. Existing diagnose knowledge is still separate from retrieval corpus. No AI model selected.
