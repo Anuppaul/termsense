@@ -4,6 +4,7 @@
 mod assertion;
 mod probes;
 mod external_probe;
+pub mod verification;
 pub mod context;
 pub mod draft_knowledge;
 mod feature_hash;
