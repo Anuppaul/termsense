@@ -47,7 +47,10 @@ fn invalid_utf8_is_rejected() {
 
 #[test]
 fn signal_like_status_does_not_classify_stale_error() {
-    assert_eq!(kind(diagnose("git", "130", b"Permission denied")), "unknown");
+    assert_eq!(
+        kind(diagnose("git", "130", b"Permission denied")),
+        "unknown"
+    );
 }
 
 #[test]
