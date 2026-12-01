@@ -93,7 +93,8 @@ pub fn analyze(program: &str, status: i32, text: &str, complete: bool,
     for known in &diagnosis.knowledge {
         candidates.entry(known.id.to_owned()).or_default().push("deterministic_rule");
     }
-    for id in terminal_rules::candidates(program, text) {
+    let asserted = super::assertion::filtered(text);
+    for id in terminal_rules::candidates(program, &asserted) {
         candidates.entry(id.to_owned()).or_default().push("terminal_signature");
     }
     let Ok(retrieved) = retrieval::retrieve(program, text) else {
