@@ -68,7 +68,7 @@ else
     printf 'cargo is required to build TermSense.\n' >&2
     exit 1
   }
-  cargo build --release
+  cargo build --release --locked
 fi
 
 version="$(
@@ -105,13 +105,12 @@ stage="$(mktemp -d)"
 trap 'rm -rf -- "$stage"' EXIT
 
 mkdir -p   "$stage/DEBIAN"   "$stage/usr/bin"   "$stage/usr/share/doc/termsense" \
-  "$stage/usr/share/termsense"
+
 
 install -m 0755 target/release/termsense "$stage/usr/bin/termsense"
 install -m 0644 README.md "$stage/usr/share/doc/termsense/README.md"
 install -m 0644 CHANGELOG.md "$stage/usr/share/doc/termsense/CHANGELOG.md"
 install -m 0644 LICENSE "$stage/usr/share/doc/termsense/copyright"
-install -m 0644 config/default.conf "$stage/usr/share/termsense/default.conf"
 
 cat > "$stage/DEBIAN/control" <<EOF
 Package: termsense
@@ -120,10 +119,9 @@ Section: utils
 Priority: optional
 Architecture: $deb_arch
 Maintainer: TermSense Contributors
-Depends: bash (>= 5.0)
-Description: Context-aware inline command suggestions for Linux terminals
- TermSense provides local, context-aware terminal suggestions and Bash
- integration while keeping command execution under the user's control.
+Description: Offline terminal error diagnosis for Linux
+ TermSense classifies explicitly supplied command outcomes locally.
+ Automatic capture and AI inference are under development.
 Homepage: https://github.com/Anuppaul/termsense
 EOF
 
@@ -133,4 +131,3 @@ dpkg-deb --build --root-owner-group "$stage" "$artifact" >/dev/null
 
 printf 'Debian package created: %s\n' "$artifact"
 printf 'Install with: sudo apt install %q\n' "$artifact"
-printf 'Then enable Bash for your user with: eval "$(termsense init bash)"\n'
