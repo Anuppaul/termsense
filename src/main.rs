@@ -36,6 +36,19 @@ enum Command {
         /// Executable name or path; diagnostic text is read from stdin.
         program: String,
     },
+    /// Prepare an approved research request (dry-run only in this build).
+    Research {
+        #[arg(long, value_enum)]
+        provider: diagnosis::research::Provider,
+        #[arg(long)]
+        query: String,
+        /// Explicitly approve sending this exact query to the selected provider.
+        #[arg(long)]
+        approve: bool,
+        /// Preview the request without accessing the network.
+        #[arg(long)]
+        dry_run: bool,
+    },
     /// Report the diagnostic engine's current capabilities.
     Status,
     /// Check whether the diagnostic engine can run.
@@ -94,12 +107,27 @@ fn run(cli: Cli) -> Result<(), String> {
                 serde_json::to_string(&result).map_err(|e| e.to_string())?
             );
         }
+        Command::Research {
+            provider,
+            query,
+            approve,
+            dry_run,
+        } => {
+            let request = diagnosis::research::prepare(provider, &query, approve)?;
+            if !dry_run {
+                return Err("Live transport is not available yet; use --dry-run.".into());
+            }
+            println!(
+                "{}",
+                serde_json::to_string(&request).map_err(|e| e.to_string())?
+            );
+        }
         Command::Status => {
             println!("TermSense {}", env!("CARGO_PKG_VERSION"));
             println!("platform: linux");
             println!("engine: deterministic diagnostics");
             println!("knowledge retrieval: lexical (offline)");
-            println!("web research: offline query preview only");
+            println!("web research: approved request preview; live transport unavailable");
             println!("network required: no");
             println!("automatic capture: unavailable");
             println!("AI inference: unavailable");
