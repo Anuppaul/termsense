@@ -3,6 +3,7 @@
 
 mod knowledge;
 pub mod retrieval;
+pub mod web_query;
 
 use serde::Serialize;
 
