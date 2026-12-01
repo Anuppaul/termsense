@@ -51,6 +51,9 @@ enum Command {
         incomplete: bool,
         #[arg(long)]
         local: bool,
+        /// Authorize a fixed system binary version probe, never arbitrary commands.
+        #[arg(long, requires = "local")]
+        approve_probes: bool,
         #[arg(long)]
         model: Option<std::path::PathBuf>,
         #[arg(long, value_enum, default_value = "ask-ubuntu")]
@@ -232,13 +235,13 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             );
             println!("{}", serde_json::to_string(&report).map_err(|e| e.to_string())?);
         }
-        Command::Troubleshoot { program, status, incomplete, local, model, provider, approve_query, arguments } => {
+        Command::Troubleshoot { program, status, incomplete, local, approve_probes, model, provider, approve_query, arguments } => {
             if !(0..=255).contains(&status) {
                 return Err("shell exit status must be between 0 and 255".into());
             }
             let output = read_diagnostic_input()?;
             let report = diagnosis::troubleshoot::run(&program, status, &output, !incomplete, &arguments,
-                diagnosis::troubleshoot::Options { model: model.as_deref(), local, provider, approved_query: approve_query.as_deref() });
+                diagnosis::troubleshoot::Options { model: model.as_deref(), local, approve_probes, provider, approved_query: approve_query.as_deref() });
             println!("{}", serde_json::to_string(&report).map_err(|e| e.to_string())?);
         }
         Command::NeuralPredict { program, status, model, incomplete } => {
