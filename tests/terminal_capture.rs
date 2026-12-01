@@ -169,3 +169,29 @@ fn no_color_disables_automatic_ansi() {
     assert_eq!(output.status.code(), Some(1));
     assert!(!stderr(&output).contains('\x1b'));
 }
+
+
+#[test]
+fn investigation_recommends_manual_commands_without_running_them() {
+    let path = std::env::temp_dir().join(format!("termsense-investigation-{}", std::process::id()));
+    std::fs::create_dir(&path).expect("create fixture");
+    let executable = path.join("python3");
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::write(&executable, "#!/bin/sh\nprintf '%s\\n' \"ModuleNotFoundError: No module named 'fixture'\" >&2\nexit 1\n").expect("write fixture");
+    std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o700)).expect("set mode");
+    let output = Command::new(env!("CARGO_BIN_EXE_termsense"))
+        .env("VIRTUAL_ENV", "/private/termsense-fixture-secret")
+        .arg("run")
+        .arg("--")
+        .arg(&executable)
+        .output()
+        .expect("run fixture");
+    let text = stderr(&output);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(text.contains("virtual-environment marker is set"));
+    assert!(text.contains("Diagnostic command (manual): python3 -m pip --version"));
+    assert!(text.contains("no repair executed"));
+    assert!(!text.contains("/private/termsense-fixture-secret"));
+    assert_eq!(text.matches("ModuleNotFoundError").count(), 1);
+    std::fs::remove_dir_all(path).expect("remove fixture");
+}
