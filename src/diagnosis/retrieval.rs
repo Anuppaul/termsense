@@ -25,7 +25,7 @@ struct Entry {
 
 #[derive(Serialize)]
 pub struct Candidate {
-    id: String,
+    pub(super) id: String,
     version: u32,
     category: String,
     lexical_score: usize,
@@ -37,7 +37,7 @@ pub struct Candidate {
 #[derive(Serialize)]
 pub struct Retrieval {
     confirmed_cause: bool,
-    candidates: Vec<Candidate>,
+    pub(super) candidates: Vec<Candidate>,
 }
 
 fn tokenize(text: &str) -> Vec<String> {
