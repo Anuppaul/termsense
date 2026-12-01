@@ -52,6 +52,17 @@ enum Command {
         #[arg(long)]
         incomplete: bool,
     },
+    /// Collect a local diagnostic snapshot without running probes or repairs.
+    Investigate {
+        program: String,
+        #[arg(long)]
+        status: i32,
+        #[arg(long)]
+        incomplete: bool,
+        /// Optional command arguments, used only for issue-specific inspection.
+        #[arg(last = true)]
+        arguments: Vec<std::ffi::OsString>,
+    },
     /// Compare production, draft and optional neural evidence without promotion.
     HybridAnalyze {
         program: String,
@@ -209,6 +220,14 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             let output = read_diagnostic_input()?;
             let model = diagnosis::neural::Model::load(&model)?;
             let report = model.predict(&program, status, &output, !incomplete);
+            println!("{}", serde_json::to_string(&report).map_err(|e| e.to_string())?);
+        }
+        Command::Investigate { program, status, incomplete, arguments } => {
+            if !(0..=255).contains(&status) {
+                return Err("shell exit status must be between 0 and 255".into());
+            }
+            let output = read_diagnostic_input()?;
+            let report = diagnosis::local_snapshot::inspect(&program, status, &output, !incomplete, &arguments);
             println!("{}", serde_json::to_string(&report).map_err(|e| e.to_string())?);
         }
         Command::HybridAnalyze { program, status, model, incomplete } => {
