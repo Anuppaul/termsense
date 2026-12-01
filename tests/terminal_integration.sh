@@ -62,4 +62,55 @@ else
     cat "$tmp/err2" >&2
     exit "$rc"
 fi
+# Verify the expanded shell policy with no network calls or real package operations.
+# The test shell is redirected, so developer capture must bypass the Rust wrapper.
+if HISTFILE=/dev/null bash --noprofile --norc -ic '
+    unset PROMPT_COMMAND
+    source "$TS_TEST_INTEGRATION" || exit 51
+    termsense_enable "$TS_TEST_BINARY" || exit 52
+    _termsense_dev_eligible git status || exit 53
+    _termsense_dev_eligible python3 -c "pass" || exit 54
+    _termsense_dev_eligible node -e "0" || exit 55
+    _termsense_dev_eligible apt show fixture || exit 56
+    _termsense_dev_eligible docker ps || exit 57
+    _termsense_dev_eligible systemctl --no-pager status fixture.service || exit 58
+    if _termsense_dev_eligible git push || _termsense_dev_eligible apt install fixture ||
+       _termsense_dev_eligible python3 || _termsense_dev_eligible node ||
+       _termsense_dev_eligible docker run fixture || _termsense_dev_eligible systemctl restart fixture; then
+        exit 59
+    fi
+    if _termsense_dev_terminal_ready; then exit 60; fi
+    termsense_watch_files || exit 61
+    for name in head tail stat wc; do
+        "$name" /proc/self/termsense-fixture-missing-91ab
+        [[ $? == 1 ]] || exit 62
+    done
+    function git { printf "existing git\n"; }
+    termsense_watch_dev || exit 63
+    termsense_watch_dev || exit 64
+    [[ $(git status) == "existing git" ]] || exit 65
+    function command_not_found_handle { return 77; }
+    termsense_watch_missing || exit 66
+    command_not_found_handle fixture
+    [[ $? == 77 ]] || exit 67
+    unset -f command_not_found_handle
+    termsense_watch_missing || exit 68
+    command_not_found_handle fixture
+    [[ $? == 127 ]] || exit 69
+    termsense_disable || exit 70
+    [[ $(git status) == "existing git" ]] || exit 71
+    ! declare -F command_not_found_handle >/dev/null || exit 72
+    for name in head tail stat wc python python3 node apt docker systemctl; do
+        ! declare -F "$name" >/dev/null || exit 73
+    done
+' >"$tmp/out3" 2>"$tmp/err3"; then
+    :
+else
+    rc=$?
+    printf 'Bash integration scenario 3 failed: exit %s\n' "$rc" >&2
+    cat "$tmp/err3" >&2
+    exit "$rc"
+fi
+test "$(grep -c 'filesystem.path_missing (not confirmed)' "$tmp/err3")" -eq 4
+grep -Fq 'shell.command_not_found (not confirmed)' "$tmp/err3"
 printf '%s\n' 'Interactive Bash integration: PASS'
