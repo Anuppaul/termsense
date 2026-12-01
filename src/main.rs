@@ -95,6 +95,12 @@ enum Command {
         #[arg(long)]
         os_release_stdin: bool,
     },
+    /// Inspect local runtime environment hints without launching programs.
+    RuntimeContext {
+        /// Read isolated runtime metadata JSON from stdin.
+        #[arg(long)]
+        fixture_stdin: bool,
+    },
     /// Report the diagnostic engine's current capabilities.
     Status,
     /// Check whether the diagnostic engine can run.
@@ -252,6 +258,13 @@ fn run(cli: Cli) -> Result<(), String> {
             println!(
                 "{}",
                 serde_json::to_string(&context).map_err(|e| e.to_string())?
+            );
+        }
+        Command::RuntimeContext { fixture_stdin } => {
+            let report = diagnosis::runtime_context::inspect(fixture_stdin)?;
+            println!(
+                "{}",
+                serde_json::to_string(&report).map_err(|e| e.to_string())?
             );
         }
         Command::Status => {
