@@ -67,12 +67,18 @@ enum Command {
         #[arg(long)]
         query: String,
     },
-    /// Assess saved solution candidates against explicit local system context.
+    /// Inspect a named executable candidate without running it.
+    SoftwareContext {
+        program: String,
+    },
+    /// Assess saved solution candidates against explicit or detected local system context.
     ResearchAssess {
+        #[arg(long, required_unless_present = "auto_context", conflicts_with = "auto_context")]
+        os: Option<String>,
+        #[arg(long, required_unless_present = "auto_context", conflicts_with = "auto_context")]
+        os_version: Option<String>,
         #[arg(long)]
-        os: String,
-        #[arg(long)]
-        os_version: String,
+        auto_context: bool,
         #[arg(long)]
         query: String,
     },
@@ -192,7 +198,25 @@ fn run(cli: Cli) -> Result<(), String> {
                 .map_err(|_| "Unable to read solution input".to_string())?;
             println!("{}", diagnosis::solutions::discover(provider, &query, &bytes)?);
         }
-        Command::ResearchAssess { os, os_version, query } => {
+        Command::SoftwareContext { program } => {
+            let report = diagnosis::software_context::inspect(&program)?;
+            println!("{}", serde_json::to_string(&report).map_err(|e| e.to_string())?);
+        }
+        Command::ResearchAssess { os, os_version, auto_context, query } => {
+            let (os, os_version, source) = if auto_context {
+                let local = diagnosis::system_context::local()?;
+                (
+                    local.os.ok_or("Local OS is unknown; supply explicit context")?,
+                    local.os_version.ok_or("Local OS version is unknown; supply explicit context")?,
+                    "local",
+                )
+            } else {
+                (
+                    os.ok_or("Missing --os")?,
+                    os_version.ok_or("Missing --os-version")?,
+                    "explicit",
+                )
+            };
             use std::io::Read;
             let mut bytes = Vec::new();
             std::io::stdin()
@@ -201,10 +225,9 @@ fn run(cli: Cli) -> Result<(), String> {
                 .read_to_end(&mut bytes)
                 .map_err(|_| "Unable to read assessment input".to_string())?;
             let report = diagnosis::context::assess(&os, &os_version, &query, &bytes)?;
-            println!(
-                "{}",
-                serde_json::to_string(&report).map_err(|e| e.to_string())?
-            );
+            let mut value = serde_json::to_value(report).map_err(|e| e.to_string())?;
+            value["context_source"] = serde_json::json!(source);
+            println!("{}", serde_json::to_string(&value).map_err(|e| e.to_string())?);
         }
         Command::SystemContext { os_release_stdin } => {
             let context = if os_release_stdin {
