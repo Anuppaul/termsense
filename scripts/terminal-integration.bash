@@ -39,7 +39,7 @@ _termsense_prompt() {
     local rc=$?
     # Status alone cannot identify the failed command or its cause.
     # No inference on expected status 1, interrupts, or ambiguous signals.
-    if (( rc >= 2 && rc <= 128 )); then
+    if [[ ${TERMSENSE_STATUS_NOTICE:-auto} != never ]] && (( rc >= 2 && rc <= 128 )); then
         if [[ ${TERMSENSE_COLOR:-auto} == always ||
               ( ${TERMSENSE_COLOR:-auto} != never && ! -v NO_COLOR && ${TERM:-} != dumb && -t 2 ) ]]; then
             printf '\033[1;36mTermSense: shell exit %d; stderr unavailable, cause not determined.\033[0m\n' "$rc" >&2
@@ -72,6 +72,8 @@ termsense_disable() {
         array) PROMPT_COMMAND=("${_termsense_previous_prompt[@]}") ;;
         scalar) PROMPT_COMMAND=${_termsense_previous_prompt[0]} ;;
     esac
+    termsense_unwatch_dev
+    termsense_unwatch_missing
     termsense_unwatch_files
     termsense_unwatch_cat
     unset _termsense_active _termsense_binary _termsense_previous_prompt _termsense_previous_kind
@@ -158,4 +160,121 @@ termsense_unwatch_files() {
         fi
     done
     unset _termsense_file_defs _termsense_files_active
+}
+
+# Development capture is opt-in, restricted to known invocation shapes.
+# Terminal descriptors are required; pipelines/redirection keep native behavior.
+_termsense_dev_terminal_ready() {
+    [[ -t 0 && -t 1 && -t 2 ]]
+}
+
+_termsense_dev_eligible() {
+    local name=$1
+    shift
+    case "$name" in
+        git)
+            [[ ( $# == 1 && $1 == status ) ||
+               ( $# == 2 && $1 == status && $2 == --short ) ||
+               ( $# == 2 && $1 == rev-parse && $2 == HEAD ) ]]
+            ;;
+        python|python3)
+            [[ ( $# == 2 && $1 == -c ) ||
+               ( $# == 1 && $1 != -* && $1 == *.py ) ]]
+            ;;
+        node)
+            [[ ( $# == 2 && $1 == -e ) ||
+               ( $# == 1 && $1 != -* && ( $1 == *.js || $1 == *.mjs || $1 == *.cjs ) ) ]]
+            ;;
+        apt)
+            [[ $# == 2 && $1 == show && $2 != -* && -n $2 ]]
+            ;;
+        docker)
+            [[ $# == 1 && ( $1 == ps || $1 == version || $1 == info ) ]]
+            ;;
+        systemctl)
+            [[ $# == 3 && $1 == --no-pager && $2 == status && $3 != -* && -n $3 ]]
+            ;;
+        *) return 1 ;;
+    esac
+}
+
+_termsense_dev_command() {
+    local name=$1 executable
+    shift
+    if [[ ${_termsense_active:-0} == 1 && -x ${_termsense_binary:-} ]] &&
+       _termsense_dev_terminal_ready && _termsense_dev_eligible "$name" "$@" &&
+       executable=$(type -P "$name") && [[ $executable == /* ]]; then
+        "$_termsense_binary" run -- "$executable" "$@"
+    else
+        command "$name" "$@"
+    fi
+}
+
+termsense_watch_dev() {
+    if [[ ${_termsense_active:-0} != 1 ]]; then
+        printf '%s\n' 'TermSense: enable integration first.' >&2
+        return 2
+    fi
+    if [[ ${_termsense_dev_active:-0} == 1 ]]; then return 0; fi
+    declare -gA _termsense_dev_defs=()
+    local name
+    for name in git python python3 node apt docker systemctl; do
+        if alias "$name" >/dev/null 2>&1 || declare -F "$name" >/dev/null ||
+           ! type -P "$name" >/dev/null; then
+            continue
+        fi
+        case "$name" in
+            git) function git { _termsense_dev_command git "$@"; } ;;
+            python) function python { _termsense_dev_command python "$@"; } ;;
+            python3) function python3 { _termsense_dev_command python3 "$@"; } ;;
+            node) function node { _termsense_dev_command node "$@"; } ;;
+            apt) function apt { _termsense_dev_command apt "$@"; } ;;
+            docker) function docker { _termsense_dev_command docker "$@"; } ;;
+            systemctl) function systemctl { _termsense_dev_command systemctl "$@"; } ;;
+        esac
+        _termsense_dev_defs[$name]=$(declare -f "$name")
+    done
+    _termsense_dev_active=1
+}
+
+termsense_unwatch_dev() {
+    if [[ ${_termsense_dev_active:-0} != 1 ]]; then return 0; fi
+    local name
+    for name in "${!_termsense_dev_defs[@]}"; do
+        if [[ $(declare -f "$name") == "${_termsense_dev_defs[$name]}" ]]; then
+            unset -f "$name"
+        fi
+    done
+    unset _termsense_dev_defs _termsense_dev_active
+}
+
+# Bash already supports a command-not-found hook. Do not replace a distribution
+# or user's existing handler (Ubuntu commonly installs one).
+termsense_watch_missing() {
+    if [[ ${_termsense_active:-0} != 1 ]]; then return 2; fi
+    if [[ ${_termsense_missing_owned:-0} == 1 ]]; then return 0; fi
+    if declare -F command_not_found_handle >/dev/null; then
+        return 0
+    fi
+    function command_not_found_handle {
+        printf 'bash: %q: command not found\n' "${1:-}" >&2
+        if [[ ${TERMSENSE_COLOR:-auto} == always ||
+              ( ${TERMSENSE_COLOR:-auto} != never && ! -v NO_COLOR && ${TERM:-} != dumb && -t 2 ) ]]; then
+            printf '\033[1;36mTermSense: possible issue: shell.command_not_found (not confirmed).\033[0m\n\033[36m  Check command spelling, installation and PATH.\033[0m\n' >&2
+        else
+            printf '%s\n' 'TermSense: possible issue: shell.command_not_found (not confirmed).' \
+                '  Check command spelling, installation and PATH.' >&2
+        fi
+        return 127
+    }
+    _termsense_missing_definition=$(declare -f command_not_found_handle)
+    _termsense_missing_owned=1
+}
+
+termsense_unwatch_missing() {
+    if [[ ${_termsense_missing_owned:-0} != 1 ]]; then return 0; fi
+    if [[ $(declare -f command_not_found_handle) == "$_termsense_missing_definition" ]]; then
+        unset -f command_not_found_handle
+    fi
+    unset _termsense_missing_owned _termsense_missing_definition
 }
