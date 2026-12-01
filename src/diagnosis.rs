@@ -1,6 +1,7 @@
 //! Pure, conservative classification of explicitly supplied command outcomes.
 //! No subprocesses, persistence, network access or repair execution.
 
+pub mod evidence;
 mod knowledge;
 pub mod research;
 pub mod retrieval;
