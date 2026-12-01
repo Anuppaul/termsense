@@ -118,3 +118,54 @@ fn automatic_color_is_plain_when_stderr_is_piped() {
     assert!(text.contains("TermSense:"));
     assert!(!text.contains('\x1b'));
 }
+
+
+#[test]
+fn git_repository_missing_and_python_exceptions_are_recognized() {
+    // Actual local Git is not required for renderer contracts.
+    // A fixture with the real basename exercises program scoping.
+    let root = std::env::temp_dir().join(format!("termsense-rules-{}", std::process::id()));
+    std::fs::create_dir(&root).expect("create private fixture directory");
+    use std::os::unix::fs::PermissionsExt;
+    let cases = [
+        ("git", "fatal: not a git repository", "git.repository_missing"),
+        ("python3", "Traceback (most recent call last):\nTypeError: unsupported operand", "python.type_error"),
+        ("node", "TypeError: Cannot read properties of null", "node.type_error"),
+        ("apt", "E: No packages found", "apt.package_unavailable"),
+    ];
+    for (program, message, expected) in cases {
+        let path = root.join(program);
+        // Fixed authored fixture strings contain no shell metacharacters except
+        // the quoted data; execute no user-supplied source.
+        let script = format!("#!/bin/sh\nprintf '%s\\n' '{message}' >&2\nexit 1\n");
+        std::fs::write(&path, script).expect("write fixture");
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).expect("fixture mode");
+        let output = run(&[path.to_str().expect("UTF-8 path")]);
+        assert_eq!(output.status.code(), Some(1));
+        assert!(stderr(&output).contains(expected), "{program}: {}", stderr(&output));
+        assert!(stderr(&output).contains("not confirmed"));
+    }
+    std::fs::remove_dir_all(root).expect("remove fixture directory");
+}
+
+#[test]
+fn missing_path_has_read_only_current_state_observation() {
+    let path = std::env::temp_dir().join(format!("termsense-missing-parent-{}", std::process::id())).join("missing");
+    assert!(!path.exists());
+    let output = run(&["/bin/cat", path.to_str().expect("UTF-8 path")]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(stderr(&output).contains("Local check (current state): Parent path was not found."));
+    assert!(!path.exists());
+}
+
+#[test]
+fn no_color_disables_automatic_ansi() {
+    let output = Command::new(env!("CARGO_BIN_EXE_termsense"))
+        .env("TERMSENSE_COLOR", "auto")
+        .env("NO_COLOR", "1")
+        .args(["run", "--", "/bin/cat", "/proc/self/termsense-fixture-missing-91ab"])
+        .output()
+        .expect("launch TermSense");
+    assert_eq!(output.status.code(), Some(1));
+    assert!(!stderr(&output).contains('\x1b'));
+}
