@@ -7,6 +7,7 @@ pub mod draft_knowledge;
 mod feature_hash;
 pub mod hybrid;
 pub mod local_snapshot;
+pub mod troubleshoot;
 pub mod neural;
 mod investigation;
 pub mod evidence;
