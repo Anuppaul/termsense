@@ -42,6 +42,16 @@ enum Command {
         #[arg(long)]
         local_context: bool,
     },
+    /// Validate the bundled experimental knowledge catalog without network access.
+    KnowledgeAudit,
+    /// Retrieve unreviewed draft candidates; never used for production diagnosis.
+    DraftRetrieve {
+        program: String,
+        #[arg(long)]
+        status: i32,
+        #[arg(long)]
+        incomplete: bool,
+    },
     /// Retrieve relevant diagnostic knowledge without confirming a root cause.
     Retrieve {
         /// Executable name or path; diagnostic text is read from stdin.
@@ -170,6 +180,18 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             let report = diagnosis::reasoning::analyze(
                 &program, status, &output, !incomplete, &[], local_context,
             );
+            println!("{}", serde_json::to_string(&report).map_err(|e| e.to_string())?);
+        }
+        Command::KnowledgeAudit => {
+            let report = diagnosis::draft_knowledge::audit()?;
+            println!("{}", serde_json::to_string(&report).map_err(|e| e.to_string())?);
+        }
+        Command::DraftRetrieve { program, status, incomplete } => {
+            if !(0..=255).contains(&status) {
+                return Err("shell exit status must be between 0 and 255".into());
+            }
+            let output = read_diagnostic_input()?;
+            let report = diagnosis::draft_knowledge::retrieve(&program, status, &output, !incomplete)?;
             println!("{}", serde_json::to_string(&report).map_err(|e| e.to_string())?);
         }
         Command::Retrieve { program } => {
@@ -302,6 +324,7 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             println!("engine: deterministic diagnostics");
             println!("structured reasoning: available (analyze)");
             println!("knowledge retrieval: lexical (offline)");
+            println!("draft knowledge: experimental isolated retrieval (draft-retrieve, knowledge-audit)");
             println!("web research: live HTTPS (opt-in)");
             println!("network required: no");
             println!("explicit command capture: available (termsense run -- COMMAND)");
