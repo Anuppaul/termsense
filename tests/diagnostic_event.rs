@@ -55,8 +55,13 @@ fn signal_like_status_does_not_classify_stale_error() {
 
 #[test]
 fn invalid_shell_status_is_rejected() {
-    let output = diagnose("git", "256", b"Permission denied");
+    // Invalid status is rejected before stdin is read. An empty fixture avoids
+    // racing the child closing its stdin, and the exact error checks the contract.
+    let output = diagnose("git", "256", b"");
     assert!(!output.status.success());
+    assert!(output.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&output.stderr)
+        .contains("shell exit status must be between 0 and 255"));
 }
 
 #[test]
