@@ -202,11 +202,11 @@ fn render(program: &str, arguments: &[OsString], status: u8, capture: Capture) {
             }
         }
     }
-    if let Some(unified) = unified {
-        if let Some(hybrid) = unified.hybrid {
+    if let Some(mut unified) = unified {
+        if let Some(hybrid) = &unified.hybrid {
             if hybrid.agreement == "conflicting_channels" {
                 line("  Experimental evidence disagrees; production diagnosis unchanged.");
-            } else if let Some(candidate) = hybrid.experimental_candidate {
+            } else if let Some(candidate) = &hybrid.experimental_candidate {
                 line(&format!("  Experimental draft and neural agreement: {candidate} (unverified)."));
             } else if let Some(candidate) = hybrid.draft.unique_id() {
                 line(&format!("  Experimental draft candidate: {candidate} (unreviewed)."));
@@ -215,7 +215,7 @@ fn render(program: &str, arguments: &[OsString], status: u8, capture: Capture) {
                 line("  Native CPU model evaluated; experimental scores are not proof.");
             }
         }
-        if let Some(snapshot) = unified.local_snapshot {
+        if let Some(snapshot) = &unified.local_snapshot {
             if std::env::var("TERMSENSE_OUTPUT").as_deref() != Ok("compact") {
                 for probe in &snapshot.probes {
                     line(&format!("  Investigation ({}): {}", probe.name, probe.observation));
@@ -228,18 +228,50 @@ fn render(program: &str, arguments: &[OsString], status: u8, capture: Capture) {
                 line("  Executable candidate detected; actual version not verified.");
             }
         }
-        if let Some(probe) = unified.external_probe {
-            if let Some(version) = probe.version {
+        if let Some(probe) = &unified.external_probe {
+            if let Some(version) = &probe.version {
                 line(&format!("  System binary version: {version} (may differ from failed executable)."));
             } else {
                 line(&format!("  System version probe: {}.", probe.outcome));
             }
         }
-        for warning in unified.warnings { line(&format!("  {warning}")); }
-        if let Some(query) = unified.research_query {
+        for warning in &unified.warnings { line(&format!("  {warning}")); }
+        if let Some(query) = &unified.research_query {
             line(&format!("  Research query (approval required): {query}"));
+            if std::env::var("TERMSENSE_RESEARCH_PROMPT").as_deref() == Ok("1")
+                && unified.research_status == "approval_required"
+                && approve_research(query)
+            {
+                unified.research(super::research::Provider::AskUbuntu, true);
+                line(&format!("  Research: {}.", unified.research_status));
+                if let Some(assessment) = &unified.research_assessment {
+                    let reviews = assessment.review_lines();
+                    if reviews.is_empty() {
+                        line("  No suitable review candidate; no repair recommended.");
+                    } else {
+                        line("  Ranked source links for manual review (not verified fixes):");
+                        for review in reviews { line(&format!("    {review}")); }
+                    }
+                } else if unified.research_status == "unverified_evidence_received" {
+                    line("  Evidence not assessed; use explicit troubleshoot for JSON details.");
+                }
+            }
         }
     }
+}
+
+// Never consume a pipeline or the original command's stdin for consent.
+// A prompt is opt-in, and only available on an interactive foreground terminal.
+fn approve_research(query: &str) -> bool {
+    if !io::stdin().is_terminal() || !io::stdout().is_terminal() || !io::stderr().is_terminal() {
+        return false;
+    }
+    line(&format!("  Send only the public query to Ask Ubuntu: {query}"));
+    line("  Type yes to authorize one bounded research operation; Enter declines.");
+    let mut answer = String::new();
+    use std::io::BufRead;
+    let mut input = io::stdin().lock().take(32);
+    input.read_line(&mut answer).is_ok() && answer.ends_with('\n') && answer.trim() == "yes"
 }
 
 pub fn run(args: &[OsString]) -> u8 {
