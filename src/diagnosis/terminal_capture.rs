@@ -70,6 +70,20 @@ fn line(message: &str) {
 fn next_check(id: &str) -> &'static str {
     match id {
         "shell.command_not_found" => "Check executable spelling, installation and PATH.",
+        "git.repository_missing" => "Check whether the working directory belongs to a Git repository.",
+        "git.authentication_failure" => "Check remote authentication and repository access; do not expose credentials.",
+        "git.unrelated_histories" => "Inspect commit ancestry before merging independent histories.",
+        "git.dirty_worktree" => "Inspect local changes before switching or merging; do not discard them automatically.",
+        "python.syntax_error" => "Inspect the reported line, indentation and Python version.",
+        "python.type_error" => "Inspect the reported operand, argument or object type.",
+        "python.value_error" => "Inspect the invalid value and the operation’s expected input.",
+        "python.import_symbol_missing" => "Check the module origin and exported symbol.",
+        "python.circular_import" => "Inspect the import dependency cycle and local module shadowing.",
+        "node.type_error" => "Inspect the failing stack frame and runtime value type.",
+        "filesystem.not_directory" => "Inspect whether a parent path component is a directory.",
+        "filesystem.is_directory" => "Check whether the target is a directory instead of a file.",
+        "filesystem.symlink_loop" => "Inspect the symbolic-link chain without following it indefinitely.",
+        "filesystem.name_too_long" => "Check path and component length limits.",
         "git.upstream_missing" => "Check the current branch and configured upstream remote.",
         "apt.package_unavailable" => "Check package spelling, configured repositories and local indexes.",
         "system.permission_denied" => "Check effective identity, resource permissions and access policy.",
@@ -112,12 +126,14 @@ fn render(program: &str, status: u8, capture: Capture) {
         line("TermSense: knowledge unavailable; insufficient evidence.");
         return;
     };
-    let id = match (diagnosis.knowledge.as_slice(), retrieval.candidates.as_slice()) {
-        ([known], []) => Some(known.id),
-        ([known], [candidate]) if known.id == candidate.id => Some(known.id),
-        ([], [candidate]) if diagnosis.explanation == "Insufficient evidence to classify this outcome." => {
-            Some(candidate.id.as_str())
-        }
+    let mut candidates = super::terminal_rules::candidates(program, text);
+    candidates.extend(diagnosis.knowledge.iter().map(|known| known.id));
+    candidates.extend(retrieval.candidates.iter().map(|candidate| candidate.id.as_str()));
+    candidates.sort_unstable();
+    candidates.dedup();
+    let id = match candidates.as_slice() {
+        [id] if diagnosis.kind != Kind::Unknown
+            || diagnosis.explanation == "Insufficient evidence to classify this outcome." => Some(*id),
         _ => None,
     };
     if let Some(id) = id {
