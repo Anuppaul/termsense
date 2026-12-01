@@ -6,15 +6,8 @@ use std::path::Path;
 #[derive(Serialize)]
 pub struct Preview {
     query: Option<&'static str>,
-    #[serde(skip)]
-    issue: Option<String>,
     requires_approval: bool,
     network_used: bool,
-}
-
-impl Preview {
-    pub(super) fn issue_id(&self) -> Option<&str> { self.issue.as_deref() }
-    pub(super) fn public_query(&self) -> Option<&'static str> { self.query }
 }
 
 pub fn preview(program: &str, output: &str) -> Result<Preview, String> {
@@ -26,7 +19,21 @@ pub fn preview(program: &str, output: &str) -> Result<Preview, String> {
     // Only fixed, public phrases may leave this module. Even executable
     // names are never interpolated into queries.
     let query = match result.candidates.as_slice() {
-        [candidate] => match (program, candidate.id.as_str()) {
+        [candidate] => query_for_issue(program, &candidate.id),
+        _ => None,
+    };
+    Ok(Preview {
+        query,
+        requires_approval: true,
+        network_used: false,
+    })
+}
+
+// Unified troubleshooting has already checked all production channels for conflicts.
+// Do not reclassify raw stderr or derive a query from experimental evidence.
+pub(super) fn query_for_issue(program: &str, issue: &str) -> Option<&'static str> {
+    let program = Path::new(program).file_name().and_then(|p| p.to_str()).unwrap_or("");
+    match (program, issue) {
             ("curl", "network.dns_resolution") => Some("curl could not resolve host"),
             ("apt" | "apt-get", "apt.package_unavailable") => {
                 Some("apt unable to locate package")
@@ -46,18 +53,12 @@ pub fn preview(program: &str, output: &str) -> Result<Preview, String> {
             (_, "system.permission_denied") => Some("Linux permission denied"),
             (_, "storage.allocation_failed") => Some("Linux no space left on device"),
             (_, "shell.command_not_found") => Some("Linux shell command not found"),
+            ("git", "git.repository_missing") => Some("git not a git repository"),
+            ("git", "git.authentication_failure") => Some("git authentication failed"),
+            ("git", "git.dirty_worktree") => Some("git local changes would be overwritten"),
+            ("git", "git.unrelated_histories") => Some("git refusing to merge unrelated histories"),
+            ("python" | "python3", "python.circular_import") => Some("Python partially initialized module circular import"),
+            ("python" | "python3", "python.import_symbol_missing") => Some("Python ImportError cannot import name"),
             _ => None,
-        },
-        _ => None,
-    };
-    let issue = match result.candidates.as_slice() {
-        [candidate] => Some(candidate.id.clone()),
-        _ => None,
-    };
-    Ok(Preview {
-        query,
-        issue,
-        requires_approval: true,
-        network_used: false,
-    })
+    }
 }
