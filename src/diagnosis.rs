@@ -2,6 +2,7 @@
 //! No subprocesses, persistence, network access or repair execution.
 
 pub mod evidence;
+mod evidence_text;
 mod knowledge;
 pub mod research;
 pub mod retrieval;
