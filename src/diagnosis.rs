@@ -1,6 +1,7 @@
 //! Pure, conservative classification of explicitly supplied command outcomes.
 //! No subprocesses, persistence, network access or repair execution.
 
+mod assertion;
 pub mod context;
 pub mod draft_knowledge;
 mod investigation;
@@ -74,6 +75,8 @@ pub fn classify(program: &str, status: i32, output: &str) -> Diagnosis {
         return result(Kind::ExpectedNonMatch, "grep found no matching lines.");
     }
 
+    let filtered = assertion::filtered(output);
+    let output = filtered.as_str();
     let candidates = [
         (
             status == 127 && output.contains("command not found"),
