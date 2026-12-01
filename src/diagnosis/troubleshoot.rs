@@ -21,9 +21,9 @@ pub struct Report {
     pub(super) local_snapshot: Option<local_snapshot::Report>,
     pub(super) external_probe: Option<super::external_probe::Evidence>,
     pub research_query: Option<String>,
-    research_status: &'static str,
+    pub(super) research_status: &'static str,
     research_evidence: Option<Value>,
-    research_assessment: Option<context::Report>,
+    pub(super) research_assessment: Option<context::Report>,
     pub(super) warnings: Vec<&'static str>,
     network_attempted: bool,
     repair_executed: bool,
@@ -71,34 +71,45 @@ pub fn run(program: &str, status: i32, text: &str, complete: bool, arguments: &[
         report.research_status = if options.approved_query.is_some() { "approval_mismatch" } else { "approval_required" };
         return report;
     }
-    let Ok(request) = research::prepare(options.provider, query, true) else {
-        report.research_status = "request_rejected";
-        return report;
-    };
-    report.network_attempted = true;
-    let evidence = match options.provider {
-        research::Provider::Github => research::execute(options.provider, &request)
-            .and_then(|value| serde_json::to_value(value).map_err(|_| "Serialization failed".to_owned())),
-        _ => research::execute_solutions(options.provider, &request),
-    };
-    match evidence {
-        Ok(value) => {
-            report.research_status = "unverified_evidence_received";
-            if options.local && !matches!(options.provider, research::Provider::Github) {
-                if let Ok(system) = system_context::local() {
-                    if let (Some(os), Some(version)) = (system.os, system.os_version) {
-                        if let Ok(bytes) = serde_json::to_vec(&value) {
-                            report.research_assessment = context::assess(&os, &version, query, &bytes).ok();
+    report.research(options.provider, options.local);
+    report
+}
+
+impl Report {
+    // Caller must have obtained explicit consent for the exact query and provider.
+    pub(super) fn research(&mut self, provider: research::Provider, local: bool) {
+        if self.network_attempted || self.diagnosis.selected_issue.is_none() {
+            return;
+        }
+        let Some(query) = self.research_query.as_deref() else { return; };
+        let Ok(request) = research::prepare(provider, query, true) else {
+            self.research_status = "request_rejected";
+            return;
+        };
+        self.network_attempted = true;
+        let evidence = match provider {
+            research::Provider::Github => research::execute(provider, &request)
+                .and_then(|value| serde_json::to_value(value).map_err(|_| "Serialization failed".to_owned())),
+            _ => research::execute_solutions(provider, &request),
+        };
+        match evidence {
+            Ok(value) => {
+                self.research_status = "unverified_evidence_received";
+                if local && !matches!(provider, research::Provider::Github) {
+                    if let Ok(system) = system_context::local() {
+                        if let (Some(os), Some(version)) = (system.os, system.os_version) {
+                            if let Ok(bytes) = serde_json::to_vec(&value) {
+                                self.research_assessment = context::assess(&os, &version, query, &bytes).ok();
+                            }
                         }
                     }
+                    if self.research_assessment.is_none() {
+                        self.warnings.push("Compatibility assessment unavailable; review source manually.");
+                    }
                 }
-                if report.research_assessment.is_none() {
-                    report.warnings.push("Compatibility assessment unavailable; review source manually.");
-                }
+                self.research_evidence = Some(value);
             }
-            report.research_evidence = Some(value);
+            Err(_) => self.research_status = "research_failed",
         }
-        Err(_) => report.research_status = "research_failed",
     }
-    report
 }
