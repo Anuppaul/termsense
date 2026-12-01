@@ -5,6 +5,7 @@ pub mod context;
 pub mod evidence;
 mod evidence_text;
 mod knowledge;
+pub mod package_context;
 pub mod research;
 pub mod retrieval;
 pub mod solutions;
