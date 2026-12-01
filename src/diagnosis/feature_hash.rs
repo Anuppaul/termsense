@@ -27,8 +27,8 @@ fn g(v: &mut [u32; 16], indices: [usize; 4], x: u32, y: u32) {
 }
 fn compress(h: &mut [u32;8], block: &[u8;64], count: u64, last: bool) {
     let mut m = [0u32;16];
-    for (slot, word) in m.iter_mut().zip(block.chunks_exact(4)) {
-        *slot = u32::from_le_bytes(word.try_into().expect("four bytes"));
+    for (slot, word) in m.iter_mut().zip(block.as_chunks::<4>().0) {
+        *slot = u32::from_le_bytes(*word);
     }
     let mut v = [0u32;16];
     v[..8].copy_from_slice(h);
