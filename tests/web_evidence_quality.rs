@@ -162,3 +162,34 @@ fn html_entities_cannot_restore_terminal_controls() {
     assert!(!text.contains('\u{1b}'));
     assert!(!text.contains('\u{202e}'));
 }
+
+#[test]
+fn github_fractional_search_score_is_not_a_community_vote() {
+    let report = normalize(
+        "github",
+        None,
+        serde_json::json!({"items":[{
+            "html_url":"https://github.com/example/project/issues/1",
+            "title":"DNS failure",
+            "score":12.75
+        }]}),
+    );
+    let item = &report["results"][0];
+    assert_eq!(item["search_score"], 12.75);
+    assert!(item["score"].is_null());
+}
+
+#[test]
+fn stack_negative_community_score_is_preserved() {
+    let report = normalize(
+        "ask-ubuntu",
+        None,
+        serde_json::json!({"items":[{
+            "link":"https://askubuntu.com/questions/123/example",
+            "title":"Example",
+            "score":-3
+        }]}),
+    );
+    assert_eq!(report["results"][0]["score"], -3);
+    assert!(report["results"][0]["search_score"].is_null());
+}
