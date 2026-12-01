@@ -102,7 +102,7 @@ fn forced_color_is_limited_to_termsense_output() {
     let text = stderr(&output);
     assert!(text.starts_with("Permission denied\n"));
     assert!(text.contains("\x1b[1;36mTermSense:"));
-    assert!(text.contains("\x1b[36m  Check:"));
+    assert!(text.contains("\x1b[36m  Check effective identity"));
     assert!(text.ends_with("\x1b[0m\n"));
 }
 
