@@ -26,7 +26,7 @@ struct Item {
     answer_id: Option<u64>,
     accepted_answer_id: Option<u64>,
     is_accepted: Option<bool>,
-    score: Option<i64>,
+    score: Option<serde_json::Number>,
     last_activity_date: Option<u64>,
     owner: Option<Author>,
     user: Option<Author>,
@@ -52,6 +52,7 @@ struct Evidence {
     accepted_answer_id: Option<u64>,
     is_accepted: Option<bool>,
     score: Option<i64>,
+    search_score: Option<f64>,
     last_activity_unix: Option<u64>,
     author: Option<String>,
     content_license: Option<String>,
@@ -192,7 +193,16 @@ pub fn normalize(
             answer_id: item.answer_id,
             accepted_answer_id: item.accepted_answer_id,
             is_accepted: item.is_accepted,
-            score: item.score,
+            score: if github {
+                None
+            } else {
+                item.score.as_ref().and_then(serde_json::Number::as_i64)
+            },
+            search_score: if github {
+                item.score.as_ref().and_then(serde_json::Number::as_f64)
+            } else {
+                None
+            },
             last_activity_unix: item.last_activity_date,
             author,
             content_license: item.content_license.map(|s| clean(&s, 100, false)),
