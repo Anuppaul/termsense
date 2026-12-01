@@ -40,7 +40,12 @@ _termsense_prompt() {
     # Status alone cannot identify the failed command or its cause.
     # No inference on expected status 1, interrupts, or ambiguous signals.
     if (( rc >= 2 && rc <= 128 )); then
-        printf 'TermSense: shell exit %d; stderr unavailable, cause not determined.\n' "$rc" >&2
+        if [[ ${TERMSENSE_COLOR:-auto} == always ||
+              ( ${TERMSENSE_COLOR:-auto} != never && ! -v NO_COLOR && ${TERM:-} != dumb && -t 2 ) ]]; then
+            printf '\033[1;36mTermSense: shell exit %d; stderr unavailable, cause not determined.\033[0m\n' "$rc" >&2
+        else
+            printf 'TermSense: shell exit %d; stderr unavailable, cause not determined.\n' "$rc" >&2
+        fi
     fi
     return "$rc"
 }
@@ -67,6 +72,7 @@ termsense_disable() {
         array) PROMPT_COMMAND=("${_termsense_previous_prompt[@]}") ;;
         scalar) PROMPT_COMMAND=${_termsense_previous_prompt[0]} ;;
     esac
+    termsense_unwatch_files
     termsense_unwatch_cat
     unset _termsense_active _termsense_binary _termsense_previous_prompt _termsense_previous_kind
 }
@@ -104,4 +110,52 @@ termsense_unwatch_cat() {
         fi
         unset _termsense_cat_owned _termsense_cat_definition
     fi
+}
+
+# Narrow opt-in coverage for common read-only file utilities. No eval, aliases,
+# external shell parsing, command retries, or interception of existing paths.
+_termsense_read_file() {
+    local name=$1 executable
+    shift
+    if [[ $# == 1 && $1 != -* && -n $1 && ! -e $1 && ! -L $1 ]] &&
+       executable=$(type -P "$name") && [[ $executable == /* && -x $_termsense_binary ]]; then
+        "$_termsense_binary" run -- "$executable" "$@"
+    else
+        command "$name" "$@"
+    fi
+}
+
+termsense_watch_files() {
+    if [[ ${_termsense_active:-0} != 1 ]]; then
+        printf '%s\n' 'TermSense: enable integration first.' >&2
+        return 2
+    fi
+    if [[ ${_termsense_files_active:-0} == 1 ]]; then return 0; fi
+    declare -gA _termsense_file_defs=()
+    local name
+    for name in head tail stat wc; do
+        if alias "$name" >/dev/null 2>&1 || declare -F "$name" >/dev/null ||
+           ! type -P "$name" >/dev/null; then
+            continue
+        fi
+        case "$name" in
+            head) function head { _termsense_read_file head "$@"; } ;;
+            tail) function tail { _termsense_read_file tail "$@"; } ;;
+            stat) function stat { _termsense_read_file stat "$@"; } ;;
+            wc) function wc { _termsense_read_file wc "$@"; } ;;
+        esac
+        _termsense_file_defs[$name]=$(declare -f "$name")
+    done
+    _termsense_files_active=1
+}
+
+termsense_unwatch_files() {
+    if [[ ${_termsense_files_active:-0} != 1 ]]; then return 0; fi
+    local name
+    for name in "${!_termsense_file_defs[@]}"; do
+        if [[ $(declare -f "$name") == "${_termsense_file_defs[$name]}" ]]; then
+            unset -f "$name"
+        fi
+    done
+    unset _termsense_file_defs _termsense_files_active
 }
