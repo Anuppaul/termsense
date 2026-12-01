@@ -215,6 +215,11 @@ fn render(program: &str, arguments: &[OsString], status: u8, capture: Capture) {
             }
         }
         if let Some(snapshot) = unified.local_snapshot {
+            if std::env::var("TERMSENSE_OUTPUT").as_deref() != Ok("compact") {
+                for probe in &snapshot.probes {
+                    line(&format!("  Investigation ({}): {}", probe.name, probe.observation));
+                }
+            }
             if snapshot.system.is_some() {
                 line("  Local system metadata inspected.");
             }
