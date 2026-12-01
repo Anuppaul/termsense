@@ -1,0 +1,179 @@
+//! Opt-in execution of a single external command. No shell evaluation or logging.
+use super::{classify, retrieval, Kind};
+use std::ffi::OsString;
+use std::io::{self, Read, Write};
+use std::os::unix::process::ExitStatusExt;
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::sync::mpsc;
+use std::time::Duration;
+
+const MAX_CAPTURE: usize = 64 * 1024;
+const DRAIN_GRACE: Duration = Duration::from_secs(1);
+
+struct Capture {
+    bytes: Vec<u8>,
+    complete: bool,
+}
+
+fn forward(mut input: impl Read) -> Capture {
+    let mut bytes = Vec::new();
+    let mut complete = true;
+    let mut output_ok = true;
+    let mut chunk = [0_u8; 8192];
+    loop {
+        let n = match input.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) => n,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(_) => {
+                complete = false;
+                break;
+            }
+        };
+        // Forward even after the diagnostic buffer fills. Never replay captured
+        // output, and never stop draining simply because diagnosis is impossible.
+        if output_ok && io::stderr().write_all(&chunk[..n]).is_err() {
+            output_ok = false;
+            complete = false;
+        }
+        let keep = n.min(MAX_CAPTURE - bytes.len());
+        bytes.extend_from_slice(&chunk[..keep]);
+        if keep != n {
+            complete = false;
+        }
+    }
+    Capture { bytes, complete }
+}
+
+fn line(message: &str) {
+    // Do not replace the child exit status if the diagnostic output cannot
+    // be written (for example, the caller closed stderr).
+    let _ = writeln!(io::stderr(), "{message}");
+}
+
+fn next_check(id: &str) -> &'static str {
+    match id {
+        "shell.command_not_found" => "Check executable spelling, installation and PATH.",
+        "git.upstream_missing" => "Check the current branch and configured upstream remote.",
+        "apt.package_unavailable" => "Check package spelling, configured repositories and local indexes.",
+        "system.permission_denied" => "Check effective identity, resource permissions and access policy.",
+        "storage.allocation_failed" => "Check available filesystem blocks, inodes and quotas.",
+        "filesystem.path_missing" => "Check the working directory, path spelling and parent directories.",
+        "filesystem.read_only" => "Check the affected mount and its read-only flags.",
+        "network.dns_resolution" => "Check hostname spelling and resolver configuration.",
+        "network.connection_refused" => "Check destination address, port and listener availability.",
+        "network.connection_timeout" => "Check the connection phase, routing and endpoint availability.",
+        "python.module_missing" => "Check the active interpreter and dependency environment.",
+        "python.externally_managed" => "Check the interpreter management policy and virtual environment.",
+        "docker.daemon_unavailable" => "Check Docker context, endpoint and daemon availability.",
+        "node.port_in_use" => "Check which process is listening on the requested address.",
+        "node.module_missing" => "Check module resolution and installed dependencies.",
+        "systemd.unit_missing" => "Check unit spelling and available unit definitions.",
+        _ => "Inspect the matching symptom and command context.",
+    }
+}
+
+fn render(program: &str, status: u8, capture: Capture) {
+    if !capture.complete {
+        line("TermSense: incomplete stderr; diagnosis withheld.");
+        return;
+    }
+    let Ok(text) = std::str::from_utf8(&capture.bytes) else {
+        line("TermSense: stderr is not valid UTF-8; diagnosis withheld.");
+        return;
+    };
+    let diagnosis = classify(program, i32::from(status), text);
+    if matches!(diagnosis.kind, Kind::Success | Kind::ExpectedNonMatch) {
+        return;
+    }
+    // The deterministic classifier and the lexical corpus describe possible
+    // symptoms, never verified root causes. Conflicting candidates abstain.
+    if !(1..=128).contains(&status) {
+        line("TermSense: ambiguous exit status; insufficient evidence.");
+        return;
+    }
+    let Ok(retrieval) = retrieval::retrieve(program, text) else {
+        line("TermSense: knowledge unavailable; insufficient evidence.");
+        return;
+    };
+    let id = match (diagnosis.knowledge.as_slice(), retrieval.candidates.as_slice()) {
+        ([known], []) => Some(known.id),
+        ([known], [candidate]) if known.id == candidate.id => Some(known.id),
+        ([], [candidate]) if diagnosis.explanation == "Insufficient evidence to classify this outcome." => {
+            Some(candidate.id.as_str())
+        }
+        _ => None,
+    };
+    if let Some(id) = id {
+        line(&format!("TermSense: possible issue: {id} (not confirmed)."));
+        line(&format!("  Check: {}", next_check(id)));
+    } else {
+        line("TermSense: insufficient evidence for a unique diagnosis.");
+    }
+}
+
+pub fn run(args: &[OsString]) -> u8 {
+    let Some((executable, arguments)) = args.split_first() else {
+        line("TermSense: no executable supplied.");
+        return 2;
+    };
+    let program = Path::new(executable)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("");
+    let mut child = match Command::new(executable)
+        .args(arguments)
+        .stdin(Stdio::inherit())
+        .stdout(Stdio::inherit())
+        .stderr(Stdio::piped())
+        .spawn()
+    {
+        Ok(child) => child,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            line("TermSense: executable or required interpreter not found (exit 127).");
+            line("  Check: command spelling, PATH and interpreter availability.");
+            return 127;
+        }
+        Err(_) => {
+            line("TermSense: could not execute command (exit 126).");
+            return 126;
+        }
+    };
+    let stderr = child.stderr.take().expect("stderr was configured as piped");
+    let (tx, rx) = mpsc::sync_channel(1);
+    let reader = std::thread::Builder::new()
+        .name("termsense-stderr".into())
+        .spawn(move || {
+            let _ = tx.send(forward(stderr));
+        });
+    if reader.is_err() {
+        // Exceptional resource exhaustion: the capture pipe was dropped.
+        // Reap the already-started child, without retrying its command.
+        return child
+            .wait()
+            .ok()
+            .map_or(125, |status| exit_code(&status));
+    }
+    let Ok(status) = child.wait() else {
+        line("TermSense: unable to obtain child exit status.");
+        return 125;
+    };
+    let code = exit_code(&status);
+    // Descendants can retain the pipe indefinitely. Do not hold the shell
+    // indefinitely waiting for them; abandon diagnosis when EOF is missing.
+    if let Ok(capture) = rx.recv_timeout(DRAIN_GRACE) {
+        if code != 0 && status.signal().is_none() {
+            render(program, code, capture);
+        }
+    }
+    code
+}
+
+fn exit_code(status: &std::process::ExitStatus) -> u8 {
+    let value = status
+        .code()
+        .or_else(|| status.signal().map(|signal| 128 + signal))
+        .unwrap_or(125);
+    u8::try_from(value).unwrap_or(125)
+}
