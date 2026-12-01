@@ -95,6 +95,8 @@ enum Command {
         #[arg(long)]
         incomplete: bool,
     },
+    /// Compare explicitly supplied before and after observations as JSON on stdin.
+    VerifyOutcome,
     /// Validate the bundled experimental knowledge catalog without network access.
     KnowledgeAudit,
     /// Retrieve unreviewed draft candidates; never used for production diagnosis.
@@ -267,6 +269,14 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             }
             let output = read_diagnostic_input()?;
             let report = diagnosis::hybrid::analyze(&program, status, &output, !incomplete, model.as_deref())?;
+            println!("{}", serde_json::to_string(&report).map_err(|e| e.to_string())?);
+        }
+        Command::VerifyOutcome => {
+            use std::io::Read;
+            let mut bytes = Vec::new();
+            std::io::stdin().lock().take(512 * 1024 + 1).read_to_end(&mut bytes)
+                .map_err(|_| "Unable to read verification input")?;
+            let report = diagnosis::verification::compare(&bytes)?;
             println!("{}", serde_json::to_string(&report).map_err(|e| e.to_string())?);
         }
         Command::KnowledgeAudit => {
