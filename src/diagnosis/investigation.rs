@@ -1,0 +1,148 @@
+//! Passive local observations and fixed, non-executed diagnostic suggestions.
+use std::ffi::OsString;
+use std::path::Path;
+
+#[derive(Default)]
+pub(super) struct Investigation {
+    pub observations: Vec<&'static str>,
+    pub command: Option<&'static str>,
+}
+
+fn env_present(name: &str) -> bool {
+    std::env::var_os(name).is_some_and(|value| !value.is_empty())
+}
+
+fn git_observation() -> &'static str {
+    if ["GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_CEILING_DIRECTORIES"]
+        .iter().any(|name| env_present(name))
+    {
+        return "Git environment overrides are present; repository discovery is uncertain.";
+    }
+    let Ok(cwd) = std::env::current_dir() else {
+        return "Working directory could not be inspected.";
+    };
+    for directory in cwd.ancestors().take(32) {
+        match std::fs::symlink_metadata(directory.join(".git")) {
+            Ok(_) => return "A .git marker exists in the directory ancestry; validity is not established.",
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(_) => return "Repository marker inspection was incomplete.",
+        }
+    }
+    "No .git marker found in the inspected directory ancestry; bare repositories and discovery overrides may differ."
+}
+
+fn package_name(arguments: &[OsString]) -> Option<&str> {
+    let [operation, name] = arguments else { return None; };
+    if operation != "show" { return None; }
+    let name = name.to_str()?;
+    if (2..=255).contains(&name.len()) && name.as_bytes()[0].is_ascii_alphanumeric()
+        && name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'+' | b'-' | b'.'))
+    {
+        Some(name)
+    } else {
+        None
+    }
+}
+
+fn package_observation(arguments: &[OsString]) -> &'static str {
+    let Some(name) = package_name(arguments) else {
+        return "No single supported package operand identified.";
+    };
+    let state = super::package_context::inspect(name, false)
+        .ok().and_then(|value| serde_json::to_value(value).ok());
+    match state.as_ref().and_then(|v| v["state"].as_str()) {
+        Some("installed") => "The package is recorded as installed in the local dpkg database.",
+        Some("not_installed") => "The local dpkg record does not establish a fully installed package.",
+        Some("not_found") => "No matching installed-package record was found; repository availability remains unknown.",
+        _ => "Local package database state could not be established.",
+    }
+}
+
+fn docker_observation() -> &'static str {
+    use std::os::unix::fs::FileTypeExt;
+    if env_present("DOCKER_HOST") || env_present("DOCKER_CONTEXT") {
+        return "Docker endpoint overrides are present; default socket inspection is not applicable.";
+    }
+    match std::fs::symlink_metadata("/var/run/docker.sock") {
+        Ok(m) if m.file_type().is_socket() => "A default Docker socket exists; daemon reachability and selected context are not established.",
+        Ok(_) => "The default Docker socket path exists but is not a directly observed socket.",
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => "Default Docker socket was not found; rootless or remote contexts may differ.",
+        Err(_) => "Default Docker socket metadata could not be inspected.",
+    }
+}
+
+pub(super) fn inspect(id: &str, program: &str, arguments: &[OsString]) -> Investigation {
+    let mut result = Investigation::default();
+    match id {
+        "git.repository_missing" | "git.upstream_missing" | "git.dirty_worktree"
+        | "git.unrelated_histories" => {
+            result.observations.push(git_observation());
+            result.command = Some(match id {
+                "git.upstream_missing" => "git branch -vv",
+                "git.dirty_worktree" => "git status --short",
+                _ => "git rev-parse --show-toplevel",
+            });
+        }
+        "python.module_missing" | "python.import_symbol_missing" | "python.circular_import"
+        | "python.externally_managed" => {
+            result.observations.push(if env_present("VIRTUAL_ENV") || env_present("CONDA_PREFIX") {
+                "A virtual-environment marker is set; the actual interpreter environment is not verified."
+            } else {
+                "No VIRTUAL_ENV or CONDA_PREFIX marker is set; the actual interpreter environment remains unknown."
+            });
+            result.command = match program {
+                "python" => Some("python -m pip --version"),
+                "python3" => Some("python3 -m pip --version"),
+                _ => None,
+            };
+        }
+        "apt.package_unavailable" => {
+            result.observations.push(package_observation(arguments));
+            // Static command: never interpolate raw user arguments into shell syntax.
+            result.command = Some("apt-cache policy");
+        }
+        "docker.daemon_unavailable" => {
+            result.observations.push(docker_observation());
+            result.command = Some("docker context show");
+        }
+        "systemd.unit_missing" => {
+            result.observations.push(if Path::new("/run/systemd/system").is_dir() {
+                "A systemd runtime directory exists; manager reachability is not verified."
+            } else {
+                "The conventional systemd runtime directory was not detected; manager state is uncertain."
+            });
+            result.command = Some("systemctl --no-pager list-unit-files");
+        }
+        "storage.allocation_failed" => result.command = Some("df -h . && df -i ."),
+        "filesystem.read_only" => result.command = Some("findmnt -T ."),
+        "filesystem.path_missing" | "filesystem.not_directory" => result.command = Some("pwd"),
+        "node.module_missing" => result.command = Some("node --version"),
+        "node.port_in_use" => result.command = Some("ss -ltn"),
+        "shell.command_not_found" => result.command = Some("printf '%s\\n' \"$PATH\""),
+        _ => {}
+    }
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn package_operand_is_strict() {
+        assert_eq!(package_name(&["show".into(), "python3".into()]), Some("python3"));
+        for name in ["-x", "a;echo", "x/y", "x=1", "x:amd64", "UPPER"] {
+            assert_eq!(package_name(&["show".into(), name.into()]), None);
+        }
+    }
+    #[test]
+    fn python_suggestion_uses_known_interpreter_only() {
+        assert_eq!(inspect("python.module_missing", "python3", &[]).command, Some("python3 -m pip --version"));
+        assert!(inspect("python.module_missing", "arbitrary;command", &[]).command.is_none());
+    }
+    #[test]
+    fn unsupported_issue_has_no_invented_action() {
+        let report = inspect("unknown", "custom", &[]);
+        assert!(report.observations.is_empty());
+        assert!(report.command.is_none());
+    }
+}
