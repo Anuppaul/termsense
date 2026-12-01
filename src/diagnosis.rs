@@ -4,6 +4,9 @@
 mod assertion;
 pub mod context;
 pub mod draft_knowledge;
+mod feature_hash;
+pub mod hybrid;
+pub mod neural;
 mod investigation;
 pub mod evidence;
 mod evidence_text;
