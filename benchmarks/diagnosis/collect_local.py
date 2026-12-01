@@ -21,7 +21,7 @@ CASES = [
     ("file_exists", "mkdir", ["existing"], "filesystem.already_exists", r"file exists"),
     ("not_directory", "cat", ["plain.txt/child"], "filesystem.not_directory", r"not a directory"),
     ("is_directory", "cat", ["existing"], "filesystem.is_directory", r"is a directory"),
-    ("invalid_option", "ls", ["--termsense-invalid-option"], "shell.argument_error", r"unrecognized option|invalid option"),
+    ("invalid_option", "ls", ["--termsense-invalid-option"], "shell.argument_error", r"unrecognized option|invalid option|unknown option"),
     ("git_no_repo", "git", ["status"], "git.repository_missing", r"not a git repository"),
     ("python_missing", "python3", ["-I", "-B", "-c", "import termsense_fixture_nonexistent_5f2a"], "python.module_missing", r"ModuleNotFoundError"),
     ("python_syntax", "python3", ["-I", "-B", "-c", "if :"], "python.syntax_error", r"SyntaxError"),
@@ -31,6 +31,57 @@ CASES = [
     ("bash_missing", "bash", ["--noprofile", "--norc", "-c", "termsense_fixture_nonexistent_5f2a"], "shell.command_not_found", r"command not found"),
     ("node_missing", "node", ["-e", "require('termsense-fixture-nonexistent-5f2a')"], "node.module_missing", r"MODULE_NOT_FOUND|Cannot find module"),
     ("node_type", "node", ["-e", "null.fixture"], "node.type_error", r"TypeError"),
+    ("stat_missing", "stat", ["absent-stat.txt"], "filesystem.path_missing", "no such file or directory"),
+    ("head_missing", "head", ["absent-head.txt"], "filesystem.path_missing", "no such file or directory"),
+    ("tail_missing", "tail", ["absent-tail.txt"], "filesystem.path_missing", "no such file or directory"),
+    ("wc_missing", "wc", ["absent-wc.txt"], "filesystem.path_missing", "no such file or directory"),
+    ("mkdir_parent_missing", "mkdir", ["absent-parent/child"], "filesystem.path_missing", "no such file or directory"),
+    ("rmdir_missing", "rmdir", ["absent-dir"], "filesystem.path_missing", "no such file or directory"),
+    ("ls_not_directory", "ls", ["plain.txt/child"], "filesystem.not_directory", "not a directory"),
+    ("stat_not_directory", "stat", ["plain.txt/child"], "filesystem.not_directory", "not a directory"),
+    ("head_is_directory", "head", ["existing"], "filesystem.is_directory", "is a directory"),
+    ("tail_is_directory", "tail", ["existing"], "filesystem.is_directory", "is a directory"),
+    ("mkdir_existing_file", "mkdir", ["plain.txt"], "filesystem.already_exists", "file exists"),
+    ("ln_existing", "ln", ["plain.txt","plain.txt"], "filesystem.already_exists", "file exists"),
+    ("cat_loop", "cat", ["loop-a"], "filesystem.symlink_loop", "too many levels of symbolic links"),
+    ("stat_loop", "stat", ["-L","loop-b"], "filesystem.symlink_loop", "too many levels of symbolic links"),
+    ("cat_long_name", "cat", ["xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"], "filesystem.name_too_long", "file name too long|filename too long"),
+    ("head_invalid_option", "head", ["--termsense-invalid-option"], "shell.argument_error", "unrecognized option|invalid option|unknown option"),
+    ("tail_invalid_option", "tail", ["--termsense-invalid-option"], "shell.argument_error", "unrecognized option|invalid option|unknown option"),
+    ("sort_invalid_option", "sort", ["--termsense-invalid-option"], "shell.argument_error", "unrecognized option|invalid option|unknown option"),
+    ("grep_invalid_option", "grep", ["--termsense-invalid-option"], "shell.argument_error", "unrecognized option|invalid option|unknown option"),
+    ("bash_identifier", "bash", ["--noprofile","--norc","-c","export 1invalid=value"], "shell.invalid_identifier", "not a valid identifier"),
+    ("bash_expansion", "bash", ["--noprofile","--norc","-c","set -u; printf '%s' \"$TERMSENSE_MISSING_5F2A\""], "shell.expansion_error", "unbound variable"),
+    ("bash_syntax_quote", "bash", ["--noprofile","--norc","-c","echo 'unclosed"], "shell.syntax_error", "unexpected EOF|matching"),
+    ("bash_missing_second", "bash", ["--noprofile","--norc","-c","termsense_fixture_unknown_91ab"], "shell.command_not_found", "command not found"),
+    ("git_log_no_repo", "git", ["log","-1"], "git.repository_missing", "not a git repository"),
+    ("git_branch_no_repo", "git", ["branch"], "git.repository_missing", "not a git repository"),
+    ("git_rev_parse_no_repo", "git", ["rev-parse","HEAD"], "git.repository_missing", "not a git repository"),
+    ("python_missing_second", "python3", ["-I","-B","-c","import termsense_fixture_nonexistent_a14c"], "python.module_missing", "ModuleNotFoundError"),
+    ("python_missing_symbol", "python3", ["-I","-B","-c","from math import termsense_fixture_symbol_5f2a"], "python.import_symbol_missing", "cannot import name"),
+    ("python_indent", "python3", ["-I","-B","-c","  pass"], "python.syntax_error", "IndentationError"),
+    ("python_syntax_second", "python3", ["-I","-B","-c","def broken("], "python.syntax_error", "SyntaxError"),
+    ("python_type_call", "python3", ["-I","-B","-c","1()"], "python.type_error", "TypeError"),
+    ("python_type_index", "python3", ["-I","-B","-c","[][None]"], "python.type_error", "TypeError"),
+    ("python_value_float", "python3", ["-I","-B","-c","float('fixture-text')"], "python.value_error", "ValueError"),
+    ("python_value_unpack", "python3", ["-I","-B","-c","a,b = [1]"], "python.value_error", "ValueError"),
+    ("python_file_missing", "python3", ["-I","-B","-c","open('fixture-missing-python.txt')"], "filesystem.path_missing", "FileNotFoundError"),
+    ("python_dir_existing", "python3", ["-I","-B","-c","import os; os.mkdir('existing')"], "filesystem.already_exists", "FileExistsError"),
+    ("python_not_directory", "python3", ["-I","-B","-c","open('plain.txt/child')"], "filesystem.not_directory", "NotADirectoryError"),
+    ("python_is_directory", "python3", ["-I","-B","-c","open('existing')"], "filesystem.is_directory", "IsADirectoryError"),
+    ("node_missing_second", "node", ["-e","require('termsense-fixture-nonexistent-a14c')"], "node.module_missing", "MODULE_NOT_FOUND|Cannot find module"),
+    ("node_type_call", "node", ["-e","(1)()"], "node.type_error", "TypeError"),
+    ("node_type_undefined", "node", ["-e","undefined.fixture"], "node.type_error", "TypeError"),
+    ("node_file_missing", "node", ["-e","require('node:fs').readFileSync('fixture-missing-node.txt')"], "filesystem.path_missing", "ENOENT"),
+    ("node_directory_exists", "node", ["-e","require('node:fs').mkdirSync('existing')"], "filesystem.already_exists", "EEXIST"),
+    ("node_not_directory", "node", ["-e","require('node:fs').readFileSync('plain.txt/child')"], "filesystem.not_directory", "ENOTDIR"),
+    ("node_is_directory", "node", ["-e","require('node:fs').readFileSync('existing')"], "filesystem.is_directory", "EISDIR"),
+    ("dpkg_bad_archive", "dpkg-deb", ["--info","plain.txt"], "dpkg.package_corrupt", "not a Debian format archive|unexpected end of file|archive has premature member"),
+    ("dpkg_empty_archive", "dpkg-deb", ["--info","empty.deb"], "dpkg.package_corrupt", "unexpected end of file|not a Debian format archive"),
+    ("gcc_header_missing", "gcc", ["-fsyntax-only","missing-header.c"], "build.header_missing", "No such file or directory"),
+    ("gcc_header_second", "gcc", ["-fsyntax-only","missing-header2.c"], "build.header_missing", "No such file or directory"),
+    ("make_target_missing", "make", ["-f","empty.make","termsense_missing_target"], "build.target_missing", "No rule to make target"),
+    ("make_target_second", "make", ["-f","empty.make","termsense_other_target"], "build.target_missing", "No rule to make target"),
 ]
 
 def main():
@@ -46,6 +97,12 @@ def main():
         (root / "existing").mkdir()
         (root / "plain.txt").write_text("fixture\n", encoding="utf-8")
         (root / "home").mkdir()
+        (root / "loop-a").symlink_to("loop-b")
+        (root / "loop-b").symlink_to("loop-a")
+        (root / "empty.deb").touch()
+        (root / "empty.make").touch()
+        (root / "missing-header.c").write_text("#include <termsense_fixture_missing_5f2a.h>\n")
+        (root / "missing-header2.c").write_text("#include <termsense_fixture_missing_a14c.h>\n")
         env = {
             "PATH": "/usr/bin:/bin",
             "HOME": str(root / "home"),
@@ -85,7 +142,7 @@ def main():
                 "program": program, "text": text, "exit_status": run.returncode,
                 "proposed_label": label, "assertion": "observed_failure",
                 "provenance": "controlled_local_execution",
-                "group": "fixture:" + name, "review_state": "unreviewed",
+                "group": "fixture:" + label + ":" + program, "review_state": "unreviewed",
                 "confirmed_cause": False, "split": "unassigned",
             })
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
