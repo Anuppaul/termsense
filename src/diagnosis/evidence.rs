@@ -34,12 +34,20 @@ struct Evidence {
 pub struct Report {
     provider: &'static str,
     network_used: bool,
+    retrieved_at_unix: Option<u64>,
     confirmed_cause: bool,
     backoff_seconds: Option<u64>,
     quota_remaining: Option<u64>,
     incomplete_results: Option<bool>,
     has_more: Option<bool>,
     results: Vec<Evidence>,
+}
+
+impl Report {
+    pub(super) fn mark_live(&mut self, timestamp: u64) {
+        self.network_used = true;
+        self.retrieved_at_unix = Some(timestamp);
+    }
 }
 
 fn safe_url(url: &str, host: &str) -> bool {
@@ -112,6 +120,7 @@ pub fn normalize(provider: Provider, bytes: &[u8]) -> Result<Report, String> {
     Ok(Report {
         provider: name,
         network_used: false,
+        retrieved_at_unix: None,
         confirmed_cause: false,
         backoff_seconds: envelope.backoff,
         quota_remaining: envelope.quota_remaining,
