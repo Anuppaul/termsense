@@ -14,9 +14,15 @@ if HISTFILE=/dev/null bash --noprofile --norc -ic '
     termsense_enable "$TS_TEST_BINARY" || exit 12
     termsense_enable "$TS_TEST_BINARY" || exit 13
     [[ ${#PROMPT_COMMAND[@]} == 1 ]] || exit 14
+    unset TERMSENSE_STATUS_NOTICE
+    (exit 100)
+    _termsense_prompt
+    [[ $? == 100 ]] || exit 15
+    TERMSENSE_STATUS_NOTICE=always
     (exit 42)
     _termsense_prompt
     [[ $? == 42 ]] || exit 15
+    unset TERMSENSE_STATUS_NOTICE
     true
     _termsense_prompt
     [[ $? == 0 ]] || exit 16
@@ -36,6 +42,7 @@ else
     exit "$rc"
 fi
 grep -Fq 'shell exit 42; stderr unavailable' "$tmp/err"
+! grep -Fq 'shell exit 100;' "$tmp/err"
 grep -Fq 'filesystem.path_missing (not confirmed)' "$tmp/err"
 test "$(grep -c '^TermSense:' "$tmp/err")" -eq 2
 
