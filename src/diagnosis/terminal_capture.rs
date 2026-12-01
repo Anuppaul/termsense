@@ -1,7 +1,7 @@
 //! Opt-in execution of a single external command. No shell evaluation or logging.
 use super::{classify, retrieval, Kind};
 use std::ffi::OsString;
-use std::io::{self, Read, Write};
+use std::io::{self, IsTerminal, Read, Write};
 use std::os::unix::process::ExitStatusExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -46,10 +46,25 @@ fn forward(mut input: impl Read) -> Capture {
     Capture { bytes, complete }
 }
 
+fn color_enabled() -> bool {
+    match std::env::var("TERMSENSE_COLOR").as_deref() {
+        Ok("never") => false,
+        Ok("always") => true,
+        _ => std::env::var_os("NO_COLOR").is_none()
+            && std::env::var("TERM").as_deref() != Ok("dumb")
+            && io::stderr().is_terminal(),
+    }
+}
+
 fn line(message: &str) {
     // Do not replace the child exit status if the diagnostic output cannot
     // be written (for example, the caller closed stderr).
-    let _ = writeln!(io::stderr(), "{message}");
+    if color_enabled() {
+        let color = if message.starts_with("TermSense:") { "\x1b[1;36m" } else { "\x1b[36m" };
+        let _ = writeln!(io::stderr(), "{color}{message}\x1b[0m");
+    } else {
+        let _ = writeln!(io::stderr(), "{message}");
+    }
 }
 
 fn next_check(id: &str) -> &'static str {
@@ -107,7 +122,7 @@ fn render(program: &str, status: u8, capture: Capture) {
     };
     if let Some(id) = id {
         line(&format!("TermSense: possible issue: {id} (not confirmed)."));
-        line(&format!("  Check: {}", next_check(id)));
+        line(&format!("  {}", next_check(id)));
     } else {
         line("TermSense: insufficient evidence for a unique diagnosis.");
     }
