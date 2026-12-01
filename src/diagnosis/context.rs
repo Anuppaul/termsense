@@ -191,3 +191,13 @@ pub fn assess(os: &str, version: &str, query: &str, bytes: &[u8]) -> Result<Repo
         assessments,
     })
 }
+
+impl Report {
+    pub(super) fn review_lines(&self) -> Vec<String> {
+        self.assessments.iter()
+            .filter(|a| a.compatibility != "incompatible" && a.risk != "potentially_destructive" && a.relevance > 0)
+            .take(3)
+            .map(|a| format!("{} | platform: {} | risk: {} | relevance: {}", a.url, a.compatibility, a.risk, a.relevance))
+            .collect()
+    }
+}
