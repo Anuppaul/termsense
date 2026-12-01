@@ -49,6 +49,11 @@ enum Command {
         #[arg(long)]
         dry_run: bool,
     },
+    /// Normalize a saved provider JSON response without network access.
+    ResearchNormalize {
+        #[arg(long, value_enum)]
+        provider: diagnosis::research::Provider,
+    },
     /// Report the diagnostic engine's current capabilities.
     Status,
     /// Check whether the diagnostic engine can run.
@@ -120,6 +125,20 @@ fn run(cli: Cli) -> Result<(), String> {
             println!(
                 "{}",
                 serde_json::to_string(&request).map_err(|e| e.to_string())?
+            );
+        }
+        Command::ResearchNormalize { provider } => {
+            use std::io::Read;
+            let mut bytes = Vec::new();
+            std::io::stdin()
+                .lock()
+                .take((diagnosis::evidence::MAX_RESPONSE + 1) as u64)
+                .read_to_end(&mut bytes)
+                .map_err(|_| "Unable to read provider response".to_string())?;
+            let report = diagnosis::evidence::normalize(provider, &bytes)?;
+            println!(
+                "{}",
+                serde_json::to_string(&report).map_err(|e| e.to_string())?
             );
         }
         Command::Status => {
