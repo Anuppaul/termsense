@@ -1,0 +1,144 @@
+//! Experimental CPU-only inference for TermSense's V1 subword model.
+//! The artifact contains only fixed-size little-endian float32 arrays.
+use serde::{Deserialize, Serialize};
+use std::io::Read;
+use std::path::Path;
+const BUCKETS: usize = 4096;
+const WIDTH: usize = 32;
+const CLASSES: usize = 17;
+const FLOATS: usize = BUCKETS * WIDTH + WIDTH * CLASSES + CLASSES + WIDTH + 1;
+const MAGIC: &[u8; 8] = b"TSNV1F32";
+const SIZE: usize = 8 + FLOATS * 4;
+
+#[derive(Deserialize)]
+struct Corpus { entries: Vec<Entry> }
+#[derive(Deserialize)]
+struct Entry { id: String, programs: Vec<String> }
+pub struct Model { weights: Vec<f32>, entries: Vec<Entry> }
+#[derive(Serialize)]
+pub struct Prediction {
+    pub candidate: Option<String>,
+    pub top_label: Option<String>,
+    pub class_score: f64,
+    pub margin: f64,
+    pub assertion_score: f64,
+    pub feature_count: usize,
+    pub reason: &'static str,
+    pub experimental: bool,
+}
+
+fn feature_ids(program: &str, text: &str) -> Vec<usize> {
+    // ASCII input matches the training tokenizer exactly. Non-ASCII input
+    // is withheld by predict, rather than silently changing tokenization.
+    let words: Vec<_> = text.split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|w| !w.is_empty()).take(512).map(str::to_ascii_lowercase).collect();
+    if words.is_empty() { return Vec::new(); }
+    let mut seen = [false; BUCKETS];
+    let mut add = |key: &str| { seen[super::feature_hash::hash(key.as_bytes()) as usize % BUCKETS] = true; };
+    add(&format!("p:{}", program.to_ascii_lowercase()));
+    for word in &words {
+        add(&format!("w:{word}"));
+        let word = format!("^{}$", &word[..word.len().min(128)]);
+        for n in [3,4,5] {
+            if word.len() >= n {
+                for i in 0..=word.len()-n { add(&format!("c:{}", &word[i..i+n])); }
+            }
+        }
+    }
+    for pair in words.windows(2) { add(&format!("b:{}_{}", pair[0], pair[1])); }
+    seen.iter().enumerate().filter_map(|(i, yes)| yes.then_some(i)).collect()
+}
+
+impl Model {
+    pub fn load(path: &Path) -> Result<Self, String> {
+        let metadata = std::fs::metadata(path).map_err(|_| "Cannot inspect model artifact")?;
+        if !metadata.is_file() || metadata.len() != SIZE as u64 {
+            return Err("Invalid V1 artifact size or file type".into());
+        }
+        let mut bytes = Vec::with_capacity(SIZE);
+        std::fs::File::open(path).map_err(|_| "Cannot open model artifact")?
+            .take((SIZE+1) as u64).read_to_end(&mut bytes).map_err(|_| "Cannot read model artifact")?;
+        if bytes.len() != SIZE || !bytes.starts_with(MAGIC) {
+            return Err("Invalid V1 model format".into());
+        }
+        let weights: Vec<f32> = bytes[8..].chunks_exact(4)
+            .map(|v| f32::from_le_bytes(v.try_into().expect("four bytes"))).collect();
+        if weights.iter().any(|w| !w.is_finite() || w.abs() > 100.0) {
+            return Err("Invalid model weight".into());
+        }
+        let mut corpus: Corpus = serde_json::from_str(include_str!("../../knowledge/linux-errors-v1.json"))
+            .map_err(|_| "Invalid model label catalog")?;
+        corpus.entries.sort_by(|a,b| a.id.cmp(&b.id));
+        if corpus.entries.len() != CLASSES-1 { return Err("Incompatible model label count".into()); }
+        Ok(Self { weights, entries: corpus.entries })
+    }
+
+    pub fn predict(&self, program: &str, status: i32, text: &str, complete: bool) -> Prediction {
+        let mut result = Prediction { candidate: None, top_label: None, class_score: 0.0,
+            margin: 0.0, assertion_score: 0.0, feature_count: 0, reason: "ineligible_input", experimental: true };
+        if !complete || !(1..=128).contains(&status) || text.len() > 65536
+            || !text.is_ascii() || !program.is_ascii() || program.len() > 255 { return result; }
+        let program = Path::new(program).file_name().and_then(|n| n.to_str()).unwrap_or("");
+        let ids = feature_ids(program, text);
+        result.feature_count = ids.len();
+        if ids.is_empty() { return result; }
+        let mut hidden = [0.0f64; WIDTH];
+        for id in ids.iter().copied() {
+            for (j, slot) in hidden.iter_mut().enumerate() {
+                *slot += f64::from(self.weights[id*WIDTH+j]);
+            }
+        }
+        for value in &mut hidden { *value = (*value / ids.len() as f64).tanh(); }
+        let offset = BUCKETS*WIDTH;
+        let bias = offset+WIDTH*CLASSES;
+        let assertion = bias+CLASSES;
+        let mut scores = [0.0f64; CLASSES];
+        for (i, score) in scores.iter_mut().enumerate() {
+            *score = f64::from(self.weights[bias+i]) + hidden.iter().enumerate()
+                .map(|(j,h)| h*f64::from(self.weights[offset+j*CLASSES+i])).sum::<f64>();
+        }
+        let max = scores.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        for score in &mut scores { *score = (*score-max).exp(); }
+        let sum: f64 = scores.iter().sum();
+        for score in &mut scores { *score /= sum; }
+        let mut order: Vec<usize> = (0..CLASSES).collect();
+        order.sort_by(|a,b| scores[*b].total_cmp(&scores[*a]).then_with(|| a.cmp(b)));
+        let best = order[0];
+        let logit = f64::from(self.weights[assertion+WIDTH]) + hidden.iter().enumerate()
+            .map(|(j,h)| h*f64::from(self.weights[assertion+j])).sum::<f64>();
+        result.class_score = scores[best];
+        result.margin = scores[best]-scores[order[1]];
+        result.assertion_score = 1.0/(1.0+(-logit.clamp(-30.0,30.0)).exp());
+        result.top_label = Some(if best==0 { "__unknown__".into() } else { self.entries[best-1].id.clone() });
+        result.reason = "threshold_or_scope";
+        if best != 0 {
+            let entry = &self.entries[best-1];
+            if result.class_score >= 0.60 && result.margin >= 0.15 && result.assertion_score >= 0.70
+                && (entry.programs.is_empty() || entry.programs.iter().any(|p| p==program)) {
+                result.candidate = Some(entry.id.clone());
+                result.reason = "experimental_gate_pass";
+            }
+        }
+        result
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn hash_matches_python_reference() {
+        assert_eq!(super::super::feature_hash::hash(b""), 0x46d2e936);
+        assert_eq!(super::super::feature_hash::hash(b"abc"), 0xd30171df);
+        assert_eq!(super::super::feature_hash::hash(&[b'a';64]), 0x0b21aaff);
+        assert_eq!(super::super::feature_hash::hash(&[b'a';65]), 0x8ed26dd1);
+        assert_eq!(super::super::feature_hash::hash(&[b'a';200]), 0x16648b3e);
+    }
+    #[test]
+    fn fixed_model_size_and_bounded_features() {
+        assert_eq!(FLOATS,131666);
+        assert!(feature_ids("cat","").is_empty());
+        assert!(feature_ids("cat","Permission denied").len() < BUCKETS);
+        assert_eq!(feature_ids("cat","Permission denied"), feature_ids("CAT","permission denied"));
+    }
+}
