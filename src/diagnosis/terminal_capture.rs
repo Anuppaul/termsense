@@ -146,7 +146,7 @@ fn render(program: &str, arguments: &[OsString], status: u8, capture: Capture) {
         return;
     };
     let advanced = std::env::var("TERMSENSE_EXPERIMENTAL").as_deref() == Ok("1");
-    let model = std::env::var_os("TERMSENSE_MODEL").map(std::path::PathBuf::from);
+    let model = if advanced { super::model_discovery::discover() } else { None };
     let unified = advanced.then(|| super::troubleshoot::run(
         program, i32::from(status), text, true, arguments,
         super::troubleshoot::Options {
