@@ -152,6 +152,7 @@ fn render(program: &str, arguments: &[OsString], status: u8, capture: Capture) {
         super::troubleshoot::Options {
             model: model.as_deref().filter(|p| p.is_absolute()),
             local: true,
+            approve_probes: std::env::var("TERMSENSE_PROBES").as_deref() == Ok("1"),
             provider: super::research::Provider::AskUbuntu,
             approved_query: None,
         },
@@ -225,6 +226,13 @@ fn render(program: &str, arguments: &[OsString], status: u8, capture: Capture) {
             }
             if snapshot.executable.as_ref().and_then(|v| v["resolution"].as_str()) == Some("executable_candidate") {
                 line("  Executable candidate detected; actual version not verified.");
+            }
+        }
+        if let Some(probe) = unified.external_probe {
+            if let Some(version) = probe.version {
+                line(&format!("  System binary version: {version} (may differ from failed executable)."));
+            } else {
+                line(&format!("  System version probe: {}.", probe.outcome));
             }
         }
         for warning in unified.warnings { line(&format!("  {warning}")); }
