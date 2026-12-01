@@ -49,6 +49,9 @@ fn run(cli: Cli) -> Result<(), String> {
         Command::Diagnose { program, status } => {
             use std::io::Read;
             const MAX_OUTPUT: usize = 64 * 1024;
+            if !(0..=255).contains(&status) {
+                return Err("shell exit status must be between 0 and 255".into());
+            }
             let mut bytes = Vec::new();
             std::io::stdin()
                 .lock()
