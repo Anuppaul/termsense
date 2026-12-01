@@ -8,8 +8,8 @@ const MAX_METADATA: usize = 64 * 1024;
 
 #[derive(Serialize)]
 pub struct SystemContext {
-    os: Option<String>,
-    os_version: Option<String>,
+    pub(crate) os: Option<String>,
+    pub(crate) os_version: Option<String>,
     package_manager_family: Option<&'static str>,
     architecture: Option<&'static str>,
     kernel_release: Option<String>,
