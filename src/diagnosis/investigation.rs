@@ -5,7 +5,9 @@ use std::path::Path;
 #[derive(Default)]
 pub(super) struct Investigation {
     pub observations: Vec<&'static str>,
-    pub command: Option<&'static str>,
+    pub command: Option<String>,
+    pub advice: Option<&'static str>,
+    pub risk: Option<&'static str>,
 }
 
 fn env_present(name: &str) -> bool {
@@ -71,7 +73,40 @@ fn docker_observation() -> &'static str {
     }
 }
 
-pub(super) fn inspect(id: &str, program: &str, arguments: &[OsString]) -> Investigation {
+// Reject controls, including Unicode format characters, rather than printing
+// untrusted terminal data. Shell quoting is single-argument POSIX quoting.
+fn quote(value: &str) -> Option<String> {
+    if value.is_empty() || value.len() > 1024 || !value.is_ascii()
+        || value.bytes().any(|b| b.is_ascii_control())
+    {
+        return None;
+    }
+    Some(format!("'{}'", value.replace('\'', "'\\''")))
+}
+
+fn module_name(text: &str) -> Option<&str> {
+    let line = text.lines().rev().find(|line| !line.trim().is_empty())?;
+    let name = line.strip_prefix("ModuleNotFoundError: No module named '")?.strip_suffix('\'')?;
+    if name.len() > 128 || !name.split('.').all(|part| {
+        part.as_bytes().first().is_some_and(|b| b.is_ascii_alphabetic() || *b == b'_')
+            && part.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+    }) {
+        return None;
+    }
+    Some(name)
+}
+
+fn file_operand(program: &str, arguments: &[OsString]) -> Option<String> {
+    if !matches!(program, "cat" | "head" | "tail" | "stat" | "wc" | "ls") {
+        return None;
+    }
+    let [operand] = arguments else { return None; };
+    let operand = operand.to_str()?;
+    if operand.starts_with('-') { return None; }
+    quote(operand)
+}
+
+pub(super) fn inspect(id: &str, program: &str, arguments: &[OsString], text: &str) -> Investigation {
     let mut result = Investigation::default();
     match id {
         "git.repository_missing" | "git.upstream_missing" | "git.dirty_worktree"
@@ -81,7 +116,7 @@ pub(super) fn inspect(id: &str, program: &str, arguments: &[OsString]) -> Invest
                 "git.upstream_missing" => "git branch -vv",
                 "git.dirty_worktree" => "git status --short",
                 _ => "git rev-parse --show-toplevel",
-            });
+            }.to_owned());
         }
         "python.module_missing" | "python.import_symbol_missing" | "python.circular_import"
         | "python.externally_managed" => {
@@ -91,19 +126,36 @@ pub(super) fn inspect(id: &str, program: &str, arguments: &[OsString]) -> Invest
                 "No VIRTUAL_ENV or CONDA_PREFIX marker is set; the actual interpreter environment remains unknown."
             });
             result.command = match program {
-                "python" => Some("python -m pip --version"),
-                "python3" => Some("python3 -m pip --version"),
+                "python" => Some("python -m pip --version".to_owned()),
+                "python3" => Some("python3 -m pip --version".to_owned()),
                 _ => None,
             };
+            if id == "python.module_missing" && matches!(program, "python" | "python3") {
+                if let Some(name) = module_name(text) {
+                    // A distribution name is not necessarily the import name.
+                    // Inspect only the top-level import spec; dotted find_spec
+                    // can import a parent package. This remains manual.
+                    let top = name.split('.').next().expect("validated identifier");
+                    result.command = Some(format!(
+                        "{program} -c \"import importlib.util; print(importlib.util.find_spec('{top}'))\""
+                    ));
+                }
+                result.advice = Some("Confirm the import-to-distribution mapping and project requirements before installing anything in the intended environment.");
+                result.risk = Some("Package installation changes the Python environment; no installation command generated.");
+            }
         }
         "apt.package_unavailable" => {
             result.observations.push(package_observation(arguments));
-            // Static command: never interpolate raw user arguments into shell syntax.
-            result.command = Some("apt-cache policy");
+            result.command = Some(match package_name(arguments) {
+                Some(name) => format!("apt-cache policy -- '{name}'"),
+                None => "apt-cache policy".to_owned(),
+            });
+            result.advice = Some("Check the exact package candidate and repository configuration before refreshing indexes or installing.");
+            result.risk = Some("Repository or package changes modify system state.");
         }
         "docker.daemon_unavailable" => {
             result.observations.push(docker_observation());
-            result.command = Some("docker context show");
+            result.command = Some("docker context show".to_owned());
         }
         "systemd.unit_missing" => {
             result.observations.push(if Path::new("/run/systemd/system").is_dir() {
@@ -111,14 +163,20 @@ pub(super) fn inspect(id: &str, program: &str, arguments: &[OsString]) -> Invest
             } else {
                 "The conventional systemd runtime directory was not detected; manager state is uncertain."
             });
-            result.command = Some("systemctl --no-pager list-unit-files");
+            result.command = Some("systemctl --no-pager list-unit-files".to_owned());
         }
-        "storage.allocation_failed" => result.command = Some("df -h . && df -i ."),
-        "filesystem.read_only" => result.command = Some("findmnt -T ."),
-        "filesystem.path_missing" | "filesystem.not_directory" => result.command = Some("pwd"),
-        "node.module_missing" => result.command = Some("node --version"),
-        "node.port_in_use" => result.command = Some("ss -ltn"),
-        "shell.command_not_found" => result.command = Some("printf '%s\\n' \"$PATH\""),
+        "storage.allocation_failed" => result.command = Some("df -h . && df -i .".to_owned()),
+        "filesystem.read_only" => result.command = Some("findmnt -T .".to_owned()),
+        "filesystem.path_missing" | "filesystem.not_directory" => {
+            result.command = Some(file_operand(program, arguments)
+                .map(|operand| format!("namei -l -- {operand}"))
+                .unwrap_or_else(|| "pwd".to_owned()));
+            result.advice = Some("Correct the path or restore the intended file only after verifying the directory structure.");
+            result.risk = Some("Path verification is non-repair; creating or replacing files changes state.");
+        }
+        "node.module_missing" => result.command = Some("node --version".to_owned()),
+        "node.port_in_use" => result.command = Some("ss -ltn".to_owned()),
+        "shell.command_not_found" => result.command = Some("printf '%s\\n' \"$PATH\"".to_owned()),
         _ => {}
     }
     result
@@ -136,12 +194,21 @@ mod tests {
     }
     #[test]
     fn python_suggestion_uses_known_interpreter_only() {
-        assert_eq!(inspect("python.module_missing", "python3", &[]).command, Some("python3 -m pip --version"));
-        assert!(inspect("python.module_missing", "arbitrary;command", &[]).command.is_none());
+        assert_eq!(inspect("python.module_missing", "python3", &[], "").command.as_deref(), Some("python3 -m pip --version"));
+        assert!(inspect("python.module_missing", "arbitrary;command", &[], "").command.is_none());
+    }
+    #[test]
+    fn dynamic_entities_are_constrained() {
+        assert_eq!(module_name("ModuleNotFoundError: No module named 'a.b'"), Some("a.b"));
+        assert_eq!(module_name("ModuleNotFoundError: No module named 'a;whoami'"), None);
+        assert_eq!(module_name("ModuleNotFoundError: No module named '_a'"), Some("_a"));
+        assert_eq!(quote("a'b").as_deref(), Some("'a'\\''b'"));
+        assert!(quote("a\nb").is_none());
+        assert!(file_operand("cat", &["-x".into()]).is_none());
     }
     #[test]
     fn unsupported_issue_has_no_invented_action() {
-        let report = inspect("unknown", "custom", &[]);
+        let report = inspect("unknown", "custom", &[], "");
         assert!(report.observations.is_empty());
         assert!(report.command.is_none());
     }
