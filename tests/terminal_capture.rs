@@ -189,7 +189,8 @@ fn investigation_recommends_manual_commands_without_running_them() {
     let text = stderr(&output);
     assert_eq!(output.status.code(), Some(1));
     assert!(text.contains("virtual-environment marker is set"));
-    assert!(text.contains("Diagnostic command (manual): python3 -m pip --version"));
+    assert!(text.contains("Diagnostic command (manual): python3 -c \"import importlib.util; print(importlib.util.find_spec('fixture'))\""));
+    assert!(text.contains("Risk: Package installation changes"));
     assert!(text.contains("no repair executed"));
     assert!(!text.contains("/private/termsense-fixture-secret"));
     assert_eq!(text.matches("ModuleNotFoundError").count(), 1);
