@@ -179,7 +179,7 @@ fn eligible_line(line: &str) -> bool {
         return false;
     }
     !["not a ", "no ", "without ", "never ", "did not ", "not experiencing "]
-        .iter().any(|prefix| trimmed.starts_with(prefix)
+        .iter().any(|prefix| trimmed.starts_with(*prefix)
             && !trimmed.starts_with("not a directory")
             && !trimmed.starts_with("not a git repository")
             && !trimmed.starts_with("no such ")
@@ -204,7 +204,7 @@ fn contains_pattern(line: &str, pattern: &str) -> bool {
         { return false; }
         let before = before.trim_end();
         !["not", "no", "without", "never", "example of", "absence of"]
-            .iter().any(|negative| before == *negative || before.ends_with(&format!(" {negative}")))
+            .iter().any(|negative| before == *negative || before.ends_with(format!(" {negative}").as_str()))
     })
 }
 
