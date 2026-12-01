@@ -89,3 +89,32 @@ fn missing_executable_reports_shell_compatible_status() {
     assert_eq!(output.status.code(), Some(127));
     assert!(stderr(&output).contains("TermSense:"));
 }
+
+
+#[test]
+fn forced_color_is_limited_to_termsense_output() {
+    let output = Command::new(env!("CARGO_BIN_EXE_termsense"))
+        .env("TERMSENSE_COLOR", "always")
+        .args(["run", "--", "/bin/bash", "-c", "printf 'Permission denied\\n' >&2; exit 42"])
+        .output()
+        .expect("launch TermSense");
+    assert_eq!(output.status.code(), Some(42));
+    let text = stderr(&output);
+    assert!(text.starts_with("Permission denied\n"));
+    assert!(text.contains("\x1b[1;36mTermSense:"));
+    assert!(text.contains("\x1b[36m  Check:"));
+    assert!(text.ends_with("\x1b[0m\n"));
+}
+
+#[test]
+fn automatic_color_is_plain_when_stderr_is_piped() {
+    let output = Command::new(env!("CARGO_BIN_EXE_termsense"))
+        .env("TERMSENSE_COLOR", "auto")
+        .args(["run", "--", "/bin/cat", "/proc/self/termsense-fixture-missing-91ab"])
+        .output()
+        .expect("launch TermSense");
+    assert_eq!(output.status.code(), Some(1));
+    let text = stderr(&output);
+    assert!(text.contains("TermSense:"));
+    assert!(!text.contains('\x1b'));
+}
