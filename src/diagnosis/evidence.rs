@@ -42,16 +42,16 @@ struct Author {
 }
 
 #[derive(Serialize)]
-struct Evidence {
-    url: String,
-    title: String,
-    evidence: String,
-    source_type: &'static str,
-    question_id: Option<u64>,
-    answer_id: Option<u64>,
-    accepted_answer_id: Option<u64>,
-    is_accepted: Option<bool>,
-    score: Option<i64>,
+pub(super) struct Evidence {
+    pub(super) url: String,
+    pub(super) title: String,
+    pub(super) evidence: String,
+    pub(super) source_type: &'static str,
+    pub(super) question_id: Option<u64>,
+    pub(super) answer_id: Option<u64>,
+    pub(super) accepted_answer_id: Option<u64>,
+    pub(super) is_accepted: Option<bool>,
+    pub(super) score: Option<i64>,
     search_score: Option<f64>,
     last_activity_unix: Option<u64>,
     author: Option<String>,
@@ -65,11 +65,11 @@ pub struct Report {
     network_used: bool,
     retrieved_at_unix: Option<u64>,
     confirmed_cause: bool,
-    backoff_seconds: Option<u64>,
-    quota_remaining: Option<u64>,
+    pub(super) backoff_seconds: Option<u64>,
+    pub(super) quota_remaining: Option<u64>,
     incomplete_results: Option<bool>,
     has_more: Option<bool>,
-    results: Vec<Evidence>,
+    pub(super) results: Vec<Evidence>,
 }
 
 impl Report {
@@ -112,6 +112,15 @@ pub fn normalize(
     provider: Provider,
     bytes: &[u8],
     query: Option<&str>,
+) -> Result<Report, String> {
+    normalize_with_limit(provider, bytes, query, MAX_RESULTS)
+}
+
+pub(super) fn normalize_with_limit(
+    provider: Provider,
+    bytes: &[u8],
+    query: Option<&str>,
+    limit: usize,
 ) -> Result<Report, String> {
     if bytes.len() > MAX_RESPONSE {
         return Err("Provider response exceeds 1 MiB".into());
@@ -212,7 +221,7 @@ pub fn normalize(
     if let Some(query) = query {
         results.sort_by_cached_key(|item| std::cmp::Reverse(relevance(query, item)));
     }
-    results.truncate(MAX_RESULTS);
+    results.truncate(limit);
     Ok(Report {
         provider: name,
         network_used: false,
