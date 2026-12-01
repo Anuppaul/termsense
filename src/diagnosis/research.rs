@@ -98,7 +98,7 @@ pub fn execute(provider: Provider, request: &Request<'_>) -> Result<super::evide
         .take((super::evidence::MAX_RESPONSE + 1) as u64)
         .read_to_end(&mut bytes)
         .map_err(|_| "Research response read failed or timed out.".to_string())?;
-    let mut report = super::evidence::normalize(provider, &bytes)?;
+    let mut report = super::evidence::normalize(provider, &bytes, Some(request.query))?;
     let timestamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(|_| "System clock is before the Unix epoch.".to_string())?
