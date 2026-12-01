@@ -1,0 +1,23 @@
+{"id":"curl-dns","program":"curl","text":"curl: (6) Could not resolve host: example.invalid","expected":"network.dns_resolution","origin":"synthetic_smoke_fixture"}
+{"id":"ssh-dns","program":"ssh","text":"ssh: Could not resolve hostname example.invalid: Name or service not known","expected":"network.dns_resolution","origin":"synthetic_smoke_fixture"}
+{"id":"curl-refused","program":"curl","text":"Failed to connect: Connection refused","expected":"network.connection_refused","origin":"synthetic_smoke_fixture"}
+{"id":"ssh-timeout","program":"ssh","text":"connect to host example.invalid port 22: Connection timed out","expected":"network.connection_timeout","origin":"synthetic_smoke_fixture"}
+{"id":"python-import","program":"python3","text":"ModuleNotFoundError: No module named 'sample'","expected":"python.module_missing","origin":"synthetic_smoke_fixture"}
+{"id":"pip-managed","program":"pip3","text":"error: externally-managed-environment","expected":"python.externally_managed","origin":"synthetic_smoke_fixture"}
+{"id":"git-upstream","program":"git","text":"fatal: The current branch sample has no upstream branch.","expected":"git.upstream_missing","origin":"synthetic_smoke_fixture"}
+{"id":"apt-unavailable","program":"apt","text":"E: Unable to locate package sample","expected":"apt.package_unavailable","origin":"synthetic_smoke_fixture"}
+{"id":"apt-candidate","program":"apt-get","text":"Package sample has no installation candidate","expected":"apt.package_unavailable","origin":"synthetic_smoke_fixture"}
+{"id":"docker-daemon","program":"docker","text":"Cannot connect to the Docker daemon at unix:///var/run/docker.sock.","expected":"docker.daemon_unavailable","origin":"synthetic_smoke_fixture"}
+{"id":"node-port","program":"node","text":"Error: listen EADDRINUSE: address already in use","expected":"node.port_in_use","origin":"synthetic_smoke_fixture"}
+{"id":"node-module","program":"node","text":"Error: Cannot find module 'sample'","expected":"node.module_missing","origin":"synthetic_smoke_fixture"}
+{"id":"systemd-unit","program":"systemctl","text":"Unit sample.service could not be found.","expected":"systemd.unit_missing","origin":"synthetic_smoke_fixture"}
+{"id":"filesystem-missing","program":"cat","text":"cat: sample: No such file or directory","expected":"filesystem.path_missing","origin":"synthetic_smoke_fixture"}
+{"id":"filesystem-readonly","program":"touch","text":"touch: sample: Read-only file system","expected":"filesystem.read_only","origin":"synthetic_smoke_fixture"}
+{"id":"disk-full","program":"cp","text":"cp: error writing sample: No space left on device","expected":"storage.allocation_failed","origin":"synthetic_smoke_fixture"}
+{"id":"permission","program":"cat","text":"cat: sample: Permission denied","expected":"system.permission_denied","origin":"synthetic_smoke_fixture"}
+{"id":"command-missing","program":"sample","text":"sample: command not found","expected":"shell.command_not_found","origin":"synthetic_smoke_fixture"}
+{"id":"ood-random","program":"custom","text":"unclassified zebra quantum banana","expected":null,"origin":"synthetic_smoke_fixture"}
+{"id":"ood-wrong-context","program":"echo","text":"Unable to locate package sample","expected":null,"origin":"synthetic_smoke_fixture"}
+{"id":"ood-wrong-python-context","program":"echo","text":"ModuleNotFoundError: No module named sample","expected":null,"origin":"synthetic_smoke_fixture"}
+{"id":"ood-other","program":"git","text":"fatal: not a git repository","expected":null,"origin":"synthetic_smoke_fixture"}
+{"id":"ood-other-service","program":"systemctl","text":"Job failed because a timeout was exceeded","expected":null,"origin":"synthetic_smoke_fixture"}
