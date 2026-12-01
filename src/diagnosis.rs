@@ -2,6 +2,7 @@
 //! No subprocesses, persistence, network access or repair execution.
 
 mod assertion;
+mod probes;
 pub mod context;
 pub mod draft_knowledge;
 mod feature_hash;
