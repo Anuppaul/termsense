@@ -113,4 +113,37 @@ else
 fi
 test "$(grep -c 'filesystem.path_missing (not confirmed)' "$tmp/err3")" -eq 4
 grep -Fq 'shell.command_not_found (not confirmed)' "$tmp/err3"
+# Real TTY path: Git and Python failures, without touching a user repository.
+if command -v script >/dev/null && command -v git >/dev/null && command -v python3 >/dev/null; then
+    mkdir "$tmp/empty"
+    export TS_TEST_EMPTY="$tmp/empty"
+    if SHELL=/bin/sh HISTFILE=/dev/null TERMSENSE_COLOR=never script -qefc \
+        'bash --noprofile --norc -ic '"'"'
+            unset PROMPT_COMMAND GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
+            export LC_ALL=C
+            source "$TS_TEST_INTEGRATION" || exit 81
+            termsense_enable "$TS_TEST_BINARY" || exit 82
+            termsense_watch_dev || exit 83
+            cd "$TS_TEST_EMPTY" || exit 84
+            git status
+            [[ $? == 128 ]] || exit 85
+            python3 -c "int(\"fixture\")"
+            [[ $? == 1 ]] || exit 86
+            python3 -c "print(123)"
+            [[ $? == 0 ]] || exit 87
+            termsense_disable || exit 88
+        '"'"'' /dev/null </dev/null >"$tmp/tty" 2>&1; then
+        :
+    else
+        rc=$?
+        cat "$tmp/tty" >&2
+        exit "$rc"
+    fi
+    grep -Fq 'git.repository_missing (not confirmed)' "$tmp/tty"
+    grep -Fq 'python.value_error (not confirmed)' "$tmp/tty"
+    test "$(grep -c 'TermSense: possible issue:' "$tmp/tty")" -eq 2
+    printf '%s\n' 'Developer-command real TTY capture: PASS'
+else
+    printf '%s\n' 'Developer-command real TTY capture: SKIP (requires script, git, python3)'
+fi
 printf '%s\n' 'Interactive Bash integration: PASS'
