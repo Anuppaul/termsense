@@ -31,6 +31,17 @@ enum Command {
         #[arg(long)]
         incomplete: bool,
     },
+    /// Produce a structured reasoning report from bounded stderr supplied on stdin.
+    Analyze {
+        program: String,
+        #[arg(long)]
+        status: i32,
+        #[arg(long)]
+        incomplete: bool,
+        /// Inspect current local metadata; disabled by default for historical input.
+        #[arg(long)]
+        local_context: bool,
+    },
     /// Retrieve relevant diagnostic knowledge without confirming a root cause.
     Retrieve {
         /// Executable name or path; diagnostic text is read from stdin.
@@ -150,6 +161,16 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                 "{}",
                 serde_json::to_string(&result).map_err(|e| e.to_string())?
             );
+        }
+        Command::Analyze { program, status, incomplete, local_context } => {
+            if !(0..=255).contains(&status) {
+                return Err("shell exit status must be between 0 and 255".into());
+            }
+            let output = read_diagnostic_input()?;
+            let report = diagnosis::reasoning::analyze(
+                &program, status, &output, !incomplete, &[], local_context,
+            );
+            println!("{}", serde_json::to_string(&report).map_err(|e| e.to_string())?);
         }
         Command::Retrieve { program } => {
             let output = read_diagnostic_input()?;
@@ -279,6 +300,7 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             println!("TermSense {}", env!("CARGO_PKG_VERSION"));
             println!("platform: linux");
             println!("engine: deterministic diagnostics");
+            println!("structured reasoning: available (analyze)");
             println!("knowledge retrieval: lexical (offline)");
             println!("web research: live HTTPS (opt-in)");
             println!("network required: no");
