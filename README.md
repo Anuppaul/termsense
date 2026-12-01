@@ -1,5 +1,64 @@
 # TermSense
 
+**Evidence-driven terminal diagnostics and repair assistance for Linux.**
+
+> **Development direction:** TermSense is evolving from command autocomplete into an offline-first terminal error solver. The diagnostic features described below are planned, not shipped. The existing v0.1.0 release and its autocomplete functionality remain available.
+
+[![Latest release](https://img.shields.io/github/v/release/Anuppaul/termsense)](https://github.com/Anuppaul/termsense/releases/latest)
+[![License](https://img.shields.io/github/license/Anuppaul/termsense)](LICENSE)
+![Linux](https://img.shields.io/badge/platform-Linux-1793D1)
+![Rust](https://img.shields.io/badge/core-Rust-000000)
+
+## New direction
+
+Run commands normally. When a command fails, TermSense aims to identify the error, investigate its cause using bounded read-only probes, explain the evidence, propose a safe repair, and verify the result where possible.
+
+### Planned workflow
+
+```text
+Command outcome -> Context -> Error classification
+                -> Knowledge retrieval -> Diagnostic probes
+                -> Evidence -> Repair proposal -> User approval
+                -> Verification
+```
+
+### Design requirements
+
+- Linux-first, native Rust, Bash initially; additional shells after compatibility testing.
+- Preserve native shell behavior. Evaluate shell lifecycle hooks and optional PTY capture without replaying failed commands.
+- Use existing command metadata and context parsers where suitable; autocomplete is no longer the primary product goal.
+- Deterministic rules and local knowledge retrieval must work without a model or internet connection.
+- Evaluate a compact specialized classifier for uncertain errors; optional quantized language model for evidence-grounded explanations. Aim for an optional model artifact within 100 MB, not a guaranteed total RAM limit.
+- Never treat a nonzero status alone as proof of an error; distinguish expected statuses and ambiguous compound commands.
+- Distinguish confirmed, probable and unknown causes. Do not invent fixes for unknown errors.
+- No automatic failed-command replay, arbitrary model-generated execution, or silent privileged changes.
+- Use typed allowlisted probes and repair proposals, with timeouts, explicit approval, and verification.
+- Do not log keystrokes or persist raw terminal output by default. Bound and redact captured data; cloud assistance must be opt-in.
+- First diagnostic families: shell command lookup, Git, APT, filesystem permissions, disk space and common networking failures.
+
+### Implementation milestones (not yet shipped)
+
+- [ ] Audit existing shell integration, parsers and providers.
+- [ ] Build a pure diagnostic event and classification core with regression fixtures.
+- [ ] Evaluate shell lifecycle and output capture under pipes, signals, interactive applications and multiple sessions.
+- [ ] Add typed read-only probes, local knowledge retrieval and evidence-based diagnosis.
+- [ ] Add safe repair proposals and post-repair verification.
+- [ ] Benchmark a compact classifier against deterministic baselines on held-out real-world error cases.
+- [ ] Decide whether autocomplete remains an optional legacy feature after migration tests.
+
+### Research references
+
+- [TheFuck](https://github.com/nvbn/thefuck): rule-based command correction.
+- [Pay Respects](https://github.com/iffse/pay-respects): Rust command correction; AGPL-licensed, so no code reuse without license review.
+- [fastText supervised classification](https://fasttext.cc/docs/en/supervised-tutorial.html): compact classifier candidate.
+- [SmolLM2-135M-Instruct](https://huggingface.co/HuggingFaceTB/SmolLM2-135M-Instruct): optional small generative model candidate.
+
+No claim of universal error coverage, measured AI accuracy or completed diagnostic implementation is made.
+
+## Existing release documentation
+
+The following section describes the existing autocomplete release, not the planned diagnostic engine.
+
 **Context-aware inline command suggestions for Linux terminals.**
 
 [![Latest release](https://img.shields.io/github/v/release/Anuppaul/termsense?display_name=tag&sort=semver)](https://github.com/Anuppaul/termsense/releases/latest)
