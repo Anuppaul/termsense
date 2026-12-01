@@ -42,6 +42,26 @@ enum Command {
         #[arg(long)]
         local_context: bool,
     },
+    /// Run experimental native V1 inference using an explicitly supplied model.
+    NeuralPredict {
+        program: String,
+        #[arg(long)]
+        status: i32,
+        #[arg(long)]
+        model: std::path::PathBuf,
+        #[arg(long)]
+        incomplete: bool,
+    },
+    /// Compare production, draft and optional neural evidence without promotion.
+    HybridAnalyze {
+        program: String,
+        #[arg(long)]
+        status: i32,
+        #[arg(long)]
+        model: Option<std::path::PathBuf>,
+        #[arg(long)]
+        incomplete: bool,
+    },
     /// Validate the bundled experimental knowledge catalog without network access.
     KnowledgeAudit,
     /// Retrieve unreviewed draft candidates; never used for production diagnosis.
@@ -180,6 +200,23 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             let report = diagnosis::reasoning::analyze(
                 &program, status, &output, !incomplete, &[], local_context,
             );
+            println!("{}", serde_json::to_string(&report).map_err(|e| e.to_string())?);
+        }
+        Command::NeuralPredict { program, status, model, incomplete } => {
+            if !(0..=255).contains(&status) {
+                return Err("shell exit status must be between 0 and 255".into());
+            }
+            let output = read_diagnostic_input()?;
+            let model = diagnosis::neural::Model::load(&model)?;
+            let report = model.predict(&program, status, &output, !incomplete);
+            println!("{}", serde_json::to_string(&report).map_err(|e| e.to_string())?);
+        }
+        Command::HybridAnalyze { program, status, model, incomplete } => {
+            if !(0..=255).contains(&status) {
+                return Err("shell exit status must be between 0 and 255".into());
+            }
+            let output = read_diagnostic_input()?;
+            let report = diagnosis::hybrid::analyze(&program, status, &output, !incomplete, model.as_deref())?;
             println!("{}", serde_json::to_string(&report).map_err(|e| e.to_string())?);
         }
         Command::KnowledgeAudit => {
@@ -330,7 +367,8 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             println!("explicit command capture: available (termsense run -- COMMAND)");
             println!("automatic capture: selective opt-in Bash integration (source checkout)");
             println!("universal automatic stderr capture: unavailable");
-            println!("AI inference: unavailable");
+            println!("AI inference: experimental native CPU V1 (neural-predict, explicit model)");
+            println!("hybrid comparison: experimental (hybrid-analyze); production override disabled");
         }
         Command::Doctor => {
             println!("TermSense doctor");
