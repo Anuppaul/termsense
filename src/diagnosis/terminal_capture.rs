@@ -103,7 +103,40 @@ fn next_check(id: &str) -> &'static str {
     }
 }
 
-fn render(program: &str, status: u8, capture: Capture) {
+// A bounded number of metadata lookups, never rerun the failed command.
+// This is a post-failure snapshot, not proof of the historical cause.
+fn inspect_missing_path(program: &str, arguments: &[OsString]) {
+    if !matches!(program, "cat" | "head" | "tail" | "stat" | "wc" | "ls") {
+        return;
+    }
+    let [operand] = arguments else { return; };
+    let Some(name) = operand.to_str() else { return; };
+    if name.is_empty() || name.starts_with('-') || name.len() > 4096 {
+        return;
+    }
+    let path = Path::new(name);
+    if path.starts_with("/proc") || path.starts_with("/sys") || path.starts_with("/dev") {
+        return;
+    }
+    let Some(parent) = path.parent() else { return; };
+    let parent = if parent.as_os_str().is_empty() { Path::new(".") } else { parent };
+    let observation = match std::fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.file_type().is_symlink() => {
+            "Target is a symbolic link; its destination may be missing."
+        }
+        Ok(_) => "Target exists at inspection time; it may have changed.",
+        Err(error) if error.kind() == io::ErrorKind::NotFound => match std::fs::metadata(parent) {
+            Ok(metadata) if metadata.is_dir() => "Parent directory exists; target was not found.",
+            Ok(_) => "Parent exists but is not a directory.",
+            Err(error) if error.kind() == io::ErrorKind::NotFound => "Parent path was not found.",
+            Err(_) => "Parent path could not be inspected.",
+        },
+        Err(_) => "Target metadata could not be inspected.",
+    };
+    line(&format!("  Local check (current state): {observation}"));
+}
+
+fn render(program: &str, arguments: &[OsString], status: u8, capture: Capture) {
     if !capture.complete {
         line("TermSense: incomplete stderr; diagnosis withheld.");
         return;
@@ -126,19 +159,25 @@ fn render(program: &str, status: u8, capture: Capture) {
         line("TermSense: knowledge unavailable; insufficient evidence.");
         return;
     };
-    let mut candidates = super::terminal_rules::candidates(program, text);
-    candidates.extend(diagnosis.knowledge.iter().map(|known| known.id));
-    candidates.extend(retrieval.candidates.iter().map(|candidate| candidate.id.as_str()));
+    let mut candidates: Vec<String> = super::terminal_rules::candidates(program, text)
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+    candidates.extend(diagnosis.knowledge.iter().map(|known| known.id.to_owned()));
+    candidates.extend(retrieval.candidates.iter().map(|candidate| candidate.id.clone()));
     candidates.sort_unstable();
     candidates.dedup();
     let id = match candidates.as_slice() {
         [id] if diagnosis.kind != Kind::Unknown
-            || diagnosis.explanation == "Insufficient evidence to classify this outcome." => Some(*id),
+            || diagnosis.explanation == "Insufficient evidence to classify this outcome." => Some(id.as_str()),
         _ => None,
     };
     if let Some(id) = id {
         line(&format!("TermSense: possible issue: {id} (not confirmed)."));
         line(&format!("  {}", next_check(id)));
+        if id == "filesystem.path_missing" {
+            inspect_missing_path(program, arguments);
+        }
     } else {
         line("TermSense: insufficient evidence for a unique diagnosis.");
     }
@@ -195,7 +234,7 @@ pub fn run(args: &[OsString]) -> u8 {
     // indefinitely waiting for them; abandon diagnosis when EOF is missing.
     if let Ok(capture) = rx.recv_timeout(DRAIN_GRACE) {
         if code != 0 && status.signal().is_none() {
-            render(program, code, capture);
+            render(program, arguments, code, capture);
         }
     }
     code
