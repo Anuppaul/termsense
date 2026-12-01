@@ -36,7 +36,7 @@ enum Command {
         /// Executable name or path; diagnostic text is read from stdin.
         program: String,
     },
-    /// Prepare an approved research request (dry-run only in this build).
+    /// Search an approved public provider or preview the request.
     Research {
         #[arg(long, value_enum)]
         provider: diagnosis::research::Provider,
@@ -119,13 +119,18 @@ fn run(cli: Cli) -> Result<(), String> {
             dry_run,
         } => {
             let request = diagnosis::research::prepare(provider, &query, approve)?;
-            if !dry_run {
-                return Err("Live transport is not available yet; use --dry-run.".into());
+            if dry_run {
+                println!(
+                    "{}",
+                    serde_json::to_string(&request).map_err(|e| e.to_string())?
+                );
+            } else {
+                let report = diagnosis::research::execute(provider, &request)?;
+                println!(
+                    "{}",
+                    serde_json::to_string(&report).map_err(|e| e.to_string())?
+                );
             }
-            println!(
-                "{}",
-                serde_json::to_string(&request).map_err(|e| e.to_string())?
-            );
         }
         Command::ResearchNormalize { provider } => {
             use std::io::Read;
@@ -146,7 +151,7 @@ fn run(cli: Cli) -> Result<(), String> {
             println!("platform: linux");
             println!("engine: deterministic diagnostics");
             println!("knowledge retrieval: lexical (offline)");
-            println!("web research: approved request preview; live transport unavailable");
+            println!("web research: live HTTPS (opt-in)");
             println!("network required: no");
             println!("automatic capture: unavailable");
             println!("AI inference: unavailable");
