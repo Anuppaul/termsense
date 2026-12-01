@@ -253,7 +253,7 @@ def main():
         "negative_prototype_count": len(negatives),
         "negative_prototypes_sha256": hashlib.sha256(json.dumps(negatives).encode()).hexdigest(),
         "raw_top1_before_threshold": raw_top1,
-        "frozen_configuration": true, "threads": args.threads,
+        "frozen_configuration": True, "threads": args.threads,
         "tokenizers_version": version("tokenizers"), "index_bytes": index_bytes,
         "routing_counts": paths,
         "onnxruntime_version": ort.__version__, "numpy_version": np.__version__,
