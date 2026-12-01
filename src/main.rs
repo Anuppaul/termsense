@@ -67,6 +67,15 @@ enum Command {
         #[arg(long)]
         query: String,
     },
+    /// Assess saved solution candidates against explicit local system context.
+    ResearchAssess {
+        #[arg(long)]
+        os: String,
+        #[arg(long)]
+        os_version: String,
+        #[arg(long)]
+        query: String,
+    },
     /// Report the diagnostic engine's current capabilities.
     Status,
     /// Check whether the diagnostic engine can run.
@@ -176,6 +185,20 @@ fn run(cli: Cli) -> Result<(), String> {
                 .read_to_end(&mut bytes)
                 .map_err(|_| "Unable to read solution input".to_string())?;
             println!("{}", diagnosis::solutions::discover(provider, &query, &bytes)?);
+        }
+        Command::ResearchAssess { os, os_version, query } => {
+            use std::io::Read;
+            let mut bytes = Vec::new();
+            std::io::stdin()
+                .lock()
+                .take((diagnosis::context::MAX_INPUT + 1) as u64)
+                .read_to_end(&mut bytes)
+                .map_err(|_| "Unable to read assessment input".to_string())?;
+            let report = diagnosis::context::assess(&os, &os_version, &query, &bytes)?;
+            println!(
+                "{}",
+                serde_json::to_string(&report).map_err(|e| e.to_string())?
+            );
         }
         Command::Status => {
             println!("TermSense {}", env!("CARGO_PKG_VERSION"));
