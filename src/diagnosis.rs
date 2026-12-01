@@ -13,6 +13,7 @@ pub mod solutions;
 pub mod software_context;
 pub mod system_context;
 pub mod terminal_capture;
+mod terminal_rules;
 pub mod web_query;
 
 use serde::Serialize;
