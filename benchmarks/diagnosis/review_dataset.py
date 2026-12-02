@@ -28,7 +28,7 @@ def read_records(paths):
                 if not line.strip():
                     continue
                 r = json.loads(line)
-                if (r["schema_version"] != 1 or r["proposed_label"] not in classes
+                if (r["schema_version"] != 1 or (r["proposed_label"] is not None and r["proposed_label"] not in classes)
                         or r["review_state"] != "unreviewed" or r["split"] != "unassigned"
                         or r["provenance"] != "controlled_local_execution"
                         or r["assertion"] != "observed_failure" or r["confirmed_cause"] is not False
@@ -74,8 +74,8 @@ def split(records, classes, review, output):
         if d["decision"] != "approve":
             continue
         label = d["reviewed_label"]
-        if label not in classes:
-            raise ValueError("Approved observation requires valid reviewed label")
+        if label != "__unknown__" and label not in classes:
+            raise ValueError("Approved observation requires a taxonomy label or explicit __unknown__")
         text_key = (r["program"], " ".join(r["text"].lower().split()))
         if text_key in approved and approved[text_key]["expected"] != label:
             raise ValueError("Conflicting labels for duplicate text")
@@ -90,7 +90,8 @@ def split(records, classes, review, output):
     if not approved:
         raise ValueError("No explicitly approved records; review first")
     rows = list(approved.values())
-    counts = {p: sum(r["split"] == p for r in rows)
+    counts = {p: {"known": sum(r["split"] == p and r["expected"] != "__unknown__" for r in rows),
+                  "unknown": sum(r["split"] == p and r["expected"] == "__unknown__" for r in rows)}
               for p in ("train", "calibration", "validation")}
     write_new(output, rows)
     return {"reviewed_unique_rows": len(rows), "splits": counts,
