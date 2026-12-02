@@ -309,53 +309,40 @@ struct NeuralExpandedArgs {
 // Build just the arguments for the frequent cold inference command. Clap
 // still owns the argument definitions. The complete CLI renders help and
 // errors, including any root-level context.
-fn try_parse_expanded(args: impl IntoIterator<Item = OsString>) -> Option<Cli> {
+fn try_parse_hot(args: impl IntoIterator<Item = OsString>) -> Option<Cli> {
     let mut args = args.into_iter();
-    if args.nth(1).as_deref() != Some(OsStr::new("neural-expanded")) {
-        return None;
-    }
-    let command = NeuralExpandedArgs::augment_args(
-        clap::Command::new("neural-expanded").no_binary_name(true),
-    );
-    let mut matches = command.try_get_matches_from(args).ok()?;
-    let args = NeuralExpandedArgs::from_arg_matches_mut(&mut matches).ok()?;
-    Some(Cli {
-        command: Command::NeuralExpanded(args),
-    })
-}
-
-// Only the explicit separator form is unambiguous. Everything else retains
-// the complete Clap parser, including help, missing arguments and flags.
-fn try_parse_run(args: impl IntoIterator<Item = OsString>) -> Option<Cli> {
-    let mut args = args.into_iter();
-    if args.nth(1).as_deref() != Some(OsStr::new("run"))
-        || args.next().as_deref() != Some(OsStr::new("--"))
-    {
-        return None;
-    }
-    let command: Vec<_> = args.collect();
-    if command.is_empty() {
-        return None;
-    }
-    Some(Cli {
-        command: Command::Run {
-            command,
-            passthrough: false,
-        },
-    })
-}
-
-fn try_parse_analyze(args: impl IntoIterator<Item = OsString>) -> Option<Cli> {
-    let mut args = args.into_iter();
-    if args.nth(1).as_deref() != Some(OsStr::new("analyze")) {
-        return None;
-    }
-    let command = AnalyzeArgs::augment_args(clap::Command::new("analyze").no_binary_name(true));
-    let mut matches = command.try_get_matches_from(args).ok()?;
-    let args = AnalyzeArgs::from_arg_matches_mut(&mut matches).ok()?;
-    Some(Cli {
-        command: Command::Analyze(args),
-    })
+    let name = args.nth(1)?;
+    let command = match name.to_str()? {
+        "run" => {
+            if args.next().as_deref() != Some(OsStr::new("--")) {
+                return None;
+            }
+            let command: Vec<_> = args.collect();
+            if command.is_empty() {
+                return None;
+            }
+            Command::Run {
+                command,
+                passthrough: false,
+            }
+        }
+        "neural-expanded" => {
+            let parser = NeuralExpandedArgs::augment_args(
+                clap::Command::new("neural-expanded").no_binary_name(true),
+            );
+            let mut matches = parser.try_get_matches_from(args).ok()?;
+            Command::NeuralExpanded(NeuralExpandedArgs::from_arg_matches_mut(&mut matches).ok()?)
+        }
+        "analyze" => {
+            let parser = AnalyzeArgs::augment_args(
+                clap::Command::new("analyze").no_binary_name(true),
+            );
+            let mut matches = parser.try_get_matches_from(args).ok()?;
+            Command::Analyze(AnalyzeArgs::from_arg_matches_mut(&mut matches).ok()?)
+        }
+        _ => return None,
+    };
+    Some(Cli { command })
 }
 
 fn main() -> ExitCode {
@@ -364,10 +351,7 @@ fn main() -> ExitCode {
         return ExitCode::FAILURE;
     }
 
-    let cli = try_parse_run(std::env::args_os())
-        .or_else(|| try_parse_expanded(std::env::args_os()))
-        .or_else(|| try_parse_analyze(std::env::args_os()))
-        .unwrap_or_else(Cli::parse);
+    let cli = try_parse_hot(std::env::args_os()).unwrap_or_else(Cli::parse);
     match run(cli) {
         Ok(code) => code,
         Err(err) => {
@@ -934,7 +918,7 @@ mod cli_tests {
             ],
         ] {
             let full = Cli::try_parse_from(args.clone()).unwrap();
-            let fast = try_parse_analyze(args.into_iter().map(OsString::from)).unwrap();
+            let fast = try_parse_hot(args.into_iter().map(OsString::from)).unwrap();
             let (Command::Analyze(full), Command::Analyze(fast)) = (full.command, fast.command)
             else {
                 panic!("expected analyze");
@@ -946,7 +930,7 @@ mod cli_tests {
             vec!["termsense", "analyze", "git"],
             vec!["termsense", "analyze", "git", "--status", "bad"],
         ] {
-            assert!(try_parse_analyze(args.into_iter().map(OsString::from)).is_none());
+            assert!(try_parse_hot(args.into_iter().map(OsString::from)).is_none());
         }
     }
 
@@ -964,7 +948,7 @@ mod cli_tests {
                 .map(OsString::from)
                 .collect();
             let full = Cli::try_parse_from(args.clone()).unwrap();
-            let fast = try_parse_run(args).unwrap();
+            let fast = try_parse_hot(args).unwrap();
             assert_eq!(format!("{:?}", full.command), format!("{:?}", fast.command));
         }
         for args in [
@@ -972,7 +956,7 @@ mod cli_tests {
             vec!["termsense", "run", "--help"],
             vec!["termsense", "run", "--passthrough", "--", "true"],
         ] {
-            assert!(try_parse_run(args.into_iter().map(OsString::from)).is_none());
+            assert!(try_parse_hot(args.into_iter().map(OsString::from)).is_none());
         }
     }
 
@@ -994,7 +978,7 @@ mod cli_tests {
             "git",
         ];
         let full = Cli::try_parse_from(args).unwrap();
-        let fast = try_parse_expanded(args.map(OsString::from)).unwrap();
+        let fast = try_parse_hot(args.map(OsString::from)).unwrap();
         let (Command::NeuralExpanded(full), Command::NeuralExpanded(fast)) =
             (full.command, fast.command)
         else {
@@ -1003,7 +987,7 @@ mod cli_tests {
         assert_eq!(full, fast);
 
         for argument in ["--help", "--version", "--unexpected"] {
-            assert!(try_parse_expanded(
+            assert!(try_parse_hot(
                 ["termsense", "neural-expanded", argument].map(OsString::from)
             )
             .is_none());
