@@ -83,5 +83,20 @@
     "program":"git","text":"error: pathspec 'preview' did not match any file(s) known to git","exit_status":1,
     "proposed_label":"git.reference_missing","source_group":"run-gemini-cli-229",
     "source_evidence":{"url":"https://github.com/google-github-actions/run-gemini-cli/issues/229","platform":"Ubuntu GitHub Actions runner","exit_status_basis":"reported_exit_status","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"git","text":"fatal: not a git repository: /example/.git/modules/fixture","exit_status":128,
+    "proposed_label":"git.repository_missing","source_group":"wandb-1565",
+    "source_evidence":{"url":"https://github.com/wandb/wandb/issues/1565","platform":"Ubuntu 20.04.1 LTS","exit_status_basis":"reported_exit_status","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"python3","text":"ModuleNotFoundError: No module named 'encodings'","exit_status":1,
+    "proposed_label":"python.module_missing","source_group":"nuitka-2168",
+    "source_evidence":{"url":"https://github.com/Nuitka/Nuitka/issues/2168","platform":"Linux","exit_status_basis":"reported_exit_status","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"apt-get","text":"E: Package 'libasound2' has no installation candidate","exit_status":100,
+    "proposed_label":"apt.package_unavailable","source_group":"setup-chrome-618",
+    "source_evidence":{"url":"https://github.com/browser-actions/setup-chrome/issues/618","platform":"Ubuntu 24.04 GitHub Actions runner","exit_status_basis":"reported_exit_status","reuse_basis":"program_generated_excerpt"}
   }
 ]

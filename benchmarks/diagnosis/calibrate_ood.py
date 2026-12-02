@@ -6,6 +6,7 @@ Held-out scores are produced by validate_reviewed.py. No production approval.
 import argparse
 import hashlib
 import json
+import subprocess
 from collections import Counter, defaultdict
 from pathlib import Path
 import numpy as np
@@ -14,6 +15,10 @@ from train_expanded import reviewed, UNKNOWN
 from independent_dataset import audit, load
 from evaluate_expanded import load_model
 from review_dataset import write_new
+
+def sha256(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
 
 def unit(v):
     n=float(np.linalg.norm(v))
@@ -35,19 +40,35 @@ def centroids(params, rows):
         if v is not None: result[label]=v
     return result
 
-def observations(params, labels, scopes, centers, rows):
-    result=[]
-    for p,t,expected,_ in rows:
-        ids=core.features(p,t)
-        h,probs,assertion=core.forward(params,ids)
-        order=np.argsort(-probs,kind="stable")
-        a,b=order[:2]
-        label=labels[a]
-        v=unit(h)
-        center=centers.get(label)
-        similarity=float(np.clip(np.dot(v,center),-1,1)) if v is not None and center is not None else -1.
-        eligible=bool(ids.size and label!=UNKNOWN and p in scopes.get(label,set()) and center is not None)
-        result.append((expected,label,float(probs[a]),float(probs[a]-probs[b]),assertion,similarity,eligible))
+def observations(params, centers, rows, binary, model, digest):
+    result = []
+    for row in rows:
+        if row["split"] != "calibration":
+            raise ValueError("Only calibration observations may be scored")
+        program, text = row["program"], row["text"]
+        command = [
+            str(binary), "neural-expanded", program, "--status", str(row["exit_status"]),
+            "--model", str(model), "--sha256", digest,
+        ]
+        process = subprocess.run(command, input=text, text=True, capture_output=True, timeout=10)
+        if process.returncode:
+            raise ValueError("Native consensus failed for a calibration observation")
+        native = json.loads(process.stdout)
+        label = native["top_label"] or UNKNOWN
+        decision = native["consensus"]
+        candidate = decision["experimental_candidate"]
+        if (native["experimental"] is not True or native["candidate"] is not None
+                or decision["production_approved"] is not False
+                or (candidate is not None and (candidate == UNKNOWN or candidate != label))):
+            raise ValueError("Native candidate isolation invariant violated")
+        center = centers.get(candidate)
+        vector = None
+        if center is not None:
+            embedding, _, _ = core.forward(params, core.features(program, text))
+            vector = unit(embedding)
+        similarity = float(np.clip(np.dot(vector, center), -1, 1)) if vector is not None else -1.
+        result.append((row["expected"], label, native["class_score"], native["margin"],
+                       native["assertion_score"], similarity, vector is not None))
     return result
 
 def accepted(row, gate):
@@ -101,22 +122,31 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--model-dir",type=Path,required=True)
     p.add_argument("--reviewed-split",type=Path,required=True)
+    p.add_argument("--binary", type=Path, default=core.ROOT / "target/release/termsense")
     p.add_argument("--output",type=Path,required=True)
     a=p.parse_args()
-    _,digest,params,labels,scopes=load_model(a.model_dir)
+    model,digest,params,_,scopes=load_model(a.model_dir)
+    dataset_digest=sha256(a.reviewed_split)
     raw=load(a.reviewed_split)
     readiness=audit(raw)
     splits=reviewed(a.reviewed_split,[dict(id=k,programs=list(v)) for k,v in scopes.items()])
-    dataset_digest=hashlib.sha256(a.reviewed_split.read_bytes()).hexdigest()
+    if sha256(a.reviewed_split) != dataset_digest:
+        raise ValueError("Reviewed split changed while loading")
     metadata=json.loads((a.model_dir/"report.json").read_text())
     # Require a training report bound to the exact reviewed split. The existing
     # synthetic model is intentionally not eligible for this evaluation.
     if metadata.get("reviewed_split_sha256")!=dataset_digest:
         raise ValueError("Retrain using this exact reviewed split before calibration")
     centers=centroids(params,splits["train"])
-    cal=observations(params,labels,scopes,centers,splits["calibration"])
+    calibration_rows = [row for row in raw if row["split"] == "calibration"]
+    binary = a.binary.resolve(strict=True) if calibration_rows else None
+    binary_digest = sha256(binary) if binary is not None else None
+    cal = observations(params, centers, calibration_rows, binary, model, digest)
+    if binary is not None and sha256(binary) != binary_digest:
+        raise ValueError("Native binary changed during calibration")
     gates=calibrate(cal) if readiness["minimum_sample_gate_met"] else {}
     report=dict(schema_version=1,model_sha256=digest,dataset_sha256=dataset_digest,
+                calibration_binary_sha256=binary_digest,
                 readiness=readiness,centroid_count=len(centers),calibrated_classes=len(gates),
                 gates={k:list(v) for k,v in gates.items()},
                 centroids={k:v.tolist() for k,v in centers.items()},
