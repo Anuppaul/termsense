@@ -27,7 +27,12 @@ static long microseconds(struct timeval time) {
     return time.tv_sec * 1000000L + time.tv_usec;
 }
 
-static void sample(char *const command[], bool record, int input, int sink) {
+static void sample(char *const command[], bool record, int input, int sink,
+                   const char *stage, bool detailed) {
+    struct rusage parent_before, parent_after;
+    if (detailed && getrusage(RUSAGE_SELF, &parent_before) != 0) {
+        fail("getrusage before");
+    }
     long long start = now_us();
     pid_t child = fork();
     if (child < 0) {
@@ -72,7 +77,16 @@ static void sample(char *const command[], bool record, int input, int sink) {
         fprintf(stderr, "%s failed during profiling (wait status %d)\n", command[0], status);
         exit(EXIT_FAILURE);
     }
-    if (record) {
+    if (detailed) {
+        if (getrusage(RUSAGE_SELF, &parent_after) != 0) {
+            fail("getrusage after");
+        }
+        long parent_user = microseconds(parent_after.ru_utime) - microseconds(parent_before.ru_utime);
+        long parent_system = microseconds(parent_after.ru_stime) - microseconds(parent_before.ru_stime);
+        printf("%s\t%lld\t%ld\t%ld\t%llu\t%llu\t%llu\t%ld\t%ld\n",
+               stage, wall_us, microseconds(usage.ru_utime), microseconds(usage.ru_stime),
+               cpu_ns, runqueue_ns, slices, parent_user, parent_system);
+    } else if (record) {
         printf("%lld\t%ld\t%ld\t%llu\t%llu\t%llu\n", wall_us,
                microseconds(usage.ru_utime), microseconds(usage.ru_stime),
                cpu_ns, runqueue_ns, slices);
@@ -86,8 +100,9 @@ static void rewind_input(int input) {
 }
 
 int main(int argc, char *argv[]) {
-    if (argc != 7 || (strcmp(argv[5], "mixed") != 0 && strcmp(argv[5], "isolated") != 0)) {
-        fprintf(stderr, "Usage: %s BINARY MODEL SHA256 INPUT mixed|isolated SAMPLES\n", argv[0]);
+    bool detailed = argc == 8 && strcmp(argv[7], "--detailed") == 0;
+    if ((argc != 7 && !detailed) || (strcmp(argv[5], "mixed") != 0 && strcmp(argv[5], "isolated") != 0)) {
+        fprintf(stderr, "Usage: %s BINARY MODEL SHA256 INPUT mixed|isolated SAMPLES [--detailed]\n", argv[0]);
         return EXIT_FAILURE;
     }
     char *end;
@@ -108,17 +123,21 @@ int main(int argc, char *argv[]) {
     }
 
     bool mixed = strcmp(argv[5], "mixed") == 0;
-    puts("wall_us\tuser_us\tsystem_us\tsched_cpu_ns\trunqueue_ns\tslices");
+    if (detailed) {
+        puts("stage\twall_us\tuser_us\tsystem_us\tsched_cpu_ns\trunqueue_ns\tslices\tparent_user_us\tparent_system_us");
+    } else {
+        puts("wall_us\tuser_us\tsystem_us\tsched_cpu_ns\trunqueue_ns\tslices");
+    }
     for (long i = 0; i < samples; i++) {
         if (mixed) {
             rewind_input(input);
-            sample(deterministic, false, input, sink);
+            sample(deterministic, detailed, input, sink, "deterministic", detailed);
         }
         rewind_input(input);
-        sample(inference, true, input, sink);
+        sample(inference, true, input, sink, "inference", detailed);
         if (mixed) {
-            sample(control, false, input, sink);
-            sample(capture, false, input, sink);
+            sample(control, detailed, input, sink, "launch_control", detailed);
+            sample(capture, detailed, input, sink, "successful_capture", detailed);
         }
     }
     close(input);
