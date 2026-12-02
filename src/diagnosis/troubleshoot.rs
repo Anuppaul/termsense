@@ -9,6 +9,7 @@ pub struct Options<'a> {
     pub model: Option<&'a Path>,
     pub local: bool,
     pub approve_probes: bool,
+    pub memory: Option<&'a Path>,
     pub provider: research::Provider,
     pub approved_query: Option<&'a str>,
 }
@@ -20,6 +21,7 @@ pub struct Report {
     pub(super) hybrid: Option<hybrid::Report>,
     pub(super) local_snapshot: Option<local_snapshot::Report>,
     pub(super) external_probe: Option<super::external_probe::Evidence>,
+    pub(super) memory: Option<super::memory::Report>,
     pub research_query: Option<String>,
     pub(super) research_status: &'static str,
     research_evidence: Option<Value>,
@@ -34,7 +36,7 @@ pub fn run(program: &str, status: i32, text: &str, complete: bool, arguments: &[
            options: Options<'_>) -> Report {
     let diagnosis = reasoning::analyze(program, status, text, complete, arguments, false);
     let mut report = Report { schema_version: 1, diagnosis, hybrid: None, local_snapshot: None,
-        external_probe: None, research_query: None, research_status: "not_applicable", research_evidence: None,
+        external_probe: None, memory: None, research_query: None, research_status: "not_applicable", research_evidence: None,
         research_assessment: None, warnings: Vec::new(), network_attempted: false,
         repair_executed: false, confirmed_cause: false };
     if !matches!(report.diagnosis.outcome, reasoning::Outcome::Unknown | reasoning::Outcome::PossibleIssue) {
@@ -58,6 +60,12 @@ pub fn run(program: &str, status: i32, text: &str, complete: bool, arguments: &[
         report.research_status = "no_unique_production_issue";
         return report;
     };
+    if let Some(path) = options.memory {
+        match super::memory::lookup(path, selected) {
+            Ok(value) => report.memory = Some(value),
+            Err(_) => report.warnings.push("Reviewed reference memory unavailable; diagnosis unchanged."),
+        }
+    }
     if options.local && options.approve_probes {
         let name = Path::new(program).file_name().and_then(|p| p.to_str()).unwrap_or("");
         report.external_probe = super::external_probe::inspect(name);
