@@ -232,6 +232,8 @@ def audit(rows):
     groups={}
     sources={}
     texts={}
+    observations=set()
+    identifiers=set()
     stats={s:Counter() for s in SPLITS}
     coverage={s:set() for s in SPLITS}
     catalog=scopes()
@@ -249,6 +251,14 @@ def audit(rows):
         review_domain(label, r.get("domain"))
         # Cross-program exact normalized duplicates are also disallowed across partitions.
         k=normalize(t)
+        if (p, k) in observations:
+            raise ValueError("Duplicate reviewed observation")
+        observations.add((p, k))
+        identifier = r.get("id")
+        if identifier is not None:
+            if not isinstance(identifier, str) or not identifier or identifier in identifiers:
+                raise ValueError("Invalid or duplicate reviewed identifier")
+            identifiers.add(identifier)
         if texts.setdefault(k,part)!=part:
             raise ValueError("Cross-partition text leakage")
         stats[part]["unknown" if label==UNKNOWN else "known"]+=1
