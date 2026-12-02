@@ -1,7 +1,7 @@
 //! Experimental CPU-only inference for TermSense's V1 subword model.
 //! The artifact contains only fixed-size little-endian float32 arrays.
 use serde::{Deserialize, Serialize};
-use std::io::{ErrorKind, Read};
+use std::io::Read;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 const BUCKETS: usize = 4096;
@@ -159,6 +159,24 @@ fn inference_input<'a>(
     (ids.count != 0).then_some((name, ids))
 }
 
+// Read into owned memory, with one extra byte to detect concurrent growth.
+// Unlike a file-backed mapping, subsequent writes cannot change authenticated
+// bytes. Reserve the full bounded capacity without pre-zeroing the model.
+fn read_expanded_bytes(input: impl Read, size: usize) -> Result<Vec<u8>, String> {
+    let mut bytes = Vec::with_capacity(size + 1);
+    input
+        .take((size + 1) as u64)
+        .read_to_end(&mut bytes)
+        .map_err(|_| "Cannot read expanded artifact")?;
+    if bytes.len() < size {
+        return Err("Cannot read expanded artifact".into());
+    }
+    if bytes.len() != size {
+        return Err("Invalid V2 artifact format".into());
+    }
+    Ok(bytes)
+}
+
 impl Model {
     fn validate_weights(bytes: &[u8]) -> bool {
         // Keep the little-endian bytes authenticated by the digest as the
@@ -236,7 +254,7 @@ impl Model {
         if expected.len() != 64 || !expected.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err("Expected an explicit SHA-256 digest".into());
         }
-        let mut file = std::fs::OpenOptions::new()
+        let file = std::fs::OpenOptions::new()
             .read(true)
             .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
             .open(path)
@@ -247,14 +265,7 @@ impl Model {
         if !meta.is_file() || meta.len() != V2_SIZE as u64 {
             return Err("Invalid V2 artifact size or type".into());
         }
-        let mut bytes = vec![0; V2_SIZE];
-        file.read_exact(&mut bytes)
-            .map_err(|_| "Cannot read expanded artifact")?;
-        match file.read_exact(&mut [0; 1]) {
-            Err(error) if error.kind() == ErrorKind::UnexpectedEof => {}
-            Err(_) => return Err("Cannot read expanded artifact".into()),
-            Ok(()) => return Err("Invalid V2 artifact format".into()),
-        }
+        let bytes = read_expanded_bytes(file, V2_SIZE)?;
         if !bytes.starts_with(b"TSNV2F32") {
             return Err("Invalid V2 artifact format".into());
         }
@@ -461,6 +472,14 @@ mod tests {
                 assert_eq!(hash_ascii_lower(segments), hash(&contiguous));
             }
         }
+    }
+
+    #[test]
+    fn expanded_reader_checks_exact_length_and_bounds_growth() {
+        assert_eq!(read_expanded_bytes(&b"abcd"[..], 4).unwrap(), b"abcd");
+        assert!(read_expanded_bytes(&b"abc"[..], 4).is_err());
+        assert!(read_expanded_bytes(&b"abcde"[..], 4).is_err());
+        assert!(read_expanded_bytes(std::io::repeat(0), 4).is_err());
     }
 
     #[test]
