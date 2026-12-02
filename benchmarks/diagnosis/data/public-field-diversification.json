@@ -557,5 +557,83 @@
       "exit_status_basis": "reported_exit_status",
       "reuse_basis": "program_generated_excerpt"
     }
+  },
+  {
+    "program": "umount",
+    "text": "umount: /var/snap/charmed-postgresql/common: target is busy.",
+    "exit_status": 32,
+    "proposed_label": "filesystem.file_busy",
+    "source_group": "juju-21359",
+    "source_evidence": {
+      "url": "https://github.com/juju/juju/issues/21359",
+      "platform": "Ubuntu 22.04 Juju machine",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "mount",
+    "text": "/usr/sbin/start-statd: 10: cannot create /run/rpc.statd.lock: Read-only file system\nmount.nfs: rpc.statd is not running but is required for remote locking.",
+    "exit_status": 32,
+    "proposed_label": "filesystem.read_only",
+    "source_group": "csi-driver-nfs-678",
+    "source_evidence": {
+      "url": "https://github.com/kubernetes-csi/csi-driver-nfs/issues/678",
+      "platform": "Linux Kubernetes CSI container",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "mount",
+    "text": "mount: /example/globalmount: wrong fs type, bad option, bad superblock on /dev/mapper/example",
+    "exit_status": 32,
+    "proposed_label": "filesystem.mount_failure",
+    "source_group": "ceph-csi-3913",
+    "source_evidence": {
+      "url": "https://github.com/ceph/ceph-csi/issues/3913",
+      "platform": "Linux Kubernetes 1.26 CI",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "systemctl",
+    "text": "A dependency job for netplan-wpa-wlan0.service failed. See 'journalctl -xe' for details.",
+    "exit_status": 1,
+    "proposed_label": "systemd.dependency_failure",
+    "source_group": "bananapi-zero-ubuntu-base-minimal-58",
+    "source_evidence": {
+      "url": "https://github.com/avafinger/bananapi-zero-ubuntu-base-minimal/issues/58",
+      "platform": "Ubuntu 20.04 LTS",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "python3",
+    "text": "ModuleNotFoundError: No module named 'distutils.dist'",
+    "exit_status": 1,
+    "proposed_label": "python.module_missing",
+    "source_group": "uv-4204",
+    "source_evidence": {
+      "url": "https://github.com/astral-sh/uv/issues/4204",
+      "platform": "Linux CPython 3.8.19",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "make",
+    "text": "No rule to make target 'convert_benchmark', needed by 'benchmarks'.",
+    "exit_status": 2,
+    "proposed_label": "build.target_missing",
+    "source_group": "readsb-92",
+    "source_evidence": {
+      "url": "https://github.com/wiedehopf/readsb/issues/92",
+      "platform": "Debian-family Linux build host",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
   }
 ]

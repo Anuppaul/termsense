@@ -38,7 +38,7 @@ The [field-source candidates](data/field-source-candidates.md) identify upstream
 
 The [public field seed](data/public-field-seed.json), [first expansion](data/public-field-expansion.json), and [diversification batch](data/public-field-diversification.json) contain short sanitized command diagnostics, links to the original reports, and the basis for their exit statuses. The field seed has a [frozen partition proposal](data/public-field-split-proposal.json). Both expansion batches await partition decisions.
 
-The diversification batch adds 43 non-curl observations from 43 public reports. Its proposed labels span all 12 review domains. The three batches contain 288 candidates, including 224 curl observations, and carry zero human approval decisions. Collection used the source reports and gaps in domain coverage. Each new excerpt is a short command diagnostic with any identifying paths, hostnames, or IDs replaced where applicable.
+The diversification batch adds 49 non-curl observations from 49 public reports. Its proposed labels span all 12 review domains. The three batches contain 294 candidates, including 224 curl observations, and carry zero human approval decisions. Collection used the source reports and gaps in domain coverage. Each new excerpt is a short command diagnostic with any identifying paths, hostnames, or IDs replaced where applicable.
 
 Run this command from the repository root to regenerate one pending review queue for all three batches. The original candidates retain their proposed partitions. The two expansions remain unassigned.
 
