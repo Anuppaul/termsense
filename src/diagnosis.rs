@@ -14,6 +14,7 @@ pub mod hybrid;
 pub mod local_snapshot;
 pub mod troubleshoot;
 pub mod neural;
+pub mod expanded_gate;
 mod investigation;
 pub mod evidence;
 mod evidence_text;
