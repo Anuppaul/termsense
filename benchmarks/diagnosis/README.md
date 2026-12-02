@@ -38,6 +38,15 @@ The [field-source candidates](data/field-source-candidates.md) identify upstream
 
 The [public field seed](data/public-field-seed.json) contains short sanitized command diagnostics, links to their reports, and the basis for their exit statuses. `prepare` preserves and fingerprints this provenance. The source report must stay within one partition even if multiple source-group identifiers refer to it. Review the proposed label, Linux context, reuse basis and exit status before approving each row. Keep the candidate records and their fingerprints intact when entering review decisions.
 
+Once the reviewed splits and calibration report are frozen, measure the exact Rust runtime on the `validation` partition.
+
+```sh
+python3 benchmarks/diagnosis/validate_reviewed.py --reviewed-split "$reviewed_split" \
+  --model-dir "$model_dir" --calibration "$calibration_report" --output "$held_out_report"
+```
+
+Exit status 2 records unmet sample or calibration requirements. Status 1 means the measured targets were missed. Status 0 meets the numerical targets for the supplied split. Source independence and release approval still require review.
+
 An explicit calibration report can further restrict the experimental Rust consensus. Supply both independently recorded SHA-256 digests.
 
 ```sh

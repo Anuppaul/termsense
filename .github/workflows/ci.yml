@@ -30,7 +30,9 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends zsh fish
       - name: Verify source and packages
-        run: bash scripts/release-readiness.sh
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          bash scripts/release-readiness.sh
       - uses: actions/upload-artifact@v4
         with:
           name: termsense-linux
