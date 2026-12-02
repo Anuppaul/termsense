@@ -400,3 +400,24 @@ fn experimental_event_capture_preserves_pipe_fallback() {
     assert_eq!(output.stderr.len(), 70000);
     assert!(output.stderr.iter().all(|&byte| byte == b'0'));
 }
+
+
+#[test]
+fn experimental_event_capture_avoids_reader_thread_when_pidfd_supported() {
+    // SAFETY: a successful pidfd_open for the current process creates an
+    // independent descriptor, closed immediately after the availability test.
+    let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, std::process::id(), 0u32) };
+    if fd < 0 {
+        return;
+    }
+    // SAFETY: fd is the successful result of pidfd_open above.
+    unsafe { libc::close(fd as i32) };
+    if !std::path::Path::new("/proc/self/fd").is_dir() {
+        return;
+    }
+    let script = "sleep 0.1; set -- /proc/$PPID/task/*; printf '%s' \"$#\"";
+    let (status, stdout, stderr) = run_with_sink("pidfd", script);
+    assert!(status.success());
+    assert_eq!(stdout, b"1");
+    assert!(stderr.is_empty());
+}
