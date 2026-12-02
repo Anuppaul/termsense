@@ -1,0 +1,67 @@
+[
+  {
+    "program": "python3",
+    "text": "ModuleNotFoundError: No module named 'tflite_support.task'",
+    "exit_status": 1,
+    "proposed_label": "python.module_missing",
+    "source_group": "tensorflow-70546",
+    "source_evidence": {
+      "url": "https://github.com/tensorflow/tensorflow/issues/70546",
+      "platform": "Debian GNU/Linux 12 (bookworm) aarch64",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "git",
+    "text": "fatal: detected dubious ownership in repository at '/example/repository'",
+    "exit_status": 128,
+    "proposed_label": null,
+    "source_group": "semantic-release-2567",
+    "source_evidence": {
+      "url": "https://github.com/semantic-release/semantic-release/issues/2567",
+      "platform": "GitHub Actions ubuntu-latest",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "apt-get",
+    "text": "E: Unable to locate package librealsense2-dkms",
+    "exit_status": 100,
+    "proposed_label": "apt.package_unavailable",
+    "source_group": "librealsense-8782",
+    "source_evidence": {
+      "url": "https://github.com/realsenseai/librealsense/issues/8782",
+      "platform": "Ubuntu 20.04 container",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "cargo",
+    "text": "error: failed to select a version for `regex`.",
+    "exit_status": 101,
+    "proposed_label": "rust.dependency_conflict",
+    "source_group": "tauri-4621",
+    "source_evidence": {
+      "url": "https://github.com/tauri-apps/tauri/issues/4621",
+      "platform": "Ubuntu 20.04 X64",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "podman",
+    "text": "cannot chdir to /var/roothome: Permission denied\nError: setting up the process\nError: exit status 125",
+    "exit_status": 125,
+    "proposed_label": null,
+    "source_group": "podman-24247",
+    "source_evidence": {
+      "url": "https://github.com/podman-container-tools/podman/issues/24247",
+      "platform": "Fedora CoreOS 41 aarch64",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  }
+]

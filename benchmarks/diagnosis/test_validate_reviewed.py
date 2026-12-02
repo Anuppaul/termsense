@@ -109,6 +109,60 @@ class NativeValidationTests(unittest.TestCase):
         self.assertEqual(metrics["counts"]["known_wrong"], 1)
         self.assertFalse(metrics["accuracy_targets_met"])
 
+    def test_domain_rates_use_the_reviewed_domain_of_unknown_inputs(self):
+        metrics = validation.measure_scoped([
+            ("git", "git.repository_missing", "git.repository_missing"),
+            ("networking", validation.UNKNOWN, "git.repository_missing"),
+            ("networking", validation.UNKNOWN, None),
+            (None, validation.UNKNOWN, None),
+        ])
+        self.assertEqual(metrics["known_accuracy"], 1)
+        self.assertEqual(metrics["per_domain"]["networking"]["unknown_false_acceptance"], .5)
+        self.assertEqual(metrics["per_domain"]["git"]["known_accuracy"], 1)
+        self.assertIsNone(metrics["per_domain"]["git"]["unknown_false_acceptance"])
+        self.assertEqual(metrics["per_domain"]["unassigned"]["counts"]["unknown"], 1)
+
+    def test_source_concentration_does_not_satisfy_engine_coverage(self):
+        rows = [dict(split="validation", expected="network.connection_timeout", group="same-incident"),
+                dict(split="validation", expected=dataset.UNKNOWN, domain="networking", group="same-incident")]
+        coverage = dataset.domain_coverage(rows)
+        self.assertFalse(coverage["engine_scope_gate_met"])
+        self.assertEqual(coverage["per_domain"]["networking"]["validation"]["source_groups"], 1)
+        self.assertEqual(coverage["per_domain"]["networking"]["collection_shortfall"], 98)
+        for i, row in enumerate(rows):
+            row.update(group=f"same-incident-alias-{i}", source_evidence={"url": "https://github.com/curl/curl/issues/1"})
+        rows.append(dict(rows[0], source_evidence={"url": "https://github.com/curl/curl/issues/2"}))
+        coverage = dataset.domain_coverage(rows)
+        self.assertIn("networking", coverage["insufficient_validation_domains"])
+        self.assertEqual(coverage["per_domain"]["networking"]["validation"]["source_incidents"], 1)
+
+    def test_each_domain_requires_labeled_validation_and_distinct_incidents(self):
+        labels = {}
+        for label in dataset.scopes():
+            labels.setdefault(dataset.review_domain(label), label)
+        self.assertCountEqual(labels, dataset.REVIEW_DOMAINS)
+        rows = []
+        for domain, label in labels.items():
+            rows.append(dict(split="validation", expected=label, group=f"{domain}-known"))
+            rows.append(dict(split="validation", expected=dataset.UNKNOWN, domain=domain,
+                             group=f"{domain}-unknown"))
+        self.assertTrue(dataset.domain_coverage(rows)["engine_scope_gate_met"])
+        last_domain = rows[-1].pop("domain")
+        coverage = dataset.domain_coverage(rows)
+        self.assertFalse(coverage["engine_scope_gate_met"])
+        self.assertEqual(coverage["insufficient_validation_domains"], [last_domain])
+        self.assertEqual(coverage["per_domain"]["unassigned"]["validation"]["unknown"], 1)
+
+    def test_export_preserves_reviewed_unknown_domain(self):
+        item, = dataset.prepare([dict(program="git", text="unfamiliar failure", exit_status=1,
+                                      source_group="fixture", proposed_label=None)])
+        item.update(decision="approve", reviewed_label=dataset.UNKNOWN, reviewed_domain="git",
+                    partition="validation")
+        self.assertEqual(dataset.split([item])[0]["domain"], "git")
+        item["reviewed_domain"] = "made_up_domain"
+        with self.assertRaisesRegex(ValueError, "Invalid reviewed domain"):
+            dataset.split([item])
+
     def test_empty_reviewed_split_records_the_blockers_before_opening_an_artifact(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -126,6 +180,8 @@ class NativeValidationTests(unittest.TestCase):
             self.assertEqual(report["status"], "blocked")
             self.assertIsNone(report["metrics"])
             self.assertIn("validation_unknown_below_60", report["blockers"])
+            self.assertIn("validation_domain_scope_incomplete", report["blockers"])
+            self.assertCountEqual(report["coverage"]["insufficient_validation_domains"], dataset.REVIEW_DOMAINS)
 
 
 if __name__ == "__main__":

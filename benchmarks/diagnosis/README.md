@@ -36,7 +36,9 @@ The 30-epoch run was chosen after inspecting synthetic misses. The synthetic gat
 
 The [field-source candidates](data/field-source-candidates.md) identify upstream incidents for human review. Ingest sanitized observations with `independent_dataset.py prepare`, record explicit decisions and source-group partitions, and run `independent_dataset.py split` and `audit`. Keep the held-out validation partition frozen before model selection. Once it exists, pass the exact reviewed split to `train_expanded.py` and `calibrate_ood.py`. Use `mine_hard_negatives.py` on reviewed training negatives.
 
-The [public field seed](data/public-field-seed.json) contains short sanitized command diagnostics, links to their reports, and the basis for their exit statuses. `prepare` preserves and fingerprints this provenance. The source report must stay within one partition even if multiple source-group identifiers refer to it. Review the proposed label, Linux context, reuse basis and exit status before approving each row. Keep the candidate records and their fingerprints intact when entering review decisions.
+The [public field seed](data/public-field-seed.json) and [multi-tool expansion seed](data/public-field-expansion.json) contain short sanitized command diagnostics, links to their reports, and the basis for their exit statuses. Prepare the expansion as a separate pending queue until a reviewer assigns incidents to partitions. `prepare` preserves and fingerprints provenance. The source report must stay within one partition even if multiple source-group identifiers refer to it. Review the proposed label, Linux context, reuse basis and exit status before approving each row. Keep the candidate records and their fingerprints intact when entering review decisions.
+
+Known observations inherit the domain of their reviewed taxonomy label. For an approved unknown observation, set `reviewed_domain` on the review queue item to one of the domains reported under `coverage.per_domain`, excluding `unassigned`. Use the command and observed failure context for this decision. Legacy unknown rows without a domain remain visible under `unassigned`.
 
 Training checks the held-out partition for duplicate features. `calibrate_ood.py` uses the release binary to score the calibration partition. It fits thresholds only for cases that can reach the native consensus gate and records the binary digest in the calibration report. Use `--binary` to select a different build. Training and calibration defer held-out metrics to the native validator. Once the reviewed splits and calibration report are frozen, measure the exact Rust runtime on the `validation` partition.
 
@@ -45,7 +47,9 @@ python3 benchmarks/diagnosis/validate_reviewed.py --reviewed-split "$reviewed_sp
   --model-dir "$model_dir" --calibration "$calibration_report" --output "$held_out_report"
 ```
 
-Exit status 2 records unmet sample or calibration requirements. Status 1 means the measured targets were missed. Status 0 meets the numerical targets for the supplied split. Source independence and release approval still require review.
+The native report includes per-domain known accuracy and unknown false acceptance. Rates with no observations are null. Validation coverage requires known and unknown observations in each of the 12 domains, at least two declared source incidents per domain, and zero unassigned validation rows. Group identifiers and shared report URLs are resolved together when counting incidents. The report also tracks progress toward 100 reviewed observations per domain across all partitions.
+
+Exit status 2 signals an unmet sample, calibration or coverage requirement. If a calibration and sufficient samples are available, the report can still contain measured results for an incomplete domain mix. Status 1 means the dataset meets the coverage requirements and misses a numerical target. Status 0 means the supplied split meets the coverage and numerical targets. Human review of source independence and release approval is required.
 
 An explicit calibration report can further restrict the experimental Rust consensus. Supply both independently recorded SHA-256 digests.
 

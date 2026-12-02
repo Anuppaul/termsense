@@ -8,7 +8,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 from evaluate_expanded import load_model
-from independent_dataset import UNKNOWN, audit, load
+from independent_dataset import REVIEW_DOMAINS, UNKNOWN, audit, load, review_domain
 from review_dataset import write_new
 from train_expanded import ROOT, reviewed
 
@@ -45,6 +45,18 @@ def sha256(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def measure_scoped(observations):
+    all_pairs = []
+    by_domain = {domain: [] for domain in (*REVIEW_DOMAINS, "unassigned")}
+    for domain, expected, prediction in observations:
+        pair = (expected, prediction)
+        all_pairs.append(pair)
+        by_domain[domain or "unassigned"].append(pair)
+    metrics = measure(all_pairs)
+    metrics["per_domain"] = {domain: measure(pairs) for domain, pairs in by_domain.items()}
+    return metrics
+
+
 def candidate(binary, row, model, model_digest, calibration, calibration_digest, scopes):
     command = [
         str(binary), "neural-expanded", row["program"], "--status", str(row["exit_status"]),
@@ -79,15 +91,19 @@ def main(argv=None):
     if sha256(args.reviewed_split) != dataset_digest:
         raise ValueError("Reviewed split changed while loading")
     readiness = audit(rows)
+    coverage = readiness["coverage"]
     report = {
         "schema_version": 1,
         "dataset_sha256": dataset_digest,
         "runtime": "native_expanded_v2_consensus_with_ood",
         "status": "blocked",
         "blockers": readiness["blockers"],
+        "coverage": coverage,
         "metrics": None,
         "production_approved": False,
     }
+    if not coverage["engine_scope_gate_met"]:
+        report["blockers"].append("validation_domain_scope_incomplete")
     if readiness["minimum_sample_gate_met"]:
         model, model_digest, _, _, scopes = load_model(args.model_dir)
         training = json.loads((args.model_dir / "report.json").read_text())
@@ -105,13 +121,13 @@ def main(argv=None):
         if sha256(args.reviewed_split) != dataset_digest:
             raise ValueError("Reviewed split changed while checking feature isolation")
         if not frozen.get("gates"):
-            report["blockers"] = ["no_calibrated_classes"]
+            report["blockers"].append("no_calibrated_classes")
         else:
             binary = args.binary.resolve(strict=True)
             binary_digest = sha256(binary)
             calibration_digest = hashlib.sha256(calibration_bytes).hexdigest()
-            metrics = measure(
-                (row["expected"], candidate(
+            metrics = measure_scoped(
+                (review_domain(row["expected"], row.get("domain")), row["expected"], candidate(
                     binary, row, model, model_digest, args.calibration, calibration_digest, scopes
                 ))
                 for row in rows if row["split"] == "validation"
@@ -123,7 +139,7 @@ def main(argv=None):
                 calibration_sha256=calibration_digest, binary_sha256=binary_digest,
             )
     write_new(args.output, report)
-    if report["status"] == "blocked":
+    if report["blockers"]:
         return 2
     return 0 if report["metrics"]["accuracy_targets_met"] else 1
 
