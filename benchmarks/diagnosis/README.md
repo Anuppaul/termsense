@@ -91,3 +91,42 @@ target/release/termsense neural-expanded git --status 128 \
 An absent class gate or a score below its calibrated floor withholds the experimental candidate. The output reports the OOD assessment and preserves the scores for inspection.
 
 For terminal capture, set `TERMSENSE_EXPERIMENTAL=1` and supply absolute paths in `TERMSENSE_EXPANDED_MODEL` and `TERMSENSE_EXPANDED_CALIBRATION`. Set the matching digests in `TERMSENSE_EXPANDED_MODEL_SHA256` and `TERMSENSE_EXPANDED_CALIBRATION_SHA256`. An admitted candidate appears as supplemental experimental evidence after a failed command.
+
+
+### Refresh the field review queue without losing decisions
+
+Use new output paths, and include every source batch from the previous queue.
+The combined review manager retains decisions only for identical fingerprinted
+records. New records remain pending. Missing previous records and duplicate
+approved observations are rejected.
+
+```sh
+data=benchmarks/diagnosis/data
+python3 benchmarks/diagnosis/manage_field_review.py \
+  --inputs "$data/public-field-seed.json" "$data/public-field-expansion.json" "$data/public-field-diversification.json" \
+  --proposal "$data/public-field-split-proposal.json" \
+  --output "$queue_path" --report "$coverage_report"
+```
+
+To preserve an existing reviewed queue, additionally supply
+`--previous "$previous_queue"`. The report distinguishes proposed candidate
+coverage, approved coverage, rejected cases and unassigned unknown candidates.
+It does not approve any source or establish independence.
+
+### Attribute mixed-workload CPU costs
+
+Compile the existing cold-profile utility and append `--detailed` to its
+normal arguments to record deterministic analysis, inference, process-launch
+control and successful command capture separately. Save stdout as TSV.
+
+```sh
+cc -O2 -Wall -Wextra -Werror -static benchmarks/diagnosis/profile_cold.c -o "$profile_binary"
+"$profile_binary" "$binary" "$model" "$model_sha256" "$stderr_fixture" mixed 240 --detailed > "$profile_tsv"
+python3 benchmarks/diagnosis/summarize_cold_profile.py "$profile_tsv"
+```
+
+Run the profiler inside the same constrained environment for quota comparisons.
+The detailed mode adds instrumentation overhead and must not be substituted for
+the original uninstrumented release-gate workload. It reports measured child
+and launcher CPU, not a complete accounting of cgroup CPU use. The original
+six-column TSV interface remains the default.
