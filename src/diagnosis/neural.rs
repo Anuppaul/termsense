@@ -65,7 +65,7 @@ impl Model {
         file.take((SIZE+1) as u64).read_to_end(&mut bytes).map_err(|_| "Cannot read model artifact")?;
         // Pin the V1 artifact verified against the existing Python reference.
         // Arbitrary retrained weights require a reviewed versioned update.
-        let expected = "645895c17dadfb9fc7aa27480c75e989289f4a8e199a410b99ccbbc996c52719";
+        let expected = super::model_registry::V1.sha256;
         let digest = ring::digest::digest(&ring::digest::SHA256, &bytes);
         let actual = digest.as_ref().iter().map(|b| format!("{b:02x}")).collect::<String>();
         if actual != expected {
