@@ -36,16 +36,7 @@ enum Command {
         incomplete: bool,
     },
     /// Produce a structured reasoning report from bounded stderr supplied on stdin.
-    Analyze {
-        program: String,
-        #[arg(long)]
-        status: i32,
-        #[arg(long)]
-        incomplete: bool,
-        /// Inspect current local metadata; disabled by default for historical input.
-        #[arg(long)]
-        local_context: bool,
-    },
+    Analyze(AnalyzeArgs),
     /// Combine diagnostic, experimental and explicitly approved research stages.
     Troubleshoot {
         program: String,
@@ -286,6 +277,18 @@ enum Command {
 }
 
 #[derive(Args, Debug, PartialEq, Eq)]
+struct AnalyzeArgs {
+    program: String,
+    #[arg(long)]
+    status: i32,
+    #[arg(long)]
+    incomplete: bool,
+    /// Inspect current local metadata; disabled by default for historical input.
+    #[arg(long)]
+    local_context: bool,
+}
+
+#[derive(Args, Debug, PartialEq, Eq)]
 struct NeuralExpandedArgs {
     program: String,
     #[arg(long)]
@@ -342,6 +345,19 @@ fn try_parse_run(args: impl IntoIterator<Item = OsString>) -> Option<Cli> {
     })
 }
 
+fn try_parse_analyze(args: impl IntoIterator<Item = OsString>) -> Option<Cli> {
+    let mut args = args.into_iter();
+    if args.nth(1).as_deref() != Some(OsStr::new("analyze")) {
+        return None;
+    }
+    let command = AnalyzeArgs::augment_args(clap::Command::new("analyze").no_binary_name(true));
+    let mut matches = command.try_get_matches_from(args).ok()?;
+    let args = AnalyzeArgs::from_arg_matches_mut(&mut matches).ok()?;
+    Some(Cli {
+        command: Command::Analyze(args),
+    })
+}
+
 fn main() -> ExitCode {
     if !cfg!(target_os = "linux") {
         eprintln!("TermSense is Linux-only.");
@@ -350,6 +366,7 @@ fn main() -> ExitCode {
 
     let cli = try_parse_run(std::env::args_os())
         .or_else(|| try_parse_expanded(std::env::args_os()))
+        .or_else(|| try_parse_analyze(std::env::args_os()))
         .unwrap_or_else(Cli::parse);
     match run(cli) {
         Ok(code) => code,
@@ -393,12 +410,12 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                 serde_json::to_string(&result).map_err(|e| e.to_string())?
             );
         }
-        Command::Analyze {
+        Command::Analyze(AnalyzeArgs {
             program,
             status,
             incomplete,
             local_context,
-        } => {
+        }) => {
             if !(0..=255).contains(&status) {
                 return Err("shell exit status must be between 0 and 255".into());
             }
@@ -901,6 +918,37 @@ fn read_diagnostic_input() -> Result<String, String> {
 #[cfg(test)]
 mod cli_tests {
     use super::*;
+
+    #[test]
+    fn analyze_parser_matches_complete_cli() {
+        for args in [
+            vec!["termsense", "analyze", "git", "--status", "128"],
+            vec![
+                "termsense",
+                "analyze",
+                "--status=1",
+                "--incomplete",
+                "--local-context",
+                "--",
+                "git",
+            ],
+        ] {
+            let full = Cli::try_parse_from(args.clone()).unwrap();
+            let fast = try_parse_analyze(args.into_iter().map(OsString::from)).unwrap();
+            let (Command::Analyze(full), Command::Analyze(fast)) = (full.command, fast.command)
+            else {
+                panic!("expected analyze");
+            };
+            assert_eq!(full, fast);
+        }
+        for args in [
+            vec!["termsense", "analyze", "--help"],
+            vec!["termsense", "analyze", "git"],
+            vec!["termsense", "analyze", "git", "--status", "bad"],
+        ] {
+            assert!(try_parse_analyze(args.into_iter().map(OsString::from)).is_none());
+        }
+    }
 
     #[test]
     fn explicit_run_parser_matches_complete_cli() {
