@@ -15,7 +15,7 @@ const SIZE: usize = 8 + FLOATS * 4;
 struct Corpus { entries: Vec<Entry> }
 #[derive(Deserialize)]
 struct Entry { id: String, programs: Vec<String> }
-pub struct Model { weights: Vec<f32>, entries: Vec<Entry> }
+pub struct Model { weights: Vec<f32>, entries: Vec<Entry>, gate: Option<[f64; 3]> }
 #[derive(Serialize)]
 pub struct Prediction {
     pub candidate: Option<String>,
@@ -83,7 +83,46 @@ impl Model {
             .map_err(|_| "Invalid model label catalog")?;
         corpus.entries.sort_by(|a,b| a.id.cmp(&b.id));
         if corpus.entries.len() != CLASSES-1 { return Err("Incompatible model label count".into()); }
-        Ok(Self { weights, entries: corpus.entries })
+        Ok(Self { weights, entries: corpus.entries, gate: Some([0.60, 0.15, 0.70]) })
+    }
+
+    /// Explicit experimental V2 evaluation only. Never used by auto-discovery.
+    /// The caller supplies the reviewed artifact digest, independently of its report.
+    pub fn load_expanded(path: &Path, expected: &str) -> Result<Self, String> {
+        const N: usize = 123;
+        const V2_SIZE: usize = 8 + (BUCKETS * WIDTH + WIDTH * N + N + WIDTH + 1) * 4;
+        if expected.len() != 64 || !expected.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err("Expected an explicit SHA-256 digest".into());
+        }
+        let file = std::fs::OpenOptions::new().read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(path).map_err(|_| "Cannot open expanded artifact")?;
+        let meta = file.metadata().map_err(|_| "Cannot inspect expanded artifact")?;
+        if !meta.is_file() || meta.len() != V2_SIZE as u64 {
+            return Err("Invalid V2 artifact size or type".into());
+        }
+        let mut bytes = Vec::with_capacity(V2_SIZE);
+        file.take((V2_SIZE + 1) as u64).read_to_end(&mut bytes).map_err(|_| "Cannot read expanded artifact")?;
+        if bytes.len() != V2_SIZE || !bytes.starts_with(b"TSNV2F32") {
+            return Err("Invalid V2 artifact format".into());
+        }
+        let actual = ring::digest::digest(&ring::digest::SHA256, &bytes)
+            .as_ref().iter().map(|b| format!("{b:02x}")).collect::<String>();
+        if !actual.eq_ignore_ascii_case(expected) { return Err("V2 digest mismatch".into()); }
+        let weights: Vec<f32> = bytes[8..].as_chunks::<4>().0.iter()
+            .map(|v| f32::from_le_bytes(*v)).collect();
+        if weights.iter().any(|w| !w.is_finite() || w.abs() > 100.0) {
+            return Err("Invalid V2 weights".into());
+        }
+        let mut corpus: Corpus = serde_json::from_str(include_str!("../../benchmarks/diagnosis/data/knowledge-draft-v2.json"))
+            .map_err(|_| "Invalid V2 label catalog")?;
+        corpus.entries.sort_by(|a,b| a.id.cmp(&b.id));
+        if corpus.entries.len() != N-1 || corpus.entries.windows(2).any(|w| w[0].id == w[1].id) {
+            return Err("Incompatible V2 label catalog".into());
+        }
+        // A digest identifies bytes; it does not establish diagnostic accuracy.
+        // Until a reviewed calibration/validation gate is admitted, scores only.
+        Ok(Self { weights, entries: corpus.entries, gate: None })
     }
 
     pub fn predict(&self, program: &str, status: i32, text: &str, complete: bool) -> Prediction {
@@ -103,18 +142,19 @@ impl Model {
         }
         for value in &mut hidden { *value = (*value / ids.len() as f64).tanh(); }
         let offset = BUCKETS*WIDTH;
-        let bias = offset+WIDTH*CLASSES;
-        let assertion = bias+CLASSES;
-        let mut scores = [0.0f64; CLASSES];
+        let classes = self.entries.len() + 1;
+        let bias = offset+WIDTH*classes;
+        let assertion = bias+classes;
+        let mut scores = vec![0.0f64; classes];
         for (i, score) in scores.iter_mut().enumerate() {
             *score = f64::from(self.weights[bias+i]) + hidden.iter().enumerate()
-                .map(|(j,h)| h*f64::from(self.weights[offset+j*CLASSES+i])).sum::<f64>();
+                .map(|(j,h)| h*f64::from(self.weights[offset+j*classes+i])).sum::<f64>();
         }
         let max = scores.iter().copied().fold(f64::NEG_INFINITY, f64::max);
         for score in &mut scores { *score = (*score-max).exp(); }
         let sum: f64 = scores.iter().sum();
         for score in &mut scores { *score /= sum; }
-        let mut order: Vec<usize> = (0..CLASSES).collect();
+        let mut order: Vec<usize> = (0..classes).collect();
         order.sort_by(|a,b| scores[*b].total_cmp(&scores[*a]).then_with(|| a.cmp(b)));
         let best = order[0];
         let logit = f64::from(self.weights[assertion+WIDTH]) + hidden.iter().enumerate()
@@ -124,9 +164,13 @@ impl Model {
         result.assertion_score = 1.0/(1.0+(-logit.clamp(-30.0,30.0)).exp());
         result.top_label = Some(if best==0 { "__unknown__".into() } else { self.entries[best-1].id.clone() });
         result.reason = "threshold_or_scope";
+        let Some(gate) = self.gate else {
+            result.reason = "expanded_model_unapproved_scores_only";
+            return result;
+        };
         if best != 0 {
             let entry = &self.entries[best-1];
-            if result.class_score >= 0.60 && result.margin >= 0.15 && result.assertion_score >= 0.70
+            if result.class_score >= gate[0] && result.margin >= gate[1] && result.assertion_score >= gate[2]
                 && (entry.programs.is_empty() || entry.programs.iter().any(|p| p==program)) {
                 result.candidate = Some(entry.id.clone());
                 result.reason = "experimental_gate_pass";
