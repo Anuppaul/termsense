@@ -28,7 +28,7 @@ Both portable Debian 12 binaries ran offline on the same host core with a 128 Mi
 | Half CPU, paced | 3.612 / 3.914 ms | 3.500 / 3.732 ms | 1/205 / 0/204 |
 | Half CPU, continuous | 3.492 / 53.376 ms | 3.347 / 52.943 ms | 40/41 / 40/41 |
 
-The continuous half-CPU profile still exceeds the 5 ms target. Cgroup statistics recorded about 1.99 seconds of throttling on each binary. Paced requests met the latency target under the same quota. These are constrained-host results. Physical low-end hardware timing remains unmeasured.
+The continuous half-CPU profile still exceeds the 5 ms target. Cgroup statistics recorded about 1.99 seconds of throttling on each binary. Paced requests met the latency target under the same quota. Shortening the CFS period kept the same half-CPU allowance and lowered candidate P95 to 8.508 ms at a 10 ms period and 7.951 ms at a 4 ms period. Neither period met the target. The candidate also passed deterministic and expanded inference under QEMU Nehalem. These are constrained-host results. Physical low-end hardware timing remains unmeasured.
 
 ```text
 Baseline binary SHA-256  d66d2f892c02bdd5da1604bfe5ffda89ec18228cfb26410b55755b1635987b33
