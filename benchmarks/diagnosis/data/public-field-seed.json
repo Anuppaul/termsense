@@ -68,5 +68,20 @@
     "program":"curl","text":"curl: (26) Failed to open/read local data from file/application","exit_status":26,
     "proposed_label":null,"source_group":"curl-15761",
     "source_evidence":{"url":"https://github.com/curl/curl/issues/15761","platform":"Linux x86_64","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"python3","text":"ModuleNotFoundError: No module named '_tkinter'","exit_status":1,
+    "proposed_label":"python.module_missing","source_group":"pysimplegui-5022",
+    "source_evidence":{"url":"https://github.com/PySimpleGUI/PySimpleGUI/issues/5022","platform":"Raspbian GNU/Linux 10","exit_status_basis":"reported_exit_status","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"apt-get","text":"E: Unable to locate package powershell","exit_status":100,
+    "proposed_label":"apt.package_unavailable","source_group":"linux-package-repositories-141",
+    "source_evidence":{"url":"https://github.com/microsoft/linux-package-repositories/issues/141","platform":"Ubuntu Linux container","exit_status_basis":"reported_exit_status","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"git","text":"error: pathspec 'preview' did not match any file(s) known to git","exit_status":1,
+    "proposed_label":"git.reference_missing","source_group":"run-gemini-cli-229",
+    "source_evidence":{"url":"https://github.com/google-github-actions/run-gemini-cli/issues/229","platform":"Ubuntu GitHub Actions runner","exit_status_basis":"reported_exit_status","reuse_basis":"program_generated_excerpt"}
   }
 ]
