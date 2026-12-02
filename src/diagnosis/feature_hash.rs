@@ -77,3 +77,30 @@ pub(super) fn hash(input: &[u8]) -> u32 {
     compress(&mut h, &block, count, true);
     h[0]
 }
+
+pub(super) fn hash_ascii_lower(parts: &[&[u8]]) -> u32 {
+    let mut h = IV;
+    h[0] ^= 0x0101_0004;
+    let mut block = [0u8; 64];
+    let mut used = 0;
+    let mut count = 0;
+    for mut part in parts.iter().copied() {
+        while !part.is_empty() {
+            if used == block.len() {
+                block.make_ascii_lowercase();
+                count += block.len() as u64;
+                compress(&mut h, &block, count, false);
+                used = 0;
+            }
+            let length = part.len().min(block.len() - used);
+            let (prefix, rest) = part.split_at(length);
+            block[used..used + length].copy_from_slice(prefix);
+            used += length;
+            part = rest;
+        }
+    }
+    block[..used].make_ascii_lowercase();
+    block[used..].fill(0);
+    compress(&mut h, &block, count + used as u64, true);
+    h[0]
+}

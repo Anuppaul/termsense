@@ -1,12 +1,13 @@
 //! Experimental CPU-only inference for TermSense's V1 subword model.
 //! The artifact contains only fixed-size little-endian float32 arrays.
 use serde::{Deserialize, Serialize};
-use std::io::Read;
+use std::io::{ErrorKind, Read};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 const BUCKETS: usize = 4096;
 pub const WIDTH: usize = 32;
 const CLASSES: usize = 17;
+const EXPANDED_CLASSES: usize = 123;
 const FLOATS: usize = BUCKETS * WIDTH + WIDTH * CLASSES + CLASSES + WIDTH + 1;
 const MAGIC: &[u8; 8] = b"TSNV1F32";
 const SIZE: usize = 8 + FLOATS * 4;
@@ -21,9 +22,13 @@ struct Entry {
     programs: Vec<String>,
 }
 pub struct Model {
-    weights: Vec<f32>,
-    entries: Vec<Entry>,
-    gate: Option<[f64; 3]>,
+    artifact: Vec<u8>,
+    labels: Labels,
+}
+
+enum Labels {
+    Legacy(Vec<Entry>),
+    Expanded,
 }
 #[derive(Serialize)]
 pub struct Prediction {
@@ -37,46 +42,80 @@ pub struct Prediction {
     pub experimental: bool,
 }
 
-fn feature_ids(program: &str, text: &str) -> Vec<usize> {
-    // ASCII input matches the training tokenizer exactly. Non-ASCII input
-    // is withheld by predict, rather than silently changing tokenization.
-    let words: Vec<_> = text
-        .split(|c: char| !c.is_ascii_alphanumeric())
-        .filter(|w| !w.is_empty())
-        .take(512)
-        .map(str::to_ascii_lowercase)
-        .collect();
-    if words.is_empty() {
-        return Vec::new();
+#[derive(Debug, PartialEq, Eq)]
+struct Features {
+    buckets: [u64; BUCKETS / u64::BITS as usize],
+    count: usize,
+}
+
+impl Features {
+    fn insert(&mut self, hash: u32) {
+        let id = hash as usize % BUCKETS;
+        let (word, bit) = (id / u64::BITS as usize, id % u64::BITS as usize);
+        let mask = 1u64 << bit;
+        self.count += usize::from(self.buckets[word] & mask == 0);
+        self.buckets[word] |= mask;
     }
-    let mut seen = [false; BUCKETS];
-    let mut add = |key: &[u8]| {
-        seen[super::feature_hash::hash(key) as usize % BUCKETS] = true;
+
+    fn iter(&self) -> impl Iterator<Item = usize> + '_ {
+        self.buckets
+            .iter()
+            .copied()
+            .enumerate()
+            .flat_map(|(word, mut bits)| {
+                std::iter::from_fn(move || {
+                    if bits == 0 {
+                        return None;
+                    }
+                    let offset = bits.trailing_zeros() as usize;
+                    bits &= bits - 1;
+                    Some(word * u64::BITS as usize + offset)
+                })
+            })
+    }
+}
+
+fn feature_ids(program: &str, text: &str) -> Features {
+    use super::feature_hash::{hash, hash_ascii_lower};
+
+    // ASCII input matches the training tokenizer. Word and bigram hashes
+    // consume the entire token. Only marked character n-grams use a prefix.
+    let mut words = text
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .take(512)
+        .peekable();
+    let mut features = Features {
+        buckets: [0; BUCKETS / u64::BITS as usize],
+        count: 0,
     };
-    add(format!("p:{}", program.to_ascii_lowercase()).as_bytes());
+    if words.peek().is_none() {
+        return features;
+    }
+    features.insert(hash_ascii_lower(&[b"p:", program.as_bytes()]));
     let mut marked = [0; 130];
     marked[0] = b'^';
     let mut feature = *b"c:     ";
-    for word in &words {
-        add(format!("w:{word}").as_bytes());
-        let prefix = &word.as_bytes()[..word.len().min(128)];
+    let mut previous = None;
+    for word in words.map(str::as_bytes) {
+        features.insert(hash_ascii_lower(&[b"w:", word]));
+        if let Some(previous) = previous {
+            features.insert(hash_ascii_lower(&[b"b:", previous, b"_", word]));
+        }
+        previous = Some(word);
+        let prefix = &word[..word.len().min(128)];
         let end = prefix.len() + 1;
         marked[1..end].copy_from_slice(prefix);
+        marked[1..end].make_ascii_lowercase();
         marked[end] = b'$';
         for n in [3, 4, 5] {
             for part in marked[..=end].windows(n) {
                 feature[2..n + 2].copy_from_slice(part);
-                add(&feature[..n + 2]);
+                features.insert(hash(&feature[..n + 2]));
             }
         }
     }
-    for pair in words.windows(2) {
-        add(format!("b:{}_{}", pair[0], pair[1]).as_bytes());
-    }
-    seen.iter()
-        .enumerate()
-        .filter_map(|(i, yes)| yes.then_some(i))
-        .collect()
+    features
 }
 
 // Every model has an unknown class and at least one known class. Iterate in
@@ -102,7 +141,7 @@ fn inference_input<'a>(
     status: i32,
     text: &str,
     complete: bool,
-) -> Option<(&'a str, Vec<usize>)> {
+) -> Option<(&'a str, Features)> {
     if !complete
         || !(1..=128).contains(&status)
         || text.len() > 65536
@@ -117,10 +156,29 @@ fn inference_input<'a>(
         .and_then(|name| name.to_str())
         .unwrap_or("");
     let ids = feature_ids(name, text);
-    (!ids.is_empty()).then_some((name, ids))
+    (ids.count != 0).then_some((name, ids))
 }
 
 impl Model {
+    fn validate_weights(bytes: &[u8]) -> bool {
+        // Keep the little-endian bytes authenticated by the digest as the
+        // backing store. The reduction lets the compiler check lanes together.
+        !bytes[8..]
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .fold(false, |invalid, raw| {
+                // IEEE-754 non-finite values sort above finite magnitudes in
+                // this representation, including both signs of NaN.
+                let magnitude = u32::from_le_bytes(*raw) & 0x7fff_ffff;
+                invalid | (magnitude > 100.0f32.to_bits())
+            })
+    }
+
+    fn weights(&self) -> &[[u8; 4]] {
+        self.artifact[8..].as_chunks::<4>().0
+    }
+
     pub fn load(path: &Path) -> Result<Self, String> {
         // Open the actual object without following a final symlink or blocking
         // on a FIFO. Validate the opened descriptor, not a separate path lookup.
@@ -154,13 +212,7 @@ impl Model {
         if bytes.len() != SIZE || !bytes.starts_with(MAGIC) {
             return Err("Invalid V1 model format".into());
         }
-        let weights: Vec<f32> = bytes[8..]
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .map(|v| f32::from_le_bytes(*v))
-            .collect();
-        if weights.iter().any(|w| !w.is_finite() || w.abs() > 100.0) {
+        if !Self::validate_weights(&bytes) {
             return Err("Invalid model weight".into());
         }
         let mut corpus: Corpus =
@@ -171,21 +223,20 @@ impl Model {
             return Err("Incompatible model label count".into());
         }
         Ok(Self {
-            weights,
-            entries: corpus.entries,
-            gate: Some([0.60, 0.15, 0.70]),
+            artifact: bytes,
+            labels: Labels::Legacy(corpus.entries),
         })
     }
 
     /// Explicit experimental V2 evaluation only. Never used by auto-discovery.
     /// The caller supplies the reviewed artifact digest, independently of its report.
     pub fn load_expanded(path: &Path, expected: &str) -> Result<Self, String> {
-        const N: usize = 123;
-        const V2_SIZE: usize = 8 + (BUCKETS * WIDTH + WIDTH * N + N + WIDTH + 1) * 4;
+        const V2_SIZE: usize =
+            8 + (BUCKETS * WIDTH + WIDTH * EXPANDED_CLASSES + EXPANDED_CLASSES + WIDTH + 1) * 4;
         if expected.len() != 64 || !expected.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err("Expected an explicit SHA-256 digest".into());
         }
-        let file = std::fs::OpenOptions::new()
+        let mut file = std::fs::OpenOptions::new()
             .read(true)
             .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
             .open(path)
@@ -196,47 +247,42 @@ impl Model {
         if !meta.is_file() || meta.len() != V2_SIZE as u64 {
             return Err("Invalid V2 artifact size or type".into());
         }
-        let mut bytes = Vec::with_capacity(V2_SIZE);
-        file.take((V2_SIZE + 1) as u64)
-            .read_to_end(&mut bytes)
+        let mut bytes = vec![0; V2_SIZE];
+        file.read_exact(&mut bytes)
             .map_err(|_| "Cannot read expanded artifact")?;
-        if bytes.len() != V2_SIZE || !bytes.starts_with(b"TSNV2F32") {
+        match file.read_exact(&mut [0; 1]) {
+            Err(error) if error.kind() == ErrorKind::UnexpectedEof => {}
+            Err(_) => return Err("Cannot read expanded artifact".into()),
+            Ok(()) => return Err("Invalid V2 artifact format".into()),
+        }
+        if !bytes.starts_with(b"TSNV2F32") {
             return Err("Invalid V2 artifact format".into());
         }
-        let actual = ring::digest::digest(&ring::digest::SHA256, &bytes)
+        let digest = ring::digest::digest(&ring::digest::SHA256, &bytes);
+        let hex = b"0123456789abcdef";
+        if !digest
             .as_ref()
             .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect::<String>();
-        if !actual.eq_ignore_ascii_case(expected) {
+            .zip(expected.as_bytes().as_chunks::<2>().0)
+            .all(|(&byte, pair)| {
+                hex[usize::from(byte >> 4)].eq_ignore_ascii_case(&pair[0])
+                    && hex[usize::from(byte & 15)].eq_ignore_ascii_case(&pair[1])
+            })
+        {
             return Err("V2 digest mismatch".into());
         }
-        let weights: Vec<f32> = bytes[8..]
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .map(|v| f32::from_le_bytes(*v))
-            .collect();
-        if weights.iter().any(|w| !w.is_finite() || w.abs() > 100.0) {
+        if !Self::validate_weights(&bytes) {
             return Err("Invalid V2 weights".into());
         }
         // V2 class indices use the same sorted catalog as the consensus gate.
-        let labels = super::draft_knowledge::model_entries()?;
-        if labels.len() != N - 1 {
+        if super::draft_knowledge::model_class_count() != EXPANDED_CLASSES {
             return Err("Incompatible V2 label catalog".into());
         }
-        let entries = labels
-            .map(|(id, programs)| Entry {
-                id: id.to_owned(),
-                programs: programs.to_vec(),
-            })
-            .collect();
         // A digest identifies bytes; it does not establish diagnostic accuracy.
         // Until a reviewed calibration/validation gate is admitted, scores only.
         Ok(Self {
-            weights,
-            entries,
-            gate: None,
+            artifact: bytes,
+            labels: Labels::Expanded,
         })
     }
 
@@ -246,9 +292,12 @@ impl Model {
     }
 
     pub fn has_label(&self, label: &str) -> bool {
-        self.entries
-            .binary_search_by(|entry| entry.id.as_str().cmp(label))
-            .is_ok()
+        match &self.labels {
+            Labels::Legacy(entries) => entries
+                .binary_search_by(|entry| entry.id.as_str().cmp(label))
+                .is_ok(),
+            Labels::Expanded => super::draft_knowledge::has_model_label(label),
+        }
     }
 
     pub(super) fn unit_embedding(
@@ -263,14 +312,15 @@ impl Model {
         (norm > 1e-12).then(|| hidden.map(|x| x / norm))
     }
 
-    fn embed(&self, ids: &[usize]) -> [f64; WIDTH] {
+    fn embed(&self, ids: &Features) -> [f64; WIDTH] {
         let mut hidden = [0.0f64; WIDTH];
-        for id in ids.iter().copied() {
-            for (j, slot) in hidden.iter_mut().enumerate() {
-                *slot += f64::from(self.weights[id * WIDTH + j]);
+        let embeddings = self.weights().as_chunks::<WIDTH>().0;
+        for id in ids.iter() {
+            for (slot, weight) in hidden.iter_mut().zip(embeddings[id]) {
+                *slot += f64::from(f32::from_le_bytes(weight));
             }
         }
-        hidden.map(|value| (value / ids.len() as f64).tanh())
+        hidden.map(|value| (value / ids.count as f64).tanh())
     }
 
     pub fn predict_with_embedding(
@@ -293,35 +343,42 @@ impl Model {
         let Some((program, ids)) = inference_input(program, status, text, complete) else {
             return (result, [0.0; WIDTH]);
         };
-        result.feature_count = ids.len();
+        result.feature_count = ids.count;
         let hidden = self.embed(&ids);
         let offset = BUCKETS * WIDTH;
-        let classes = self.entries.len() + 1;
+        let classes = match &self.labels {
+            Labels::Legacy(entries) => entries.len() + 1,
+            Labels::Expanded => EXPANDED_CLASSES,
+        };
         let bias = offset + WIDTH * classes;
         let assertion = bias + classes;
-        let mut scores = vec![0.0f64; classes];
-        for (i, score) in scores.iter_mut().enumerate() {
-            *score = f64::from(self.weights[bias + i])
-                + hidden
-                    .iter()
-                    .enumerate()
-                    .map(|(j, h)| h * f64::from(self.weights[offset + j * classes + i]))
-                    .sum::<f64>();
+        let weights = self.weights();
+        let mut score_buffer = [0.0f64; EXPANDED_CLASSES];
+        let scores = &mut score_buffer[..classes];
+        // Visit contiguous class weights for each hidden lane. Each class
+        // still sums in hidden-lane order and applies its bias last.
+        for (row, h) in weights[offset..bias].chunks_exact(classes).zip(hidden) {
+            for (score, weight) in scores.iter_mut().zip(row) {
+                *score += h * f64::from(f32::from_le_bytes(*weight));
+            }
+        }
+        for (score, weight) in scores.iter_mut().zip(&weights[bias..assertion]) {
+            *score += f64::from(f32::from_le_bytes(*weight));
         }
         let max = scores.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-        for score in &mut scores {
+        for score in scores.iter_mut() {
             *score = (*score - max).exp();
         }
         let sum: f64 = scores.iter().sum();
-        for score in &mut scores {
+        for score in scores.iter_mut() {
             *score /= sum;
         }
-        let (best, second) = top_two(&scores);
-        let logit = f64::from(self.weights[assertion + WIDTH])
+        let (best, second) = top_two(scores);
+        let logit = f64::from(f32::from_le_bytes(weights[assertion + WIDTH]))
             + hidden
                 .iter()
                 .enumerate()
-                .map(|(j, h)| h * f64::from(self.weights[assertion + j]))
+                .map(|(j, h)| h * f64::from(f32::from_le_bytes(weights[assertion + j])))
                 .sum::<f64>();
         result.class_score = scores[best];
         result.margin = scores[best] - scores[second];
@@ -329,18 +386,21 @@ impl Model {
         result.top_label = Some(if best == 0 {
             "__unknown__".into()
         } else {
-            self.entries[best - 1].id.clone()
+            match &self.labels {
+                Labels::Legacy(entries) => entries[best - 1].id.clone(),
+                Labels::Expanded => super::draft_knowledge::model_label(best - 1).to_owned(),
+            }
         });
         result.reason = "threshold_or_scope";
-        let Some(gate) = self.gate else {
+        let Labels::Legacy(entries) = &self.labels else {
             result.reason = "expanded_model_unapproved_scores_only";
             return (result, hidden);
         };
         if best != 0 {
-            let entry = &self.entries[best - 1];
-            if result.class_score >= gate[0]
-                && result.margin >= gate[1]
-                && result.assertion_score >= gate[2]
+            let entry = &entries[best - 1];
+            if result.class_score >= 0.60
+                && result.margin >= 0.15
+                && result.assertion_score >= 0.70
                 && (entry.programs.is_empty() || entry.programs.iter().any(|p| p == program))
             {
                 result.candidate = Some(entry.id.clone());
@@ -391,10 +451,43 @@ mod tests {
         assert_eq!(super::super::feature_hash::hash(&[b'a'; 200]), 0x16648b3e);
     }
     #[test]
+    fn lowercase_segment_hash_matches_contiguous_hash_at_block_boundaries() {
+        use super::super::feature_hash::{hash, hash_ascii_lower};
+        for count in [0, 1, 61, 62, 63, 64, 125, 126, 127, 65536] {
+            let word = vec![b'A'; count];
+            for suffix in [b"".as_slice(), b"_Z"] {
+                let segments: &[&[u8]] = &[b"w:", &[], &word, suffix];
+                let contiguous = segments.concat().to_ascii_lowercase();
+                assert_eq!(hash_ascii_lower(segments), hash(&contiguous));
+            }
+        }
+    }
+
+    #[test]
+    fn weight_validation_rejects_non_finite_and_out_of_range_values() {
+        let mut bytes = b"TSNV2F32".to_vec();
+        for value in [-100.0_f32, -0.0, 0.0, 100.0] {
+            bytes.extend_from_slice(&value.to_le_bytes());
+        }
+        assert!(Model::validate_weights(&bytes));
+        for value in [
+            100.01_f32,
+            -100.01,
+            f32::INFINITY,
+            f32::NEG_INFINITY,
+            f32::NAN,
+            -f32::NAN,
+        ] {
+            let mut invalid = bytes.clone();
+            invalid.extend_from_slice(&value.to_le_bytes());
+            assert!(!Model::validate_weights(&invalid));
+        }
+    }
+    #[test]
     fn fixed_model_size_and_bounded_features() {
         assert_eq!(FLOATS, 131666);
-        assert!(feature_ids("cat", "").is_empty());
-        assert!(feature_ids("cat", "Permission denied").len() < BUCKETS);
+        assert!(feature_ids("cat", "").count == 0);
+        assert!(feature_ids("cat", "Permission denied").count < BUCKETS);
         assert_eq!(
             feature_ids("cat", "Permission denied"),
             feature_ids("CAT", "permission denied")
@@ -405,11 +498,8 @@ mod tests {
     fn window_features_match_python_at_token_length_and_count_limits() {
         let text = format!("{}BZZ {}", "A".repeat(127), "xy ".repeat(520));
         let ids = feature_ids("Git", &text);
-        assert_eq!(ids.len(), 20);
-        let bytes: Vec<_> = ids
-            .into_iter()
-            .flat_map(|i| (i as u32).to_le_bytes())
-            .collect();
+        assert_eq!(ids.count, 20);
+        let bytes: Vec<_> = ids.iter().flat_map(|i| (i as u32).to_le_bytes()).collect();
         let digest = ring::digest::digest(&ring::digest::SHA256, &bytes);
         let digest: String = digest.as_ref().iter().map(|b| format!("{b:02x}")).collect();
         assert_eq!(

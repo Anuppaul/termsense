@@ -1,60 +1,43 @@
 //! Experimental draft retrieval. Never feeds production diagnosis or repair.
-use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use serde::Serialize;
+use std::collections::BTreeSet;
 use std::path::Path;
-use std::sync::OnceLock;
 
-const DRAFT: &str = include_str!("../../benchmarks/diagnosis/data/knowledge-draft-v2.json");
-const TAXONOMY: &str = include_str!("../../benchmarks/diagnosis/data/taxonomy-v2.json");
-const SIGNATURES: &str = include_str!("../../knowledge/draft-signatures-v1.json");
-
-#[derive(Deserialize)]
-struct Draft {
-    schema_version: u32,
-    entries: Vec<Entry>,
-}
-#[derive(Deserialize, Serialize)]
 struct Entry {
-    id: String,
-    programs: Vec<String>,
-    symptom: String,
-    hypotheses: Vec<String>,
-    verification: String,
-    confusable: Vec<String>,
-    source: String,
-    source_status: String,
-    review_state: String,
-    license: String,
+    id: &'static str,
+    programs: &'static [&'static str],
+    symptom: &'static str,
+    hypotheses: &'static [&'static str],
+    verification: &'static str,
+    confusable: &'static [&'static str],
+    source: &'static str,
+    source_status: &'static str,
+    review_state: &'static str,
 }
-#[derive(Deserialize)]
-struct Taxonomy {
-    schema_version: u32,
-    status: String,
-    domains: Vec<Domain>,
-}
-#[derive(Deserialize)]
-struct Domain {
-    domain: String,
-    classes: Vec<String>,
-}
-#[derive(Deserialize)]
-struct Signatures {
-    schema_version: u32,
-    review_state: String,
-    entries: Vec<Signature>,
-}
-#[derive(Deserialize)]
+
 struct Signature {
-    id: String,
-    patterns: Vec<String>,
-    requires: Vec<String>,
-    excludes: Vec<String>,
+    entry: usize,
+    patterns: &'static [&'static str],
+    requires: &'static [&'static str],
+    excludes: &'static [&'static str],
 }
-struct Catalog {
-    entries: BTreeMap<String, Entry>,
-    signatures: Vec<Signature>,
-    domains: usize,
+
+include!(concat!(env!("OUT_DIR"), "/draft_catalog.rs"));
+
+pub(super) fn model_label(index: usize) -> &'static str {
+    ENTRIES[index].id
 }
+
+pub(super) fn has_model_label(label: &str) -> bool {
+    ENTRIES
+        .binary_search_by(|entry| entry.id.cmp(label))
+        .is_ok()
+}
+
+pub(super) fn model_class_count() -> usize {
+    ENTRIES.len() + 1
+}
+
 #[derive(Serialize)]
 pub struct Audit {
     schema_version: u32,
@@ -70,9 +53,9 @@ pub struct Audit {
 struct Match<'a> {
     id: &'a str,
     symptom: &'a str,
-    hypotheses: &'a [String],
+    hypotheses: &'a [&'a str],
     verification: &'a str,
-    confusable: &'a [String],
+    confusable: &'a [&'a str],
     source: &'a str,
     source_status: &'a str,
     review_state: &'a str,
@@ -92,120 +75,18 @@ pub struct Report<'a> {
     candidate_count: usize,
 }
 
-fn parse_catalog(draft: &str, taxonomy: &str, signatures: &str) -> Result<Catalog, String> {
-    let draft: Draft = serde_json::from_str(draft).map_err(|_| "Invalid draft schema")?;
-    let taxonomy: Taxonomy =
-        serde_json::from_str(taxonomy).map_err(|_| "Invalid taxonomy schema")?;
-    let signatures: Signatures =
-        serde_json::from_str(signatures).map_err(|_| "Invalid signature schema")?;
-    if draft.schema_version != 1
-        || taxonomy.schema_version != 1
-        || signatures.schema_version != 1
-        || taxonomy.status != "proposed_taxonomy_not_verified_labels"
-        || signatures.review_state != "experimental_unreviewed"
-    {
-        return Err("Unsupported draft knowledge schema or review state".into());
-    }
-    let mut ids = BTreeSet::new();
-    let mut domains = BTreeSet::new();
-    for domain in taxonomy.domains {
-        if domain.domain.is_empty()
-            || !domains.insert(domain.domain.clone())
-            || domain.classes.is_empty()
-        {
-            return Err("Invalid taxonomy domain".into());
-        }
-        for id in domain.classes {
-            if !id.starts_with(&format!("{}.", domain.domain)) || !ids.insert(id) {
-                return Err("Invalid or duplicate taxonomy ID".into());
-            }
-        }
-    }
-    let mut entries = BTreeMap::new();
-    for entry in draft.entries {
-        if !ids.contains(&entry.id)
-            || entry.programs.is_empty()
-            || entry.programs.iter().any(|p| {
-                p.is_empty()
-                    || !p
-                        .bytes()
-                        .all(|b| b.is_ascii_alphanumeric() || b"._+-".contains(&b))
-            })
-            || entry.symptom.trim().is_empty()
-            || entry.hypotheses.is_empty()
-            || entry.hypotheses.iter().any(|h| h.trim().is_empty())
-            || entry.verification.trim().is_empty()
-            || !entry.source.starts_with("https://")
-            || entry.source_status != "reference_pending_review"
-            || entry.review_state != "draft"
-            || entry.license.trim().is_empty()
-            || entry
-                .confusable
-                .iter()
-                .any(|id| !ids.contains(id) || id == &entry.id)
-        {
-            return Err("Invalid draft entry or unapproved review state".into());
-        }
-        if entries.insert(entry.id.clone(), entry).is_some() {
-            return Err("Duplicate draft ID".into());
-        }
-    }
-    if entries.len() != ids.len() {
-        return Err("Draft does not cover taxonomy".into());
-    }
-    let mut seen = BTreeSet::new();
-    for signature in &signatures.entries {
-        if !entries.contains_key(&signature.id)
-            || !seen.insert(&signature.id)
-            || signature.patterns.is_empty()
-            || signature
-                .patterns
-                .iter()
-                .chain(&signature.requires)
-                .chain(&signature.excludes)
-                .any(|p| {
-                    p.trim().is_empty() || !p.is_ascii() || p.bytes().any(|b| b.is_ascii_control())
-                })
-        {
-            return Err("Invalid or duplicate draft signature".into());
-        }
-    }
-    Ok(Catalog {
-        entries,
-        signatures: signatures.entries,
-        domains: domains.len(),
-    })
-}
-
-fn catalog() -> Result<&'static Catalog, String> {
-    static CACHE: OnceLock<Result<Catalog, String>> = OnceLock::new();
-    CACHE
-        .get_or_init(|| parse_catalog(DRAFT, TAXONOMY, SIGNATURES))
-        .as_ref()
-        .map_err(Clone::clone)
-}
-
-pub(super) fn model_entries(
-) -> Result<impl ExactSizeIterator<Item = (&'static str, &'static [String])>, String> {
-    Ok(catalog()?
-        .entries
-        .values()
-        .map(|entry| (entry.id.as_str(), entry.programs.as_slice())))
-}
-
 pub fn audit() -> Result<Audit, String> {
-    let catalog = catalog()?;
-    let signed: BTreeSet<_> = catalog.signatures.iter().map(|s| s.id.as_str()).collect();
+    let signed: BTreeSet<_> = SIGNATURES.iter().map(|s| s.entry).collect();
     Ok(Audit {
         schema_version: 1,
-        draft_entries: catalog.entries.len(),
-        domains: catalog.domains,
+        draft_entries: ENTRIES.len(),
+        domains: DOMAIN_COUNT,
         signature_entries: signed.len(),
-        unsigned_entries: catalog
-            .entries
-            .keys()
-            .filter(|id| !signed.contains(id.as_str()))
-            .cloned()
+        unsigned_entries: ENTRIES
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| !signed.contains(index))
+            .map(|(_, entry)| entry.id.to_owned())
             .collect(),
         production_approved: 0,
         source_verified: 0,
@@ -281,7 +162,10 @@ fn contains_pattern(line: &str, pattern: &str) -> bool {
         !["not", "no", "without", "never", "example of", "absence of"]
             .iter()
             .any(|negative| {
-                before == *negative || before.ends_with(format!(" {negative}").as_str())
+                before == *negative
+                    || before
+                        .strip_suffix(negative)
+                        .is_some_and(|prefix| prefix.ends_with(' '))
             })
     })
 }
@@ -301,7 +185,7 @@ fn best_pattern<'a>(signature: &'a Signature, lines: &[String]) -> Option<&'a st
                 .filter(move |p| contains_pattern(line, p))
         })
         .max_by_key(|p| p.len())
-        .map(String::as_str)
+        .copied()
 }
 
 impl Report<'_> {
@@ -363,23 +247,22 @@ pub fn retrieve(
         report.outcome = "unsupported_control_text";
         return Ok(report);
     }
-    let catalog = catalog()?;
     let lines: Vec<String> = output.lines().map(str::to_ascii_lowercase).collect();
-    for signature in &catalog.signatures {
-        let entry = &catalog.entries[&signature.id];
-        if !entry.programs.iter().any(|p| p == program) {
+    for signature in SIGNATURES {
+        let entry = &ENTRIES[signature.entry];
+        if !entry.programs.contains(&program) {
             continue;
         }
         if let Some(pattern) = best_pattern(signature, &lines) {
             report.candidates.push(Match {
-                id: &entry.id,
-                symptom: &entry.symptom,
-                hypotheses: &entry.hypotheses,
-                verification: &entry.verification,
-                confusable: &entry.confusable,
-                source: &entry.source,
-                source_status: &entry.source_status,
-                review_state: &entry.review_state,
+                id: entry.id,
+                symptom: entry.symptom,
+                hypotheses: entry.hypotheses,
+                verification: entry.verification,
+                confusable: entry.confusable,
+                source: entry.source,
+                source_status: entry.source_status,
+                review_state: entry.review_state,
                 matched_pattern: pattern,
                 lexical_score: pattern.len(),
             });
@@ -401,11 +284,34 @@ pub fn retrieve(
 }
 
 #[cfg(test)]
+#[path = "../../build_support/draft_catalog.rs"]
+mod build_catalog;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     #[test]
     fn catalog_covers_all_taxonomy_entries_without_approval() {
+        let parsed = build_catalog::parse_catalog(
+            build_catalog::DRAFT,
+            build_catalog::TAXONOMY,
+            build_catalog::SIGNATURES,
+        )
+        .unwrap();
         let audit = audit().unwrap();
+        assert_eq!(parsed.domains, audit.domains);
+        assert!(parsed
+            .entries
+            .keys()
+            .map(String::as_str)
+            .eq(ENTRIES.iter().map(|entry| entry.id)));
+        assert!(parsed
+            .signatures
+            .iter()
+            .map(|signature| signature.id.as_str())
+            .eq(SIGNATURES
+                .iter()
+                .map(|signature| ENTRIES[signature.entry].id)));
         assert_eq!(audit.draft_entries, 122);
         assert_eq!(audit.domains, 19);
         assert_eq!(audit.signature_entries, 115);
@@ -447,6 +353,7 @@ mod tests {
     }
     #[test]
     fn invalid_review_state_is_rejected() {
+        use build_catalog::{parse_catalog, DRAFT, SIGNATURES, TAXONOMY};
         let changed = DRAFT.replacen(
             "\"review_state\": \"draft\"",
             "\"review_state\": \"approved\"",

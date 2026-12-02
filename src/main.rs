@@ -1,6 +1,7 @@
 mod diagnosis;
 
-use clap::{Parser, Subcommand};
+use clap::{Args, FromArgMatches, Parser, Subcommand};
+use std::ffi::{OsStr, OsString};
 use std::process::ExitCode;
 
 #[derive(Parser, Debug)]
@@ -86,22 +87,7 @@ enum Command {
         incomplete: bool,
     },
     /// Evaluate expanded V2 scores with an explicitly supplied artifact digest.
-    NeuralExpanded {
-        program: String,
-        #[arg(long)]
-        status: i32,
-        #[arg(long)]
-        model: std::path::PathBuf,
-        #[arg(long)]
-        sha256: String,
-        /// Apply an experimental OOD calibration report bound to this model.
-        #[arg(long, requires = "calibration_sha256")]
-        calibration: Option<std::path::PathBuf>,
-        #[arg(long, requires = "calibration")]
-        calibration_sha256: Option<String>,
-        #[arg(long)]
-        incomplete: bool,
-    },
+    NeuralExpanded(NeuralExpandedArgs),
     /// Collect a local diagnostic snapshot without running probes or repairs.
     Investigate {
         program: String,
@@ -299,13 +285,50 @@ enum Command {
     Doctor,
 }
 
+#[derive(Args, Debug, PartialEq, Eq)]
+struct NeuralExpandedArgs {
+    program: String,
+    #[arg(long)]
+    status: i32,
+    #[arg(long)]
+    model: std::path::PathBuf,
+    #[arg(long)]
+    sha256: String,
+    /// Apply an experimental OOD calibration report bound to this model.
+    #[arg(long, requires = "calibration_sha256")]
+    calibration: Option<std::path::PathBuf>,
+    #[arg(long, requires = "calibration")]
+    calibration_sha256: Option<String>,
+    #[arg(long)]
+    incomplete: bool,
+}
+
+// Build just the arguments for the frequent cold inference command. Clap
+// still owns the argument definitions. The complete CLI renders help and
+// errors, including any root-level context.
+fn try_parse_expanded(args: impl IntoIterator<Item = OsString>) -> Option<Cli> {
+    let mut args = args.into_iter();
+    if args.nth(1).as_deref() != Some(OsStr::new("neural-expanded")) {
+        return None;
+    }
+    let command = NeuralExpandedArgs::augment_args(
+        clap::Command::new("neural-expanded").no_binary_name(true),
+    );
+    let mut matches = command.try_get_matches_from(args).ok()?;
+    let args = NeuralExpandedArgs::from_arg_matches_mut(&mut matches).ok()?;
+    Some(Cli {
+        command: Command::NeuralExpanded(args),
+    })
+}
+
 fn main() -> ExitCode {
     if !cfg!(target_os = "linux") {
         eprintln!("TermSense is Linux-only.");
         return ExitCode::FAILURE;
     }
 
-    match run(Cli::parse()) {
+    let cli = try_parse_expanded(std::env::args_os()).unwrap_or_else(Cli::parse);
+    match run(cli) {
         Ok(code) => code,
         Err(err) => {
             eprintln!("termsense: {err}");
@@ -409,7 +432,7 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                 serde_json::to_string(&report).map_err(|e| e.to_string())?
             );
         }
-        Command::NeuralExpanded {
+        Command::NeuralExpanded(NeuralExpandedArgs {
             program,
             status,
             model,
@@ -417,7 +440,7 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             calibration,
             calibration_sha256,
             incomplete,
-        } => {
+        }) => {
             if !(0..=255).contains(&status) {
                 return Err("shell exit status must be between 0 and 255".into());
             }
@@ -850,4 +873,43 @@ fn read_diagnostic_input() -> Result<String, String> {
         return Err("diagnostic input exceeds 64 KiB".into());
     }
     String::from_utf8(bytes).map_err(|_| "diagnostic input is not valid UTF-8".into())
+}
+
+#[cfg(test)]
+mod cli_tests {
+    use super::*;
+
+    #[test]
+    fn cold_inference_parser_matches_complete_cli() {
+        let args = [
+            "termsense",
+            "neural-expanded",
+            "--sha256=pin",
+            "--model",
+            "/fixture/model",
+            "--status=128",
+            "--calibration-sha256",
+            "cal-pin",
+            "--calibration",
+            "/fixture/calibration",
+            "--incomplete",
+            "--",
+            "git",
+        ];
+        let full = Cli::try_parse_from(args).unwrap();
+        let fast = try_parse_expanded(args.map(OsString::from)).unwrap();
+        let (Command::NeuralExpanded(full), Command::NeuralExpanded(fast)) =
+            (full.command, fast.command)
+        else {
+            panic!("expected expanded inference");
+        };
+        assert_eq!(full, fast);
+
+        for argument in ["--help", "--version", "--unexpected"] {
+            assert!(try_parse_expanded(
+                ["termsense", "neural-expanded", argument].map(OsString::from)
+            )
+            .is_none());
+        }
+    }
 }
