@@ -130,3 +130,33 @@ The detailed mode adds instrumentation overhead and must not be substituted for
 the original uninstrumented release-gate workload. It reports measured child
 and launcher CPU, not a complete accounting of cgroup CPU use. The original
 six-column TSV interface remains the default.
+
+
+### Experimental event-driven capture
+
+The default capture implementation is unchanged. Set
+`TERMSENSE_CAPTURE_ENGINE=pidfd` to request the single-threaded Linux
+experiment. It is eligible only with a regular-file stderr sink or
+`/dev/null`. Unsupported kernels, restricted syscalls, terminals and
+pipes use the existing threaded engine. Regular filesystem writes can
+still block; this is not a universal nonblocking output implementation.
+The original child is reaped once, and inherited stderr is drained for at
+most the existing grace interval after exit, subject to blocking writes
+and scheduler delays. No daemon is introduced.
+
+For paired comparisons run the same locked binary and pinned model in the
+same offline CPU-constrained container, with the profiler's stderr
+redirected to a regular file so the event engine is eligible. Alternate
+threaded, pidfd, pidfd, threaded runs; repeat for both 100 ms and 2 ms
+scheduler periods. Use fresh log paths and retain cgroup cpu.stat before
+and after each run.
+
+```sh
+TERMSENSE_CAPTURE_ENGINE=threaded "$profile_binary" "$binary" "$model" "$model_sha256" "$stderr_fixture" mixed 240 > "$threaded_tsv" 2> "$threaded_errors"
+TERMSENSE_CAPTURE_ENGINE=pidfd "$profile_binary" "$binary" "$model" "$model_sha256" "$stderr_fixture" mixed 240 > "$event_tsv" 2> "$event_errors"
+```
+
+Use the original six-column output for gate comparison; detailed mode is
+exploratory only. Confirm actual pidfd selection on the benchmark kernel
+with the reader-thread integration test before interpreting the results.
+The release gate and default capture engine remain unchanged.
