@@ -178,6 +178,51 @@ fn corroboration_requires_distinct_threads_and_authors() {
 }
 
 #[test]
+fn copied_or_explicitly_attributed_answers_do_not_corroborate_one_another() {
+    let mut threads = questions();
+    threads["items"]
+        .as_array_mut()
+        .unwrap()
+        .push(serde_json::json!({
+            "question_id":124, "accepted_answer_id":457,
+            "link":"https://askubuntu.com/questions/124/another",
+            "title":"No space left on device", "body":"<p>Different incident</p>"
+        }));
+    let mut original = answer(456, 123, true, 20);
+    let mut repost = answer(457, 124, true, 20);
+    original["owner"] = serde_json::json!({"user_id":11});
+    repost["owner"] = serde_json::json!({"user_id":12});
+    original["body"] = serde_json::json!("Inspect the inode count.\ndf -i");
+
+    for (body, corroborated) in [
+        ("Inspect the inode count.\n\ndf -i", false),
+        (
+            "See the original diagnostic.\ndf -i\nSource: https://askubuntu.com/a/456/127",
+            false,
+        ),
+        (
+            "Compare free inodes on the affected mount.\ndf -i\nhttps://askubuntu.com/a/4567",
+            true,
+        ),
+    ] {
+        repost["body"] = serde_json::json!(body);
+        let result = report(discover(
+            "ask-ubuntu",
+            threads.clone(),
+            serde_json::json!({
+                "items":[original.clone(),repost.clone()]
+            }),
+        ));
+        assert_eq!(result["solutions"].as_array().unwrap().len(), 2);
+        assert_eq!(
+            result["corroborated_checks"].as_array().unwrap().len(),
+            usize::from(corroborated),
+            "{body}"
+        );
+    }
+}
+
+#[test]
 fn provider_backoff_prevents_followup_plan() {
     let mut q = questions();
     q["backoff"] = serde_json::json!(30);

@@ -36,19 +36,37 @@ struct CorroboratedCheck<'a> {
     sources: [&'a str; 2],
 }
 
+fn cites_answer(text: &str, url: &str) -> bool {
+    text.match_indices(url).any(|(start, _)| {
+        text[start + url.len()..]
+            .chars()
+            .next()
+            .is_none_or(|c| !c.is_ascii_alphanumeric())
+    })
+}
+
+fn distinct_evidence(first: &Evidence, second: &Evidence) -> bool {
+    first.question_id != second.question_id
+        && first.author_id != second.author_id
+        && !first
+            .evidence
+            .split_whitespace()
+            .eq(second.evidence.split_whitespace())
+        && !cites_answer(&first.evidence, &second.url)
+        && !cites_answer(&second.evidence, &first.url)
+}
+
 fn corroborate<'a>(solutions: &'a [Solution<'_>]) -> Vec<CorroboratedCheck<'a>> {
-    let mut by_command: BTreeMap<&str, Vec<(u64, u64, &str)>> = BTreeMap::new();
+    let mut by_command: BTreeMap<&str, Vec<&Evidence>> = BTreeMap::new();
     for solution in solutions {
-        let (Some(thread), Some(author)) = (solution.answer.question_id, solution.answer.author_id)
-        else {
+        if solution.answer.question_id.is_none() || solution.answer.author_id.is_none() {
             continue;
-        };
+        }
         for check in &solution.diagnostic_checks {
-            by_command.entry(&check.command).or_default().push((
-                thread,
-                author,
-                &solution.answer.url,
-            ));
+            by_command
+                .entry(&check.command)
+                .or_default()
+                .push(solution.answer);
         }
     }
     by_command
@@ -57,10 +75,10 @@ fn corroborate<'a>(solutions: &'a [Solution<'_>]) -> Vec<CorroboratedCheck<'a>> 
             sources.iter().enumerate().find_map(|(index, first)| {
                 sources[index + 1..]
                     .iter()
-                    .find(|second| first.0 != second.0 && first.1 != second.1)
+                    .find(|second| distinct_evidence(first, second))
                     .map(|second| CorroboratedCheck {
                         command,
-                        sources: [first.2, second.2],
+                        sources: [&first.url, &second.url],
                     })
             })
         })
