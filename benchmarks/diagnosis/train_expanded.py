@@ -184,7 +184,6 @@ def main():
     elapsed = time.monotonic()-start
     cal = scores(params, labels, scopes, splits["calibration"])
     gate = calibrate(cal)
-    val = scores(params, labels, scopes, splits["validation"])
     coverage = sorted({r[2] for r in rows if r[2] != UNKNOWN})
     args.output.mkdir(mode=0o700, parents=True, exist_ok=False)
     artifact = args.output / "expanded-v2.tsmodel"
@@ -204,7 +203,8 @@ def main():
                     reviewed_split_sha256=hashlib.sha256(args.reviewed_split.read_bytes()).hexdigest() if args.reviewed_split else None,
                     synthetic_rows_excluded=len(synthetic)-sum(k in train for k in synthetic), trained_labels=len(coverage),
                     unsupported_labels=sorted(set(labels[1:])-set(coverage)),
-                    gate=gate, calibration=measure(cal,gate), validation=measure(val,gate),
+                    gate=gate, calibration=measure(cal,gate), validation=None,
+                    validation_deferred_to_native_runner=True,
                     production_approved=False, independent_validation_claimed=False,
                     limitation="Draft signatures and authored synthetic examples; no runtime promotion or independent accuracy claim.")
     with os.fdopen(os.open(args.output/"report.json", os.O_CREAT|os.O_EXCL|os.O_WRONLY, 0o600),"w") as f:

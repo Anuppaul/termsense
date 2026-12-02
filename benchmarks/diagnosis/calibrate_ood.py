@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Experimental centroid OOD rejection and per-class calibration.
 Centroids use training observations only; thresholds use calibration only.
-Validation is evaluation-only. No production approval or runtime changes.
+Held-out scores are produced by validate_reviewed.py. No production approval.
 """
 import argparse
 import hashlib
@@ -116,12 +116,12 @@ def main():
     centers=centroids(params,splits["train"])
     cal=observations(params,labels,scopes,centers,splits["calibration"])
     gates=calibrate(cal) if readiness["minimum_sample_gate_met"] else {}
-    val=observations(params,labels,scopes,centers,splits["validation"])
     report=dict(schema_version=1,model_sha256=digest,dataset_sha256=dataset_digest,
                 readiness=readiness,centroid_count=len(centers),calibrated_classes=len(gates),
                 gates={k:list(v) for k,v in gates.items()},
                 centroids={k:v.tolist() for k,v in centers.items()},
-                calibration=measure(cal,gates),validation=measure(val,gates),
+                calibration=measure(cal,gates),validation=None,
+                validation_deferred_to_native_runner=True,
                 production_approved=False,independent_validation_claimed=False)
     write_new(a.output,report)
     print(json.dumps({k:v for k,v in report.items() if k not in ("centroids","gates")},indent=2))

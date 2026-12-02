@@ -28,11 +28,13 @@ jobs:
         run: |
           rustup component add rustfmt clippy
           apt-get update
-          apt-get install -y --no-install-recommends zsh fish
+          apt-get install -y --no-install-recommends zsh fish python3-numpy
       - name: Verify source and packages
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           bash scripts/release-readiness.sh
+      - name: Verify field review and native validation tooling
+        run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s benchmarks/diagnosis
       - uses: actions/upload-artifact@v4
         with:
           name: termsense-linux
