@@ -4,9 +4,9 @@ use std::ffi::OsString;
 use std::io::{self, IsTerminal, Read, Write};
 use std::os::unix::process::ExitStatusExt;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::{Child, ChildStderr, Command, ExitStatus, Stdio};
 use std::sync::mpsc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const MAX_CAPTURE: usize = 64 * 1024;
 const DRAIN_GRACE: Duration = Duration::from_secs(1);
@@ -387,6 +387,31 @@ pub fn run(args: &[OsString]) -> u8 {
         Err(error) => return execution_error(error),
     };
     let stderr = child.stderr.take().expect("stderr was configured as piped");
+    let result = if std::env::var("TERMSENSE_CAPTURE_ENGINE").as_deref() == Ok("pidfd") {
+        match EventCapture::prepare(&child, &stderr) {
+            Some(event) => event.run(child, stderr),
+            None => threaded_capture(child, stderr),
+        }
+    } else {
+        threaded_capture(child, stderr)
+    };
+    let Ok((status, capture)) = result else {
+        line("TermSense: unable to obtain child exit status.");
+        return 125;
+    };
+    let code = exit_code(&status);
+    if let Some(capture) = capture {
+        if code != 0 && status.signal().is_none() {
+            render(program, arguments, code, capture);
+        }
+    }
+    finish_status(status)
+}
+
+fn threaded_capture(
+    mut child: Child,
+    stderr: ChildStderr,
+) -> io::Result<(ExitStatus, Option<Capture>)> {
     let (tx, rx) = mpsc::sync_channel(1);
     let reader = std::thread::Builder::new()
         .name("termsense-stderr".into())
@@ -394,23 +419,142 @@ pub fn run(args: &[OsString]) -> u8 {
             let _ = tx.send(forward(stderr));
         });
     if reader.is_err() {
-        // Exceptional resource exhaustion: the capture pipe was dropped.
-        // Reap the already-started child, without retrying its command.
-        return child.wait().ok().map_or(125, finish_status);
+        return child.wait().map(|status| (status, None));
     }
-    let Ok(status) = child.wait() else {
-        line("TermSense: unable to obtain child exit status.");
-        return 125;
-    };
-    let code = exit_code(&status);
-    // Descendants can retain the pipe indefinitely. Do not hold the shell
-    // indefinitely waiting for them; abandon diagnosis when EOF is missing.
-    if let Ok(capture) = rx.recv_timeout(DRAIN_GRACE) {
-        if code != 0 && status.signal().is_none() {
-            render(program, arguments, code, capture);
+    let status = child.wait()?;
+    Ok((status, rx.recv_timeout(DRAIN_GRACE).ok()))
+}
+
+// Experimental event path. A potentially backpressured terminal or output
+// pipe retains the existing reader thread so child-exit observation is not
+// coupled to a blocking stderr write. Regular files and /dev/null are the
+// initial benchmark scope; slow filesystems can still block writes.
+struct EventCapture {
+    pidfd: std::os::fd::OwnedFd,
+}
+
+impl EventCapture {
+    fn prepare(child: &Child, stderr: &ChildStderr) -> Option<Self> {
+        use std::os::fd::{AsRawFd, FromRawFd};
+        use std::os::unix::fs::{FileTypeExt, MetadataExt};
+
+        let output = std::fs::metadata("/proc/self/fd/2").ok()?;
+        if !output.is_file()
+            && !(output.file_type().is_char_device()
+                && std::fs::metadata("/dev/null").ok()?.rdev() == output.rdev())
+        {
+            return None;
+        }
+        // SAFETY: pidfd_open takes a live child PID and zero flags. A
+        // successful syscall returns a newly owned descriptor.
+        let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, child.id(), 0u32) };
+        if fd < 0 {
+            return None;
+        }
+        // SAFETY: the successful syscall returned a fresh descriptor.
+        let pidfd = unsafe { std::os::fd::OwnedFd::from_raw_fd(fd as i32) };
+        // SAFETY: stderr owns a live read descriptor. Only the parent read
+        // end is changed, not the child's write end.
+        let flags = unsafe { libc::fcntl(stderr.as_raw_fd(), libc::F_GETFL) };
+        if flags < 0
+            || unsafe {
+                libc::fcntl(stderr.as_raw_fd(), libc::F_SETFL, flags | libc::O_NONBLOCK)
+            } < 0
+        {
+            return None;
+        }
+        Some(Self { pidfd })
+    }
+
+    fn run(
+        self,
+        mut child: Child,
+        mut stderr: ChildStderr,
+    ) -> io::Result<(ExitStatus, Option<Capture>)> {
+        use std::os::fd::AsRawFd;
+        let mut capture = Capture {
+            bytes: Vec::new(),
+            complete: true,
+        };
+        let mut output_ok = true;
+        let mut chunk = [0_u8; 8192];
+        let mut exited = None;
+        let mut deadline: Option<Instant> = None;
+        loop {
+            // Recompute the deadline even during continuous descendant output.
+            let timeout = if let Some(end) = deadline {
+                let remaining = end.saturating_duration_since(Instant::now());
+                if remaining.is_zero() {
+                    return Ok((exited.expect("deadline follows exit"), None));
+                }
+                remaining.as_millis().max(1) as i32
+            } else {
+                -1
+            };
+            let mut fds = [
+                libc::pollfd {
+                    fd: stderr.as_raw_fd(),
+                    events: libc::POLLIN,
+                    revents: 0,
+                },
+                libc::pollfd {
+                    fd: if exited.is_some() { -1 } else { self.pidfd.as_raw_fd() },
+                    events: libc::POLLIN,
+                    revents: 0,
+                },
+            ];
+            // SAFETY: poll receives two initialized descriptors and a bounded
+            // timeout (or -1 while the original child is alive).
+            let ready = unsafe { libc::poll(fds.as_mut_ptr(), 2, timeout) };
+            if ready < 0 {
+                if io::Error::last_os_error().kind() == io::ErrorKind::Interrupted {
+                    continue;
+                }
+                drop(stderr);
+                return match exited {
+                    Some(status) => Ok((status, None)),
+                    None => child.wait().map(|status| (status, None)),
+                };
+            }
+            if fds[1].revents != 0 && exited.is_none() {
+                exited = Some(child.wait()?);
+                deadline = Some(Instant::now() + DRAIN_GRACE);
+            }
+            if fds[0].revents == 0 {
+                continue;
+            }
+            match stderr.read(&mut chunk) {
+                Ok(0) => {
+                    let status = match exited {
+                        Some(status) => status,
+                        None => child.wait()?,
+                    };
+                    return Ok((status, Some(capture)));
+                }
+                Ok(n) => {
+                    if output_ok && io::stderr().write_all(&chunk[..n]).is_err() {
+                        output_ok = false;
+                        capture.complete = false;
+                    }
+                    let keep = n.min(MAX_CAPTURE - capture.bytes.len());
+                    capture.bytes.extend_from_slice(&chunk[..keep]);
+                    if keep != n {
+                        capture.complete = false;
+                    }
+                }
+                Err(error) if matches!(error.kind(), io::ErrorKind::Interrupted | io::ErrorKind::WouldBlock) => {}
+                Err(_) => {
+                    capture.complete = false;
+                    drop(stderr);
+                    let status = match exited {
+                        Some(status) => status,
+                        None => child.wait()?,
+                    };
+                    return Ok((status, Some(capture)));
+                }
+            }
         }
     }
-    finish_status(status)
 }
 
 pub fn run_passthrough(args: &[OsString]) -> u8 {
