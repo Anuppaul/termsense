@@ -147,12 +147,14 @@ fn render(program: &str, arguments: &[OsString], status: u8, capture: Capture) {
     };
     let advanced = std::env::var("TERMSENSE_EXPERIMENTAL").as_deref() == Ok("1");
     let model = if advanced { super::model_discovery::discover() } else { None };
+    let memory = if advanced { super::memory::configured_path() } else { None };
     let unified = advanced.then(|| super::troubleshoot::run(
         program, i32::from(status), text, true, arguments,
         super::troubleshoot::Options {
             model: model.as_deref().filter(|p| p.is_absolute()),
             local: true,
             approve_probes: std::env::var("TERMSENSE_PROBES").as_deref() == Ok("1"),
+            memory: memory.as_deref(),
             provider: super::research::Provider::AskUbuntu,
             approved_query: None,
         },
@@ -233,6 +235,12 @@ fn render(program: &str, arguments: &[OsString], status: u8, capture: Capture) {
                 line(&format!("  System binary version: {version} (may differ from failed executable)."));
             } else {
                 line(&format!("  System version probe: {}.", probe.outcome));
+            }
+        }
+        if let Some(memory) = &unified.memory {
+            if !memory.source_links.is_empty() {
+                line("  Previously user-reviewed references (not verified fixes):");
+                for source in &memory.source_links { line(&format!("    {source}")); }
             }
         }
         for warning in &unified.warnings { line(&format!("  {warning}")); }
