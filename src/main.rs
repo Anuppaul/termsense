@@ -321,13 +321,36 @@ fn try_parse_expanded(args: impl IntoIterator<Item = OsString>) -> Option<Cli> {
     })
 }
 
+// Only the explicit separator form is unambiguous. Everything else retains
+// the complete Clap parser, including help, missing arguments and flags.
+fn try_parse_run(args: impl IntoIterator<Item = OsString>) -> Option<Cli> {
+    let mut args = args.into_iter();
+    if args.nth(1).as_deref() != Some(OsStr::new("run"))
+        || args.next().as_deref() != Some(OsStr::new("--"))
+    {
+        return None;
+    }
+    let command: Vec<_> = args.collect();
+    if command.is_empty() {
+        return None;
+    }
+    Some(Cli {
+        command: Command::Run {
+            command,
+            passthrough: false,
+        },
+    })
+}
+
 fn main() -> ExitCode {
     if !cfg!(target_os = "linux") {
         eprintln!("TermSense is Linux-only.");
         return ExitCode::FAILURE;
     }
 
-    let cli = try_parse_expanded(std::env::args_os()).unwrap_or_else(Cli::parse);
+    let cli = try_parse_run(std::env::args_os())
+        .or_else(|| try_parse_expanded(std::env::args_os()))
+        .unwrap_or_else(Cli::parse);
     match run(cli) {
         Ok(code) => code,
         Err(err) => {
@@ -878,6 +901,32 @@ fn read_diagnostic_input() -> Result<String, String> {
 #[cfg(test)]
 mod cli_tests {
     use super::*;
+
+    #[test]
+    fn explicit_run_parser_matches_complete_cli() {
+        for command in [
+            vec!["/bin/true"],
+            vec!["printf", "--help", "%s", "a b"],
+            vec!["--", "--passthrough"],
+            vec!["", "argument"],
+        ] {
+            let args: Vec<_> = ["termsense", "run", "--"]
+                .into_iter()
+                .chain(command)
+                .map(OsString::from)
+                .collect();
+            let full = Cli::try_parse_from(args.clone()).unwrap();
+            let fast = try_parse_run(args).unwrap();
+            assert_eq!(format!("{:?}", full.command), format!("{:?}", fast.command));
+        }
+        for args in [
+            vec!["termsense", "run", "--"],
+            vec!["termsense", "run", "--help"],
+            vec!["termsense", "run", "--passthrough", "--", "true"],
+        ] {
+            assert!(try_parse_run(args.into_iter().map(OsString::from)).is_none());
+        }
+    }
 
     #[test]
     fn cold_inference_parser_matches_complete_cli() {
