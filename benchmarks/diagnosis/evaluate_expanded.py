@@ -59,6 +59,8 @@ def cases():
         ("systemctl","The unit name is valid; the application reported a custom failure."),
         ("cat","Permission denied was not observed."),
         ("curl","The network connection was not refused; a custom error occurred."),
+        ("gcc","error: fatal error: no such file or directory"),
+        ("gcc","fatal error: main.c: No such file or directory"),
     ]):
         rows.append(dict(id=f"hard-negative:{i}",program=p,text=t,expected=None,
                          family="authored_hard_negative",status=1,incomplete=False))

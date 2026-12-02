@@ -5,6 +5,7 @@ repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 prefix="${TERMSENSE_PREFIX:-$HOME/.local}"
 bashrc="${TERMSENSE_BASHRC:-$HOME/.bashrc}"
 migrate_shell=1
+rollback=0
 skip_build="${TERMSENSE_SKIP_BUILD:-0}"
 
 usage() {
@@ -14,7 +15,8 @@ Usage: scripts/install.sh [options]
 Options:
   --prefix PATH   Install under PATH (default: ~/.local)
   --bashrc PATH   Bash rc file to migrate (default: ~/.bashrc)
-  --no-shell      Install binary only; leave Bash rc unchanged
+  --no-shell      Leave Bash rc unchanged
+  --rollback      Restore the saved previous binary without building
   --skip-build    Reuse target/release/termsense instead of running Cargo
   -h, --help      Show this help
 EOF
@@ -34,6 +36,10 @@ while (($#)); do
       ;;
     --no-shell)
       migrate_shell=0
+      shift
+      ;;
+    --rollback)
+      rollback=1
       shift
       ;;
     --skip-build)
@@ -59,6 +65,29 @@ done
 
 cd "$repo_root"
 
+source "$repo_root/scripts/shell-migration.sh"
+bin_dir="$prefix/bin"
+binary="$bin_dir/termsense"
+previous="$bin_dir/termsense.previous"
+
+replace_binary() (
+  local source=$1 destination=$2 pending
+  pending=$(mktemp -- "$bin_dir/.termsense-bin.XXXXXXXX") || return 1
+  trap 'rm -f -- "$pending"' EXIT
+  install -m 0755 -- "$source" "$pending" || return 1
+  mv -fT -- "$pending" "$destination"
+)
+
+if (( rollback )); then
+  [[ -f "$previous" && ! -L "$previous" && -x "$previous" ]] || {
+    printf 'No saved previous TermSense binary.\n' >&2
+    exit 1
+  }
+  replace_binary "$previous" "$binary"
+  printf 'Restored previous TermSense binary: %s\n' "$binary"
+  exit 0
+fi
+
 if [[ "$skip_build" == "1" ]]; then
   [[ -x target/release/termsense ]] || {
     printf 'target/release/termsense not found; remove --skip-build or build first.\n' >&2
@@ -72,10 +101,24 @@ else
   cargo build --release --locked
 fi
 
-bin_dir="$prefix/bin"
-binary="$bin_dir/termsense"
-mkdir -p "$bin_dir"
-install -m 0755 target/release/termsense "$binary"
+share="$prefix/share/termsense"
+[[ ! -L "$share" ]] || { printf 'Cannot install shell adapters through a symlink.\n' >&2; exit 1; }
+if (( migrate_shell )); then
+  termsense_migrate_bashrc "$bashrc"
+fi
+
+mkdir -p "$bin_dir" "$share"
+for shell in bash zsh fish; do
+  pending=$(mktemp -- "$share/.termsense-adapter.XXXXXXXX")
+  trap 'rm -f -- "$pending"' EXIT
+  install -m 0644 -- "scripts/terminal-integration.$shell" "$pending"
+  mv -fT -- "$pending" "$share/terminal-integration.$shell"
+  trap - EXIT
+done
+if [[ -f "$binary" && ! -L "$binary" && -x "$binary" ]] && ! cmp -s "$binary" target/release/termsense; then
+  replace_binary "$binary" "$previous"
+fi
+replace_binary target/release/termsense "$binary"
 
 _termsense_canonical_dir() {
   local dir="${1:-.}"
@@ -100,45 +143,10 @@ if _termsense_path_contains "$bin_dir"; then
   bin_dir_on_path=1
 fi
 
-# Remove only complete, explicitly managed legacy blocks.
-# Never create a new shell hook until diagnostic capture is implemented.
-if (( migrate_shell )) && [[ -e "$bashrc" || -L "$bashrc" ]]; then
-  if [[ ! -f "$bashrc" || -L "$bashrc" ]]; then
-    printf 'Cannot safely migrate non-regular or symlink Bash rc: %s\n' "$bashrc" >&2
-    exit 1
-  fi
-
-  temp="$(mktemp -- "$(dirname -- "$bashrc")/.termsense-rc.XXXXXXXX")"
-  trap 'rm -f -- "$temp"' EXIT
-  if ! awk '
-    /^# >>> termsense >>>$/ {
-      if (managed) { invalid = 1; exit 2 }
-      managed = 1; next
-    }
-    /^# <<< termsense <<<$/ {
-      if (!managed) { invalid = 1; exit 2 }
-      managed = 0; next
-    }
-    !managed { print }
-    END { if (managed || invalid) exit 2 }
-  ' "$bashrc" > "$temp"; then
-    printf 'Malformed TermSense markers; Bash rc left unchanged: %s\n' "$bashrc" >&2
-    exit 1
-  fi
-  if ! cmp -s "$bashrc" "$temp"; then
-    if grep -Fxq '# >>> termsense >>>' "$bashrc"; then
-      chmod --reference="$bashrc" "$temp"
-      mv -f -- "$temp" "$bashrc"
-      printf 'Legacy TermSense Bash integration removed. Open a new shell.\n'
-    fi
-  fi
-  rm -f -- "$temp"
-  trap - EXIT
-fi
-
 printf '\nTermSense — offline terminal error diagnosis\n'
 printf 'Installed binary: %s\n' "$binary"
-printf 'Automatic error capture is not available in this development build.\n'
+printf 'Optional shell adapters: %s\n' "$share"
+printf 'Source the matching adapter and run termsense_enable %q to opt in.\n' "$binary"
 printf 'Check capabilities: %q status\n' "$binary"
 if (( ! bin_dir_on_path )); then
   printf 'Note: %s is not on your PATH.\n' "$bin_dir"

@@ -3,7 +3,6 @@
 No command execution, automatic labels, network, or claim of independence.
 """
 import argparse
-import hashlib
 import json
 import re
 from collections import Counter
@@ -15,6 +14,8 @@ UNKNOWN = "__unknown__"
 SPLITS = ("train", "calibration", "validation")
 MAX_INPUT = 16 * 1024 * 1024
 MAX_ROWS = 10000
+PUBLIC_PROVENANCE = "public_report_sanitized_observation"
+OBSERVATION_FIELDS = {"program", "text", "exit_status", "proposed_label", "source_group"}
 
 def load(path):
     with path.open("rb") as f:
@@ -42,12 +43,48 @@ def validate_text(p,t):
     if re.search(r"(?i)(?:bearer\s+\S+|(?:password|token|api[_-]?key|secret)\s*[:=]\s*\S+|/home/[^/\s]+/|-----BEGIN .*PRIVATE KEY)",t):
         raise ValueError("Potential private content; sanitize first")
 
+def validate_source_evidence(evidence, program, text, status):
+    if (not isinstance(evidence, dict)
+            or set(evidence) != {"url", "platform", "exit_status_basis", "reuse_basis"}
+            or not all(isinstance(value, str) for value in evidence.values())):
+        raise ValueError("Invalid source evidence fields")
+    url = evidence["url"]
+    platform = evidence["platform"]
+    if (not re.fullmatch(
+            r"https://github\.com/(?:[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/(?:issues|discussions)|orgs/[A-Za-z0-9_.-]+/discussions)/[1-9][0-9]*",
+            url)
+            or len(url) > 512
+            or not re.fullmatch(r"[A-Za-z0-9 ._+()/,-]{1,96}", platform)
+            or not platform.strip()
+            or evidence["reuse_basis"] not in {"program_generated_excerpt", "explicit_reuse_permission"}):
+        raise ValueError("Invalid public source metadata")
+    basis = evidence["exit_status_basis"]
+    if basis == "curl_documented_code":
+        match = re.match(r"curl: \(([1-9][0-9]*)\) ", text)
+        if program != "curl" or match is None or match[1] != str(status):
+            raise ValueError("Reported curl code differs from exit status")
+    elif basis != "reported_exit_status":
+        raise ValueError("Unknown exit-status basis")
+    return url
+
+def record_source_group(sources, record, partition):
+    evidence = record.get("source_evidence")
+    if evidence is None:
+        if record.get("provenance") == PUBLIC_PROVENANCE:
+            raise ValueError("Missing public source evidence")
+        return
+    if record.get("provenance") != PUBLIC_PROVENANCE:
+        raise ValueError("Public source evidence requires matching provenance")
+    url = validate_source_evidence(evidence, record["program"], record["text"], record["exit_status"])
+    if sources.setdefault(url.lower(), partition) != partition:
+        raise ValueError("Source report leakage across partitions")
+
 def prepare(rows):
     catalog = scopes()
     result = []
     seen = set()
     for r in rows:
-        if set(r) != {"program","text","exit_status","proposed_label","source_group"}:
+        if set(r) not in (OBSERVATION_FIELDS, OBSERVATION_FIELDS | {"source_evidence"}):
             raise ValueError("Unexpected observation fields")
         p,t = r["program"],r["text"]
         validate_text(p,t)
@@ -62,9 +99,15 @@ def prepare(rows):
         if key in seen:
             raise ValueError("Duplicate observation")
         seen.add(key)
-        record = dict(r, schema_version=1, provenance="user_supplied_sanitized_observation",
+        provenance = "user_supplied_sanitized_observation"
+        if "source_evidence" in r:
+            validate_source_evidence(r["source_evidence"], p, t, r["exit_status"])
+            provenance = PUBLIC_PROVENANCE
+        record = dict(r, schema_version=1, provenance=provenance,
                       review_state="unreviewed",split="unassigned",confirmed_cause=False,
                       assertion="observed_failure")
+        if "source_evidence" in r:
+            record["source_evidence"] = dict(r["source_evidence"])
         result.append(dict(record=record,fingerprint=fingerprint(record),decision="pending",
                            reviewed_label=None,partition=None))
     return result
@@ -73,6 +116,7 @@ def split(items):
     catalog=scopes()
     rows=[]
     groups={}
+    sources={}
     seen=set()
     for item in items:
         r=item["record"]
@@ -97,13 +141,18 @@ def split(items):
         if k in seen:
             raise ValueError("Duplicate normalized input")
         seen.add(k)
-        rows.append(dict(id=item["fingerprint"],program=p,text=t,expected=label,
+        record_source_group(sources, r, part)
+        row = dict(id=item["fingerprint"],program=p,text=t,expected=label,
                          split=part,group=group,provenance=r["provenance"],
-                         review_state="reviewed",confirmed_cause=False,exit_status=r["exit_status"]))
+                         review_state="reviewed",confirmed_cause=False,exit_status=r["exit_status"])
+        if "source_evidence" in r:
+            row["source_evidence"] = r["source_evidence"]
+        rows.append(row)
     return rows
 
 def audit(rows):
     groups={}
+    sources={}
     texts={}
     stats={s:Counter() for s in SPLITS}
     coverage={s:set() for s in SPLITS}
@@ -118,6 +167,7 @@ def audit(rows):
             raise ValueError("Invalid reviewed row")
         if groups.setdefault(r["group"],part)!=part:
             raise ValueError("Group leakage")
+        record_source_group(sources, r, part)
         # Cross-program exact normalized duplicates are also disallowed across partitions.
         k=normalize(t)
         if texts.setdefault(k,part)!=part:

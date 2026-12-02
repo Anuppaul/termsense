@@ -1,6 +1,6 @@
 [package]
 name = "termsense"
-version = "0.1.0"
+version = "0.2.0-rc.1"
 edition = "2021"
 authors = ["Anuppaul"]
 description = "Offline terminal error diagnosis for Linux"
@@ -14,6 +14,5 @@ clap = { version = "4.5", features = ["derive"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 ureq = { version = "3", default-features = false, features = ["rustls", "gzip"] }
-wait-timeout = "0.2"
 ring = "0.17.14"
 libc = "0.2"

@@ -87,15 +87,24 @@ fn fetch(url: &str, deadline: Instant) -> Result<Vec<u8>, String> {
     let mut response = agent
         .get(url)
         .header("Accept", "application/json")
-        .header("User-Agent", concat!("TermSense/", env!("CARGO_PKG_VERSION")))
+        .header(
+            "User-Agent",
+            concat!("TermSense/", env!("CARGO_PKG_VERSION")),
+        )
         .call()
-        .map_err(|_| "Research HTTPS request failed; check connectivity and retry manually.".to_string())?;
+        .map_err(|_| {
+            "Research HTTPS request failed; check connectivity and retry manually.".to_string()
+        })?;
     let status = response.status().as_u16();
     if status == 429 || status == 403 {
-        return Err("Research provider denied or rate-limited the request; no automatic retry.".into());
+        return Err(
+            "Research provider denied or rate-limited the request; no automatic retry.".into(),
+        );
     }
     if !(200..300).contains(&status) {
-        return Err(format!("Research provider returned HTTP {status}; no automatic retry."));
+        return Err(format!(
+            "Research provider returned HTTP {status}; no automatic retry."
+        ));
     }
     let mut bytes = Vec::new();
     response
@@ -117,8 +126,14 @@ fn timestamp() -> Result<u64, String> {
         .as_secs())
 }
 
-pub fn execute(provider: Provider, request: &Request<'_>) -> Result<super::evidence::Report, String> {
-    let bytes = fetch(&request.url, Instant::now() + Duration::from_secs(DEADLINE_SECONDS))?;
+pub fn execute(
+    provider: Provider,
+    request: &Request<'_>,
+) -> Result<super::evidence::Report, String> {
+    let bytes = fetch(
+        &request.url,
+        Instant::now() + Duration::from_secs(DEADLINE_SECONDS),
+    )?;
     let mut report = super::evidence::normalize(provider, &bytes, Some(request.query))?;
     report.mark_live(timestamp()?);
     Ok(report)
@@ -132,7 +147,10 @@ fn stack_site(provider: Provider) -> Result<&'static str, String> {
     }
 }
 
-pub fn solution_preview(provider: Provider, request: &Request<'_>) -> Result<serde_json::Value, String> {
+pub fn solution_preview(
+    provider: Provider,
+    request: &Request<'_>,
+) -> Result<serde_json::Value, String> {
     stack_site(provider)?;
     let mut preview = serde_json::to_value(request).map_err(|e| e.to_string())?;
     preview["solutions_requested"] = serde_json::json!(true);
@@ -155,7 +173,10 @@ fn allow_followup(backoff: Option<u64>, quota: Option<u64>) -> bool {
     backoff.unwrap_or(0) == 0 && quota != Some(0)
 }
 
-pub fn execute_solutions(provider: Provider, request: &Request<'_>) -> Result<serde_json::Value, String> {
+pub fn execute_solutions(
+    provider: Provider,
+    request: &Request<'_>,
+) -> Result<serde_json::Value, String> {
     use serde_json::{json, Value};
 
     let site = stack_site(provider)?;
@@ -189,13 +210,19 @@ pub fn execute_solutions(provider: Provider, request: &Request<'_>) -> Result<se
     let mut items = Vec::new();
     let mut urls = Vec::new();
     if !accepted_ids.is_empty() {
-        urls.push(format!("https://api.stackexchange.com/2.3/answers/{}?site={site}&filter=withbody&pagesize=5", ids_path(&accepted_ids)));
+        urls.push(format!(
+            "https://api.stackexchange.com/2.3/answers/{}?site={site}&filter=withbody&pagesize=5",
+            ids_path(&accepted_ids)
+        ));
     }
     if !question_ids.is_empty() {
         urls.push(format!("https://api.stackexchange.com/2.3/questions/{}/answers?site={site}&filter=withbody&sort=votes&order=desc&pagesize=50", ids_path(&question_ids)));
     }
     for url in urls {
-        if !allow_followup(backoff, quota) || Instant::now() >= deadline || requests_made >= MAX_REQUESTS {
+        if !allow_followup(backoff, quota)
+            || Instant::now() >= deadline
+            || requests_made >= MAX_REQUESTS
+        {
             partial = true;
             break;
         }
@@ -223,7 +250,9 @@ pub fn execute_solutions(provider: Provider, request: &Request<'_>) -> Result<se
     let mut seen = std::collections::BTreeSet::new();
     let mut budget = 256usize;
     for item in items {
-        let Some(id) = item["answer_id"].as_u64() else { continue };
+        let Some(id) = item["answer_id"].as_u64() else {
+            continue;
+        };
         if id == 0 || !seen.insert(id) {
             continue;
         }
@@ -250,4 +279,3 @@ pub fn execute_solutions(provider: Provider, request: &Request<'_>) -> Result<se
     report["quota_remaining"] = json!(quota);
     Ok(report)
 }
-

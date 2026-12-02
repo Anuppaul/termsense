@@ -88,9 +88,11 @@ if HISTFILE=/dev/null bash --noprofile --norc -ic '
     fi
     if _termsense_dev_terminal_ready; then exit 60; fi
     termsense_watch_files || exit 61
-    for name in head tail stat wc; do
+    for name in head tail stat wc ls du df; do
+        command "$name" /proc/self/termsense-fixture-missing-91ab 2>/dev/null
+        native_rc=$?
         "$name" /proc/self/termsense-fixture-missing-91ab
-        [[ $? == 1 ]] || exit 62
+        [[ $? == "$native_rc" ]] || exit 62
     done
     function git { printf "existing git\n"; }
     termsense_watch_dev || exit 63
@@ -107,7 +109,7 @@ if HISTFILE=/dev/null bash --noprofile --norc -ic '
     termsense_disable || exit 70
     [[ $(git status) == "existing git" ]] || exit 71
     ! declare -F command_not_found_handle >/dev/null || exit 72
-    for name in head tail stat wc python python3 node apt docker systemctl; do
+    for name in head tail stat wc ls du df python python3 node apt docker systemctl; do
         ! declare -F "$name" >/dev/null || exit 73
     done
 ' >"$tmp/out3" 2>"$tmp/err3"; then
@@ -118,8 +120,54 @@ else
     cat "$tmp/err3" >&2
     exit "$rc"
 fi
-test "$(grep -c 'filesystem.path_missing (not confirmed)' "$tmp/err3")" -eq 4
+test "$(grep -c 'filesystem.path_missing (not confirmed)' "$tmp/err3")" -eq 7
 grep -Fq 'shell.command_not_found (not confirmed)' "$tmp/err3"
+
+HISTFILE=/dev/null TERMSENSE_COLOR=never bash --noprofile --norc -ic '
+    source "$TS_TEST_INTEGRATION" || exit 91
+    termsense_enable "$TS_TEST_BINARY" || exit 92
+    function cd { return 76; }
+    termsense_watch_cd || exit 93
+    cd /; [[ $? == 76 ]] || exit 94
+    unset -f cd
+    termsense_watch_cd || exit 95
+    cd / || exit 96
+    [[ $PWD == / ]] || exit 97
+    cd /proc/self/termsense-cd-fixture-missing
+    [[ $? == 1 && $PWD == / ]] || exit 98
+    termsense_disable || exit 99
+    ! declare -F cd >/dev/null || exit 100
+' >"$tmp/out4" 2>"$tmp/err4" || { cat "$tmp/err4" >&2; exit 1; }
+grep -Fq 'filesystem.path_missing (not confirmed)' "$tmp/err4"
+
+HISTFILE=/dev/null TERMSENSE_COLOR=never bash --noprofile --norc -ic '
+    source "$TS_TEST_INTEGRATION" || exit 101
+    termsense_enable "$TS_TEST_BINARY" || exit 102
+    TERMSENSE_PIPELINE_NOTICE=always
+    (exit 7) | true
+    _termsense_prompt
+    [[ $? == 0 ]] || exit 103
+    set -o pipefail
+    true | (exit 8)
+    _termsense_prompt
+    [[ $? == 8 ]] || exit 104
+    (exit 1) | true
+    _termsense_prompt
+    [[ $? == 1 ]] || exit 105
+    result=$(termsense_run /bin/false && printf bad || printf expected)
+    [[ $result == expected ]] || exit 106
+    result=$(termsense_run /bin/true && printf expected || printf bad)
+    [[ $result == expected ]] || exit 107
+    termsense_run /bin/sh -c "exit 19" &
+    child=$!
+    wait "$child"
+    [[ $? == 19 ]] || exit 108
+    termsense_disable || exit 109
+' >"$tmp/out5" 2>"$tmp/err5" || { cat "$tmp/err5" >&2; exit 1; }
+grep -Fq 'pipeline stage 1 exited 7' "$tmp/err5"
+grep -Fq 'pipeline stage 2 exited 8' "$tmp/err5"
+test "$(grep -c 'pipeline stage' "$tmp/err5")" -eq 2
+
 # Real TTY path: Git and Python failures, without touching a user repository.
 if command -v script >/dev/null && command -v git >/dev/null && command -v python3 >/dev/null; then
     mkdir "$tmp/empty"

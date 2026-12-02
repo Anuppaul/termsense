@@ -23,11 +23,12 @@ fn entity(name: &str) -> Option<char> {
         "apos" => Some('\''),
         "nbsp" => Some(' '),
         _ => {
-            let number = if let Some(hex) = name.strip_prefix("#x").or_else(|| name.strip_prefix("#X")) {
-                u32::from_str_radix(hex, 16).ok()?
-            } else {
-                name.strip_prefix('#')?.parse().ok()?
-            };
+            let number =
+                if let Some(hex) = name.strip_prefix("#x").or_else(|| name.strip_prefix("#X")) {
+                    u32::from_str_radix(hex, 16).ok()?
+                } else {
+                    name.strip_prefix('#')?.parse().ok()?
+                };
             char::from_u32(number)
         }
     }
@@ -82,9 +83,21 @@ pub(super) fn html_text(html: &str) -> String {
                     }
                     if matches!(
                         name.as_str(),
-                        "p" | "div" | "br" | "pre" | "li" | "ul" | "ol" | "blockquote" | "h1"
-                            | "h2" | "h3" | "h4" | "tr" | "hr"
-                    ) && !out.is_empty() && !out.ends_with('\n')
+                        "p" | "div"
+                            | "br"
+                            | "pre"
+                            | "li"
+                            | "ul"
+                            | "ol"
+                            | "blockquote"
+                            | "h1"
+                            | "h2"
+                            | "h3"
+                            | "h4"
+                            | "tr"
+                            | "hr"
+                    ) && !out.is_empty()
+                        && !out.ends_with('\n')
                     {
                         out.push('\n');
                     }

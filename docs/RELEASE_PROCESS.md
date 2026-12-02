@@ -1,130 +1,27 @@
-# Release Process
+# Release process
 
-TermSense uses maintainer-created semantic version tags and a tag-only GitHub Actions release workflow.
+The published `v0.1.0` is the historical autocomplete release. The diagnostic application uses a separate release-candidate version. A GitHub tag matching the Cargo version is required to publish.
 
-Normal pushes and pull requests do not publish releases.
+## Verify the candidate
 
-## 1. Choose the version
+Run `bash scripts/release-readiness.sh` from the repository root. It checks formatted Rust, tests, Clippy, shell adapters, install and uninstall behavior, package contents, and SHA-256 checksums. Run `cargo audit --deny warnings` against an up-to-date RustSec advisory database. The CI runtime matrix runs the portable binary offline on Ubuntu, Debian, Fedora, and Arch containers.
 
-TermSense follows semantic versioning in the usual form:
+Stable model approval requires independently sourced, human-reviewed positive and negative observations with disjoint source groups for training, calibration, and validation. Retain the dataset identity, model digest, per-class results, held-out known accuracy, and held-out false acceptance. The stable engineering targets are at least 95% independent known accuracy and at most 5% independent false acceptance. Keep experimental models under explicit controls until these measurements support approval.
 
-```text
-MAJOR.MINOR.PATCH
-```
+## Package
 
-Examples:
-
-- patch: `0.1.1`
-- minor: `0.2.0`
-- major: `1.0.0`
-
-For the v0.x series, minor versions may still contain meaningful product-boundary changes.
-
-## 2. Update release metadata
-
-Before tagging:
-
-1. update `Cargo.toml` version;
-2. update `Cargo.lock` if Cargo changes it;
-3. update `CHANGELOG.md`;
-4. add/update `RELEASE_NOTES_vX.Y.Z.md`;
-5. update README status/examples when needed.
-
-The tag must exactly match Cargo version:
-
-```text
-Cargo.toml version = 0.1.1
-Git tag            = v0.1.1
-```
-
-The workflow rejects mismatches.
-
-## 3. Run local verification
-
-Run:
+Build in the Debian 12 Rust container used by the release workflow. Packaging on a newer host can raise the binary's GLIBC requirement.
 
 ```bash
-cargo fmt --check
-cargo test
-bash scripts/check-local.sh
-bash scripts/release-readiness.sh
+TERMSENSE_RELEASE_BINARY=/absolute/path/to/portable/termsense \
+  bash scripts/package-release.sh dist
+(cd dist && sha256sum -c SHA256SUMS)
 ```
 
-Interactive changes should also be tested manually in Bash.
+The Debian package uses the binary's GLIBC requirement and packages Bash, Zsh, and Fish adapters under `/usr/share/termsense`. The Linux tarball includes the same adapters in `shell/`. Users opt in by sourcing the appropriate file. A source install saves one previous binary when its contents change. Restore it with `scripts/install.sh --prefix DIRECTORY --rollback`. Package-level downgrades use the saved previous package through the distribution package manager.
 
-For Bash/Readline changes, verify at least:
+## Publish after final verification
 
-- live suggestions;
-- Up/Down;
-- Tab;
-- Enter;
-- Right Arrow;
-- Esc;
-- Ctrl+Space;
-- normal command execution after dismissal;
-- one quoted-path case;
-- one nested context such as `sudo git che`.
+Reconcile `main`, verify the intended commit and documentation, and create an annotated tag matching Cargo metadata. The workflow checks that the tagged commit is reachable from `main`, runs release verification and the distro matrix, then publishes matching artifacts. Tags containing a prerelease suffix are published as GitHub prereleases.
 
-## 4. Commit and push main
-
-The release commit should be clean and already present on `main`.
-
-Confirm:
-
-```bash
-git status
-git pull --ff-only origin main
-```
-
-## 5. Create the annotated tag
-
-Example:
-
-```bash
-git tag -a v0.1.1 -m "TermSense v0.1.1"
-git push origin v0.1.1
-```
-
-The tag push triggers:
-
-```text
-.github/workflows/release.yml
-```
-
-## 6. Automated release job
-
-The workflow:
-
-1. checks out the tag;
-2. prepares stable Rust + rustfmt;
-3. verifies tag/version identity;
-4. runs the full release-readiness gate;
-5. builds the Debian package;
-6. creates a Linux amd64 binary tarball;
-7. generates `SHA256SUMS`;
-8. publishes a GitHub Release.
-
-When `RELEASE_NOTES_vX.Y.Z.md` exists, it becomes the release body.
-
-## 7. Verify the published release
-
-After the workflow succeeds, verify:
-
-- release is not draft/prerelease unless intended;
-- tag targets the intended commit;
-- `.deb` asset exists;
-- Linux tarball exists;
-- `SHA256SUMS` exists;
-- release notes are correct;
-- README latest-release badge resolves correctly.
-
-## Failed release
-
-If the tag-triggered workflow fails:
-
-- do not silently move a published version tag after users may have fetched it;
-- fix the repository first;
-- for an unpublished accidental tag, delete/recreate only when the situation is clearly controlled;
-- otherwise prefer a new patch version.
-
-Release history should remain auditable.
+After publication verify tag identity, release status, filenames and checksums. Use a new tag for any correction to an already published release.

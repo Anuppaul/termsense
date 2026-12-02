@@ -1,0 +1,72 @@
+[
+  {
+    "program":"curl","text":"curl: (6) Could not resolve host: example.invalid","exit_status":6,
+    "proposed_label":"network.dns_resolution","source_group":"curl-16237",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/16237","platform":"Linux x32","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl","text":"curl: (28) Connection timed out after 1001 milliseconds","exit_status":28,
+    "proposed_label":"network.connection_timeout","source_group":"curl-23318",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/23318","platform":"Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl","text":"curl: (28) Failed to connect to example.invalid port 443: Connection timed out","exit_status":28,
+    "proposed_label":"network.connection_timeout","source_group":"curl-8877",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/8877","platform":"Linux x86_64","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl","text":"curl: (60) SSL certificate problem: self-signed certificate","exit_status":60,
+    "proposed_label":"network.tls_certificate","source_group":"curl-13092",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/13092","platform":"Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl","text":"curl: (7) Failed to connect to localhost port 9999: Connection refused","exit_status":7,
+    "proposed_label":"network.connection_refused","source_group":"curl-5080",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/5080","platform":"Alpine Linux container","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl","text":"curl: (5) Could not resolve proxy: localhost","exit_status":5,
+    "proposed_label":"network.proxy_failure","source_group":"curl-16958",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/16958","platform":"Alpine Linux aarch64","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl","text":"curl: (22) The requested URL returned error: 416","exit_status":22,
+    "proposed_label":"network.http_error","source_group":"curl-12174",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/12174","platform":"Linux x86_64","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"docker","text":"Cannot connect to the Docker daemon at unix:///run/docker/docker.sock. Is the docker daemon running?","exit_status":1,
+    "proposed_label":"docker.daemon_unavailable","source_group":"github-community-160631",
+    "source_evidence":{"url":"https://github.com/orgs/community/discussions/160631","platform":"Linux runner container","exit_status_basis":"reported_exit_status","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl","text":"curl: (18) transfer closed with 1010633 bytes remaining to read","exit_status":18,
+    "proposed_label":null,"source_group":"curl-13289",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/13289","platform":"Linux x86_64","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl","text":"curl: (23) Failure writing output to destination","exit_status":23,
+    "proposed_label":null,"source_group":"juliaup-855",
+    "source_evidence":{"url":"https://github.com/JuliaLang/juliaup/issues/855","platform":"Ubuntu 22.04.4","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl","text":"curl: (3) URL rejected: Malformed input to a URL function","exit_status":3,
+    "proposed_label":null,"source_group":"boilerplates-1753",
+    "source_evidence":{"url":"https://github.com/ChristianLempa/boilerplates/issues/1753","platform":"Ubuntu Server 24.04","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl","text":"curl: (33) HTTP server doesn't seem to support byte ranges. Cannot resume.","exit_status":33,
+    "proposed_label":null,"source_group":"curl-2464",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/2464","platform":"Arch Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl","text":"curl: (61) Unrecognized content encoding type. libcurl understands deflate, gzip content encodings.","exit_status":61,
+    "proposed_label":null,"source_group":"curl-5578",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/5578","platform":"Linux x86_64","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl","text":"curl: (26) Failed to open/read local data from file/application","exit_status":26,
+    "proposed_label":null,"source_group":"curl-15761",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/15761","platform":"Linux x86_64","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  }
+]

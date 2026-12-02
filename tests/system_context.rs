@@ -13,9 +13,17 @@ fn fixture(input: &str) -> serde_json::Value {
         .stderr(Stdio::piped())
         .spawn()
         .expect("spawn context");
-    let _ = child.stdin.take().expect("stdin").write_all(input.as_bytes());
+    let _ = child
+        .stdin
+        .take()
+        .expect("stdin")
+        .write_all(input.as_bytes());
     let output = child.wait_with_output().expect("wait");
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     serde_json::from_slice(&output.stdout).expect("JSON")
 }
 
@@ -66,14 +74,20 @@ fn shell_syntax_is_not_evaluated_or_echoed() {
 
 #[test]
 fn irrelevant_private_fields_are_not_exported() {
-    let value = fixture("ID=ubuntu\nVERSION_ID=26.04\nSECRET_TOKEN=private-fixture\nHOME=/home/private-fixture\n");
+    let value = fixture(
+        "ID=ubuntu\nVERSION_ID=26.04\nSECRET_TOKEN=private-fixture\nHOME=/home/private-fixture\n",
+    );
     assert!(!value.to_string().contains("private-fixture"));
 }
 
 #[test]
 fn native_context_is_local_and_bounded() {
     let output = binary().arg("system-context").output().expect("context");
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     let value: serde_json::Value = serde_json::from_slice(&output.stdout).expect("JSON");
     assert_eq!(value["network_used"], false);
     assert_eq!(value["architecture"], std::env::consts::ARCH);
@@ -98,7 +112,11 @@ fn oversized_os_release_is_rejected() {
         .stderr(Stdio::piped())
         .spawn()
         .expect("spawn");
-    let _ = child.stdin.take().expect("stdin").write_all(&vec![b'x'; 65537]);
+    let _ = child
+        .stdin
+        .take()
+        .expect("stdin")
+        .write_all(&vec![b'x'; 65537]);
     let output = child.wait_with_output().expect("wait");
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("64 KiB"));

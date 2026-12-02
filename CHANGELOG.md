@@ -1,6 +1,14 @@
 # Changelog
 
-## Unreleased
+## 0.2.0-rc.1
+
+- Replace interactive autocomplete with offline-first terminal diagnosis and explicit command capture.
+- Add evidence-ranked symptom reports, manual diagnostic plans, source-attributed web research, and reviewed local solution memory.
+- Add opt-in Bash, Zsh, and Fish adapters, terminal passthrough, and signal-preserving capture.
+- Ship adapters with installer and release packages. Preserve one previous source-installed binary for manual rollback.
+- Add experimental native model inference and digest-pinned V2 OOD calibration. Independent field validation remains pending.
+
+## Historical autocomplete work after 0.1.0
 
 - keep `cd` completion directory-only when generic path fallback is enabled, and enforce it alongside `ls` file completion in regression tests;
 - restore native filesystem/folder suggestions for path-shaped command names and arguments (including `./`, `../`, `~/`, absolute paths, `git add`, editors, scripts, `sudo`, and chained commands); preserve empty dynamic usage keys correctly in the Bash suggestion protocol;

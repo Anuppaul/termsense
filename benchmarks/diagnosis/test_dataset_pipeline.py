@@ -11,6 +11,48 @@ import mine_hard_negatives as mining
 import numpy as np
 
 class DatasetTests(unittest.TestCase):
+    def test_public_source_is_fingerprinted_and_preserved_in_review(self):
+        row = self.row("curl reported a previously unseen diagnostic")
+        row["source_evidence"] = {
+            "url": "https://github.com/curl/curl/issues/123",
+            "platform": "Linux",
+            "exit_status_basis": "reported_exit_status",
+            "reuse_basis": "program_generated_excerpt",
+        }
+        item, = dataset.prepare([row])
+        self.assertEqual(item["record"]["provenance"], "public_report_sanitized_observation")
+        self.assertEqual(dataset.split([item]), [])
+        item.update(decision="approve", reviewed_label=dataset.UNKNOWN, partition="train")
+        actual, = dataset.split([item])
+        self.assertEqual(actual["source_evidence"], row["source_evidence"])
+        item["record"]["source_evidence"]["platform"] = "Changed"
+        with self.assertRaisesRegex(ValueError, "changed"):
+            dataset.split([item])
+
+    def test_report_cannot_cross_partitions_under_different_groups(self):
+        evidence = {
+            "url": "https://github.com/curl/curl/issues/123",
+            "platform": "Linux",
+            "exit_status_basis": "reported_exit_status",
+            "reuse_basis": "program_generated_excerpt",
+        }
+        rows = [
+            dict(self.row("different failure " + part, part), source_evidence=evidence)
+            for part in ("train", "validation")
+        ]
+        items = dataset.prepare(rows)
+        for item, part in zip(items, ("train", "validation")):
+            item.update(decision="approve", reviewed_label=dataset.UNKNOWN, partition=part)
+        with self.assertRaisesRegex(ValueError, "Source report leakage"):
+            dataset.split(items)
+        # Training also receives exported splits from callers.
+        split = [dataset.split([item])[0] for item in items]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "split.json"
+            path.write_text(json.dumps(split))
+            with self.assertRaisesRegex(ValueError, "Source report leakage"):
+                train.reviewed(path, [])
+
     def row(self,text,group="fixture-1"):
         return dict(program="git",text=text,exit_status=1,proposed_label=None,source_group=group)
 
@@ -47,6 +89,17 @@ class DatasetTests(unittest.TestCase):
             path.write_text(json.dumps(rows))
             with self.assertRaisesRegex(ValueError,"Feature-identical"):
                 train.reviewed(path,entries)
+
+class TrainingCoverageTests(unittest.TestCase):
+    def test_every_catalog_class_has_a_positive_training_example(self):
+        data = train.ROOT / "benchmarks/diagnosis/data"
+        entries = train.read_json(data / "knowledge-draft-v2.json")["entries"]
+        signatures = train.read_json(train.ROOT / "knowledge/draft-signatures-v1.json")["entries"]
+        examples = train.read_json(data / "expanded-training-examples.json")
+        rows = train.build(entries, {signature["id"]: signature for signature in signatures}, examples)
+        positive_labels = {label for _, _, label, assertion in rows.values() if assertion == 1}
+        self.assertEqual(positive_labels, {entry["id"] for entry in entries})
+
 
 class CalibrationTests(unittest.TestCase):
     def test_zero_vector_and_missing_gate_abstain(self):

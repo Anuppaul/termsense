@@ -123,7 +123,11 @@ fn oversized_fixture_is_rejected() {
         .stderr(Stdio::piped())
         .spawn()
         .expect("spawn");
-    let _ = child.stdin.take().expect("stdin").write_all(&vec![b'x'; 65537]);
+    let _ = child
+        .stdin
+        .take()
+        .expect("stdin")
+        .write_all(&vec![b'x'; 65537]);
     let output = child.wait_with_output().expect("wait");
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("64 KiB"));

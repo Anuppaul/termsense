@@ -29,10 +29,18 @@ pub struct Report {
     network_used: bool,
 }
 
-pub fn compare(bytes: &[u8]) -> Result<Report,String> {
-    if bytes.len() > 512 * 1024 { return Err("Verification input exceeds 512 KiB".into()); }
+pub fn compare(bytes: &[u8]) -> Result<Report, String> {
+    if bytes.len() > 512 * 1024 {
+        return Err("Verification input exceeds 512 KiB".into());
+    }
     let input: Input = serde_json::from_slice(bytes).map_err(|_| "Invalid verification schema")?;
-    if input.program.is_empty() || input.program.len() > 255 || !input.program.bytes().all(|b| b.is_ascii_alphanumeric() || b"._+-".contains(&b)) {
+    if input.program.is_empty()
+        || input.program.len() > 255
+        || !input
+            .program
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._+-".contains(&b))
+    {
         return Err("Expected a single program name".into());
     }
     for observation in [&input.before, &input.after] {
@@ -40,20 +48,44 @@ pub fn compare(bytes: &[u8]) -> Result<Report,String> {
             return Err("Invalid observation size or status".into());
         }
     }
-    let before = reasoning::analyze(&input.program, input.before.status, &input.before.stderr, input.before.complete, &[], false);
-    let after = reasoning::analyze(&input.program, input.after.status, &input.after.stderr, input.after.complete, &[], false);
+    let before = reasoning::analyze(
+        &input.program,
+        input.before.status,
+        &input.before.stderr,
+        input.before.complete,
+        &[],
+        false,
+    );
+    let after = reasoning::analyze(
+        &input.program,
+        input.after.status,
+        &input.after.stderr,
+        input.after.complete,
+        &[],
+        false,
+    );
     let outcome = if before.outcome != Outcome::PossibleIssue {
         "baseline_insufficient"
     } else if after.outcome == Outcome::Success {
         "successful_exit_observed_not_repair_proof"
-    } else if after.outcome == Outcome::PossibleIssue && before.selected_issue == after.selected_issue {
+    } else if after.outcome == Outcome::PossibleIssue
+        && before.selected_issue == after.selected_issue
+    {
         "same_symptom_observed"
     } else if after.outcome == Outcome::PossibleIssue {
         "different_symptom_observed"
     } else {
         "followup_insufficient"
     };
-    Ok(Report { schema_version: 1, before_issue: before.selected_issue, after_issue: after.selected_issue,
-        outcome, user_supplied_observations: true, repair_verified: false,
-        repair_executed: false, command_executed: false, network_used: false })
+    Ok(Report {
+        schema_version: 1,
+        before_issue: before.selected_issue,
+        after_issue: after.selected_issue,
+        outcome,
+        user_supplied_observations: true,
+        repair_verified: false,
+        repair_executed: false,
+        command_executed: false,
+        network_used: false,
+    })
 }

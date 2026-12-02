@@ -2,7 +2,7 @@
 use super::evidence::{normalize_with_limit, Evidence, MAX_RESPONSE};
 use super::research::Provider;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub const MAX_INPUT: usize = 2 * MAX_RESPONSE;
 const MAX_QUESTIONS: usize = 5;
@@ -20,6 +20,96 @@ struct Solution<'a> {
     question_url: &'a str,
     #[serde(flatten)]
     answer: &'a Evidence,
+    diagnostic_checks: Vec<DiagnosticCheck>,
+}
+
+#[derive(Serialize)]
+pub(super) struct DiagnosticCheck {
+    pub(super) command: String,
+    pub(super) purpose: &'static str,
+    requires_manual_review: bool,
+}
+
+#[derive(Serialize)]
+struct CorroboratedCheck<'a> {
+    command: &'a str,
+    sources: [&'a str; 2],
+}
+
+fn corroborate<'a>(solutions: &'a [Solution<'_>]) -> Vec<CorroboratedCheck<'a>> {
+    let mut by_command: BTreeMap<&str, Vec<(u64, u64, &str)>> = BTreeMap::new();
+    for solution in solutions {
+        let (Some(thread), Some(author)) = (solution.answer.question_id, solution.answer.author_id)
+        else {
+            continue;
+        };
+        for check in &solution.diagnostic_checks {
+            by_command.entry(&check.command).or_default().push((
+                thread,
+                author,
+                &solution.answer.url,
+            ));
+        }
+    }
+    by_command
+        .into_iter()
+        .filter_map(|(command, sources)| {
+            sources.iter().enumerate().find_map(|(index, first)| {
+                sources[index + 1..]
+                    .iter()
+                    .find(|second| first.0 != second.0 && first.1 != second.1)
+                    .map(|second| CorroboratedCheck {
+                        command,
+                        sources: [first.2, second.2],
+                    })
+            })
+        })
+        .collect()
+}
+
+pub(super) fn diagnostic_purpose(args: &[&str]) -> Option<&'static str> {
+    let package_name = |name: &str| {
+        !name.is_empty()
+            && name.len() <= 255
+            && name.as_bytes()[0].is_ascii_lowercase()
+            && name
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b".+-".contains(&b))
+    };
+    match args {
+        ["apt-cache", "policy"] => Some("Inspect configured APT sources and priorities."),
+        ["apt-cache", "policy", name] if package_name(name) => {
+            Some("Inspect the named APT package's installed version and candidate.")
+        }
+        ["df", "-h"] | ["df", "-h", "."] => Some("Inspect available space on the filesystem."),
+        ["df", "-i"] | ["df", "-i", "."] => Some("Inspect available filesystem inodes."),
+        ["uname", "-a"] => Some("Identify the running kernel and system architecture."),
+        _ => None,
+    }
+}
+
+pub(super) fn extract_checks(text: &str) -> Vec<DiagnosticCheck> {
+    let mut checks = Vec::new();
+    let mut seen = BTreeSet::new();
+    for line in text.lines() {
+        let line = line.trim();
+        let line = line.strip_prefix("$ ").unwrap_or(line);
+        let args: Vec<_> = line.split_ascii_whitespace().collect();
+        if let Some(purpose) = diagnostic_purpose(&args) {
+            let command = args.join(" ");
+            if seen.insert(command.clone()) {
+                checks.push(DiagnosticCheck {
+                    command,
+                    purpose,
+                    requires_manual_review: true,
+                });
+                if checks.len() == 4 {
+                    break;
+                }
+            }
+        }
+    }
+    checks
 }
 
 #[derive(Serialize)]
@@ -30,7 +120,8 @@ struct Discovery<'a> {
     followup_allowed: bool,
     backoff_seconds: Option<u64>,
     question_ids: Vec<u64>,
-    solutions: Vec<Solution<'a>>,
+    solutions: &'a [Solution<'a>],
+    corroborated_checks: Vec<CorroboratedCheck<'a>>,
 }
 
 pub fn discover(provider: Provider, query: &str, bytes: &[u8]) -> Result<String, String> {
@@ -43,8 +134,8 @@ pub fn discover(provider: Provider, query: &str, bytes: &[u8]) -> Result<String,
     if query.trim().is_empty() || query.len() > 512 || query.chars().any(char::is_control) {
         return Err("Invalid solution query".into());
     }
-    let input: Input = serde_json::from_slice(bytes)
-        .map_err(|_| "Invalid solution input schema".to_string())?;
+    let input: Input =
+        serde_json::from_slice(bytes).map_err(|_| "Invalid solution input schema".to_string())?;
     let qbytes = serde_json::to_vec(&input.questions).map_err(|e| e.to_string())?;
     let abytes = serde_json::to_vec(&input.answers).map_err(|e| e.to_string())?;
     let questions = normalize_with_limit(provider, &qbytes, Some(query), MAX_QUESTIONS)?;
@@ -74,10 +165,17 @@ pub fn discover(provider: Provider, query: &str, bytes: &[u8]) -> Result<String,
                 && answer.answer_id.is_some_and(|id| id > 0)
                 && !answer.evidence.trim().is_empty()
         });
-        let accepted = candidates.clone().find(|answer| answer.is_accepted == Some(true));
+        let accepted = candidates
+            .clone()
+            .find(|answer| answer.is_accepted == Some(true));
         let alternative = candidates
             .filter(|answer| answer.is_accepted != Some(true))
-            .max_by_key(|answer| (answer.score.unwrap_or(i64::MIN), std::cmp::Reverse(answer.answer_id)));
+            .max_by_key(|answer| {
+                (
+                    answer.score.unwrap_or(i64::MIN),
+                    std::cmp::Reverse(answer.answer_id),
+                )
+            });
         // Store indexes by ID rather than references while normalizing subsequent questions.
         for answer in accepted.into_iter().chain(alternative) {
             linked.push((id, answer.answer_id));
@@ -86,13 +184,19 @@ pub fn discover(provider: Provider, query: &str, bytes: &[u8]) -> Result<String,
     let mut solutions = Vec::new();
     for (id, answer_id) in linked {
         if let (Some(question), Some(answer)) = (
-            questions.results.iter().find(|q| q.question_id == Some(id) && q.source_type == "question"),
-            answers.results.iter().find(|a| a.question_id == Some(id) && a.answer_id == answer_id && a.source_type == "answer"),
+            questions
+                .results
+                .iter()
+                .find(|q| q.question_id == Some(id) && q.source_type == "question"),
+            answers.results.iter().find(|a| {
+                a.question_id == Some(id) && a.answer_id == answer_id && a.source_type == "answer"
+            }),
         ) {
             solutions.push(Solution {
                 question_title: &question.title,
                 question_url: &question.url,
                 answer,
+                diagnostic_checks: extract_checks(&answer.evidence),
             });
         }
     }
@@ -108,7 +212,8 @@ pub fn discover(provider: Provider, query: &str, bytes: &[u8]) -> Result<String,
         followup_allowed,
         backoff_seconds,
         question_ids,
-        solutions,
+        solutions: &solutions,
+        corroborated_checks: corroborate(&solutions),
     })
     .map_err(|e| e.to_string())
 }

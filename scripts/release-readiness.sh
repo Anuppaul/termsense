@@ -5,17 +5,24 @@ git diff --check
 git ls-files --error-unmatch Cargo.lock >/dev/null
 test -s LICENSE
 test -s CHANGELOG.md
+lock_before=$(sha256sum Cargo.lock)
 bash scripts/check-local.sh
-git diff --exit-code -- Cargo.lock
+[[ $(sha256sum Cargo.lock) == "$lock_before" ]]
 tmp="$(mktemp -d)"
 trap 'rm -rf -- "$tmp"' EXIT
-bash scripts/package-deb.sh --skip-build --output "$tmp"
+bash scripts/package-release.sh "$tmp/dist"
+(cd "$tmp/dist" && sha256sum -c SHA256SUMS)
 shopt -s nullglob
-packages=("$tmp"/*.deb)
+packages=("$tmp/dist"/*.deb)
 [[ ${#packages[@]} -eq 1 ]]
 dpkg-deb --extract "${packages[0]}" "$tmp/extracted"
 test -x "$tmp/extracted/usr/bin/termsense"
 test ! -e "$tmp/extracted/usr/share/termsense/default.conf"
+for shell in bash zsh fish; do
+  cmp "scripts/terminal-integration.$shell" "$tmp/extracted/usr/share/termsense/terminal-integration.$shell"
+done
+tar -xzf "$tmp/dist/"*.tar.gz -C "$tmp"
+cmp "$tmp/extracted/usr/bin/termsense" "$tmp"/termsense-*/termsense
 "$tmp/extracted/usr/bin/termsense" status
 printf '%s\n' 'E: Unable to locate package fixture' |
   "$tmp/extracted/usr/bin/termsense" diagnose apt --status 100 |

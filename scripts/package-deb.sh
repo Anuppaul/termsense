@@ -5,6 +5,7 @@ repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 output_dir="${TERMSENSE_DIST_DIR:-$repo_root/dist}"
 skip_build="${TERMSENSE_SKIP_BUILD:-0}"
 arch_override=""
+binary="${TERMSENSE_RELEASE_BINARY:-$repo_root/target/release/termsense}"
 
 usage() {
   cat <<'EOF'
@@ -59,7 +60,7 @@ command -v dpkg-deb >/dev/null 2>&1 || {
 cd "$repo_root"
 
 if [[ "$skip_build" == "1" ]]; then
-  [[ -x target/release/termsense ]] || {
+  [[ -x "$binary" ]] || {
     printf 'target/release/termsense not found; remove --skip-build or build first.\n' >&2
     exit 1
   }
@@ -104,16 +105,25 @@ fi
 stage="$(mktemp -d)"
 trap 'rm -rf -- "$stage"' EXIT
 
-mkdir -p "$stage/DEBIAN" "$stage/usr/bin" "$stage/usr/share/doc/termsense"
+mkdir -p "$stage/DEBIAN" "$stage/usr/bin" "$stage/usr/share/doc/termsense" "$stage/usr/share/termsense"
 
-install -m 0755 target/release/termsense "$stage/usr/bin/termsense"
+install -m 0755 "$binary" "$stage/usr/bin/termsense"
 install -m 0644 README.md "$stage/usr/share/doc/termsense/README.md"
 install -m 0644 CHANGELOG.md "$stage/usr/share/doc/termsense/CHANGELOG.md"
 install -m 0644 LICENSE "$stage/usr/share/doc/termsense/copyright"
+for shell in bash zsh fish; do
+  install -m 0644 "scripts/terminal-integration.$shell" "$stage/usr/share/termsense/terminal-integration.$shell"
+done
+deb_version=${version/-/\~}
+glibc=$(readelf --version-info "$binary" | awk '
+  { while (match($0, /GLIBC_[0-9]+(\.[0-9]+)+/)) {
+    print substr($0,RSTART+6,RLENGTH-6); $0=substr($0,RSTART+RLENGTH)
+  } }
+' | sort -Vu | tail -n 1)
 
 cat > "$stage/DEBIAN/control" <<EOF
 Package: termsense
-Version: $version
+Version: $deb_version
 Section: utils
 Priority: optional
 Architecture: $deb_arch
@@ -123,6 +133,7 @@ Description: Offline terminal error diagnosis for Linux
  Automatic capture and AI inference are under development.
 Homepage: https://github.com/Anuppaul/termsense
 EOF
+if [[ -n "$glibc" ]]; then printf 'Depends: libc6 (>= %s)\n' "$glibc" >> "$stage/DEBIAN/control"; fi
 
 mkdir -p "$output_dir"
 artifact="$output_dir/termsense_${version}_${deb_arch}.deb"

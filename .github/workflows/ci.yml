@@ -1,0 +1,62 @@
+name: Diagnostic CI
+
+on:
+  pull_request:
+  push:
+    branches: [main, feat/diagnostic-core]
+
+permissions:
+  contents: read
+
+jobs:
+  dependencies:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check RustSec advisories
+        run: |
+          cargo install cargo-audit --locked --version 0.23.0
+          cargo audit --deny warnings
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container: rust:bookworm@sha256:49b7b30d7c9511319995d1d5f6ad7a1859588064d6d8cb67dac487c548d71d86
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install verification tools
+        run: |
+          rustup component add rustfmt clippy
+          apt-get update
+          apt-get install -y --no-install-recommends zsh fish
+      - name: Verify source and packages
+        run: bash scripts/release-readiness.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: termsense-linux
+          path: target/release/termsense
+          if-no-files-found: error
+  runtime:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ['ubuntu:24.04', 'debian:12', 'fedora:43', 'archlinux:base']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: termsense-linux
+          path: artifact
+      - name: Check offline startup and diagnostics
+        shell: bash
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          chmod +x artifact/termsense
+          docker run --rm --network none \
+            -v "$PWD/artifact/termsense:/termsense:ro" \
+            -v "$PWD/scripts/runtime-smoke.sh:/runtime-smoke.sh:ro" \
+            --entrypoint /bin/bash "$IMAGE" /runtime-smoke.sh /termsense

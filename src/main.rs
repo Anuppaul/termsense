@@ -18,6 +18,9 @@ struct Cli {
 enum Command {
     /// Run one external command with opt-in local stderr diagnosis.
     Run {
+        /// Keep terminal descriptors intact and execute the application directly.
+        #[arg(long)]
+        passthrough: bool,
         #[arg(required = true, num_args = 1.., trailing_var_arg = true, allow_hyphen_values = true)]
         command: Vec<std::ffi::OsString>,
     },
@@ -57,6 +60,11 @@ enum Command {
         /// Explicit local reviewed-reference store to read.
         #[arg(long, requires = "local")]
         memory: Option<std::path::PathBuf>,
+        /// Use a pinned expanded model for optional local solution recall.
+        #[arg(long, requires_all = ["memory", "memory_model_sha256"])]
+        memory_model: Option<std::path::PathBuf>,
+        #[arg(long, requires = "memory_model")]
+        memory_model_sha256: Option<String>,
         #[arg(long)]
         model: Option<std::path::PathBuf>,
         #[arg(long, value_enum, default_value = "ask-ubuntu")]
@@ -86,6 +94,11 @@ enum Command {
         model: std::path::PathBuf,
         #[arg(long)]
         sha256: String,
+        /// Apply an experimental OOD calibration report bound to this model.
+        #[arg(long, requires = "calibration_sha256")]
+        calibration: Option<std::path::PathBuf>,
+        #[arg(long, requires = "calibration")]
+        calibration_sha256: Option<String>,
         #[arg(long)]
         incomplete: bool,
     },
@@ -120,10 +133,58 @@ enum Command {
         reviewed: bool,
         #[arg(long)]
         reject: bool,
+        /// Record an unsuccessful attempt based on this source for this issue.
+        #[arg(long, conflicts_with = "reject")]
+        failed: bool,
+        /// Record a user-observed successful attempt based on this source.
+        #[arg(long, conflicts_with_all = ["reject", "failed"])]
+        succeeded: bool,
+        /// Read a reviewed solution summary, steps, verification, and optional environment from JSON.
+        #[arg(long, conflicts_with_all = ["reject", "failed", "succeeded"])]
+        solution_stdin: bool,
+        /// Compare the saved solution digest before replacing its notes.
+        #[arg(long, requires = "solution_stdin")]
+        expect_solution_sha256: Option<String>,
     },
     /// Retrieve reviewed references from a local store.
     MemoryLookup {
         issue: String,
+        #[arg(long)]
+        store: std::path::PathBuf,
+        /// Compare saved solution context with a caller-supplied environment JSON on stdin.
+        #[arg(long)]
+        environment_stdin: bool,
+    },
+    /// Rank reviewed solutions by similarity to a supplied symptom using an explicit expanded model.
+    MemorySearch {
+        program: String,
+        #[arg(long)]
+        status: i32,
+        #[arg(long)]
+        store: std::path::PathBuf,
+        #[arg(long)]
+        model: std::path::PathBuf,
+        #[arg(long)]
+        sha256: String,
+        #[arg(long)]
+        incomplete: bool,
+    },
+    /// Copy a validated memory snapshot to a new private backup file.
+    MemoryBackup {
+        #[arg(long)]
+        store: std::path::PathBuf,
+        #[arg(long)]
+        output: std::path::PathBuf,
+    },
+    /// Recover a validated backup into a new private store.
+    MemoryRestore {
+        #[arg(long)]
+        backup: std::path::PathBuf,
+        #[arg(long)]
+        store: std::path::PathBuf,
+    },
+    /// Repack reviewed memory and remove unreferenced solution payloads.
+    MemoryCompact {
         #[arg(long)]
         store: std::path::PathBuf,
     },
@@ -188,19 +249,35 @@ enum Command {
         dpkg_status_stdin: bool,
     },
     /// Inspect a named executable candidate without running it.
-    SoftwareContext {
-        program: String,
-    },
+    SoftwareContext { program: String },
     /// Assess saved solution candidates against explicit or detected local system context.
     ResearchAssess {
-        #[arg(long, required_unless_present = "auto_context", conflicts_with = "auto_context")]
+        #[arg(
+            long,
+            required_unless_present = "auto_context",
+            conflicts_with = "auto_context"
+        )]
         os: Option<String>,
-        #[arg(long, required_unless_present = "auto_context", conflicts_with = "auto_context")]
+        #[arg(
+            long,
+            required_unless_present = "auto_context",
+            conflicts_with = "auto_context"
+        )]
         os_version: Option<String>,
         #[arg(long)]
         auto_context: bool,
         #[arg(long)]
         query: String,
+        /// Name of the executable whose installed release was verified.
+        #[arg(long, requires = "software_version")]
+        software: Option<String>,
+        #[arg(long, requires = "software")]
+        software_version: Option<String>,
+        /// Consult manually recorded source outcomes for the given issue.
+        #[arg(long, requires = "issue")]
+        memory: Option<std::path::PathBuf>,
+        #[arg(long, requires = "memory")]
+        issue: Option<String>,
     },
     /// Inspect bounded local Linux metadata without executing commands.
     SystemContext {
@@ -239,8 +316,17 @@ fn main() -> ExitCode {
 
 fn run(cli: Cli) -> Result<ExitCode, String> {
     match cli.command {
-        Command::Run { command } => {
-            return Ok(ExitCode::from(diagnosis::terminal_capture::run(&command)));
+        Command::Run {
+            command,
+            passthrough,
+        } => {
+            let status =
+                if passthrough || std::env::var("TERMSENSE_OUTPUT").as_deref() == Ok("quiet") {
+                    diagnosis::terminal_capture::run_passthrough(&command)
+                } else {
+                    diagnosis::terminal_capture::run(&command)
+                };
+            return Ok(ExitCode::from(status));
         }
         Command::Diagnose {
             program,
@@ -261,90 +347,293 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                 serde_json::to_string(&result).map_err(|e| e.to_string())?
             );
         }
-        Command::Analyze { program, status, incomplete, local_context } => {
+        Command::Analyze {
+            program,
+            status,
+            incomplete,
+            local_context,
+        } => {
             if !(0..=255).contains(&status) {
                 return Err("shell exit status must be between 0 and 255".into());
             }
             let output = read_diagnostic_input()?;
             let report = diagnosis::reasoning::analyze(
-                &program, status, &output, !incomplete, &[], local_context,
+                &program,
+                status,
+                &output,
+                !incomplete,
+                &[],
+                local_context,
             );
-            println!("{}", serde_json::to_string(&report).map_err(|e| e.to_string())?);
+            println!(
+                "{}",
+                serde_json::to_string(&report).map_err(|e| e.to_string())?
+            );
         }
-        Command::Troubleshoot { program, status, incomplete, local, approve_probes, memory, model, provider, approve_query, arguments } => {
+        Command::Troubleshoot {
+            program,
+            status,
+            incomplete,
+            local,
+            approve_probes,
+            memory,
+            memory_model,
+            memory_model_sha256,
+            model,
+            provider,
+            approve_query,
+            arguments,
+        } => {
             if !(0..=255).contains(&status) {
                 return Err("shell exit status must be between 0 and 255".into());
             }
             let output = read_diagnostic_input()?;
-            let report = diagnosis::troubleshoot::run(&program, status, &output, !incomplete, &arguments,
-                diagnosis::troubleshoot::Options { model: model.as_deref(), local, approve_probes, memory: memory.as_deref(), provider, approved_query: approve_query.as_deref() });
-            println!("{}", serde_json::to_string(&report).map_err(|e| e.to_string())?);
+            let report = diagnosis::troubleshoot::run(
+                &program,
+                status,
+                &output,
+                !incomplete,
+                &arguments,
+                diagnosis::troubleshoot::Options {
+                    model: model.as_deref(),
+                    local,
+                    approve_probes,
+                    memory: memory.as_deref(),
+                    memory_model: memory_model.as_deref().zip(memory_model_sha256.as_deref()),
+                    provider,
+                    approved_query: approve_query.as_deref(),
+                },
+            );
+            println!(
+                "{}",
+                serde_json::to_string(&report).map_err(|e| e.to_string())?
+            );
         }
-        Command::NeuralExpanded { program, status, model, sha256, incomplete } => {
+        Command::NeuralExpanded {
+            program,
+            status,
+            model,
+            sha256,
+            calibration,
+            calibration_sha256,
+            incomplete,
+        } => {
             if !(0..=255).contains(&status) {
                 return Err("shell exit status must be between 0 and 255".into());
             }
             let output = read_diagnostic_input()?;
             let model = diagnosis::neural::Model::load_expanded(&model, &sha256)?;
-            let report = model.predict(&program, status, &output, !incomplete);
-            let decision = diagnosis::expanded_gate::assess(&program, status, &output, !incomplete, &report)?;
+            let (report, embedding) =
+                model.predict_with_embedding(&program, status, &output, !incomplete);
+            let mut decision =
+                diagnosis::expanded_gate::assess(&program, status, &output, !incomplete, &report)?;
             let mut value = serde_json::to_value(&report).map_err(|e| e.to_string())?;
+            if let Some((path, pin)) = calibration.zip(calibration_sha256) {
+                let calibration =
+                    diagnosis::neural_ood::Calibration::load(&path, &pin, &sha256, &model)?;
+                let assessment = calibration.restrict(&mut decision, &report, &embedding);
+                value["ood"] = serde_json::to_value(assessment).map_err(|e| e.to_string())?;
+            }
             value["consensus"] = serde_json::to_value(decision).map_err(|e| e.to_string())?;
-            println!("{}", serde_json::to_string(&value).map_err(|e| e.to_string())?);
+            println!(
+                "{}",
+                serde_json::to_string(&value).map_err(|e| e.to_string())?
+            );
         }
-        Command::NeuralPredict { program, status, model, incomplete } => {
+        Command::NeuralPredict {
+            program,
+            status,
+            model,
+            incomplete,
+        } => {
             if !(0..=255).contains(&status) {
                 return Err("shell exit status must be between 0 and 255".into());
             }
             let output = read_diagnostic_input()?;
             let model = diagnosis::neural::Model::load(&model)?;
             let report = model.predict(&program, status, &output, !incomplete);
-            println!("{}", serde_json::to_string(&report).map_err(|e| e.to_string())?);
+            println!(
+                "{}",
+                serde_json::to_string(&report).map_err(|e| e.to_string())?
+            );
         }
-        Command::Investigate { program, status, incomplete, arguments } => {
+        Command::Investigate {
+            program,
+            status,
+            incomplete,
+            arguments,
+        } => {
             if !(0..=255).contains(&status) {
                 return Err("shell exit status must be between 0 and 255".into());
             }
             let output = read_diagnostic_input()?;
-            let report = diagnosis::local_snapshot::inspect(&program, status, &output, !incomplete, &arguments);
-            println!("{}", serde_json::to_string(&report).map_err(|e| e.to_string())?);
+            let report = diagnosis::local_snapshot::inspect(
+                &program,
+                status,
+                &output,
+                !incomplete,
+                &arguments,
+            );
+            println!(
+                "{}",
+                serde_json::to_string(&report).map_err(|e| e.to_string())?
+            );
         }
-        Command::HybridAnalyze { program, status, model, incomplete } => {
+        Command::HybridAnalyze {
+            program,
+            status,
+            model,
+            incomplete,
+        } => {
             if !(0..=255).contains(&status) {
                 return Err("shell exit status must be between 0 and 255".into());
             }
             let output = read_diagnostic_input()?;
-            let report = diagnosis::hybrid::analyze(&program, status, &output, !incomplete, model.as_deref())?;
-            println!("{}", serde_json::to_string(&report).map_err(|e| e.to_string())?);
+            let report = diagnosis::hybrid::analyze(
+                &program,
+                status,
+                &output,
+                !incomplete,
+                model.as_deref(),
+            )?;
+            println!(
+                "{}",
+                serde_json::to_string(&report).map_err(|e| e.to_string())?
+            );
         }
-        Command::MemoryRecord { issue, source, store, reviewed, reject } => {
-            if !reviewed { return Err("Explicit review required".into()); }
-            let report = diagnosis::memory::record(&store, &issue, &source, reject)?;
-            println!("{}", serde_json::to_string(&report).map_err(|e| e.to_string())?);
+        Command::MemoryRecord {
+            issue,
+            source,
+            store,
+            reviewed,
+            reject,
+            failed,
+            succeeded,
+            solution_stdin,
+            expect_solution_sha256,
+        } => {
+            if !reviewed {
+                return Err("Explicit review required".into());
+            }
+            let disposition = match (failed, succeeded, reject) {
+                (true, _, _) => diagnosis::memory::Disposition::FailedSolution,
+                (_, true, _) => diagnosis::memory::Disposition::SuccessfulSolution,
+                (_, _, true) => diagnosis::memory::Disposition::RejectedReference,
+                _ => diagnosis::memory::Disposition::ReviewedReference,
+            };
+            let solution = if solution_stdin {
+                Some(diagnosis::memory::Solution::from_json(
+                    &read_memory_input()?
+                )?)
+            } else {
+                None
+            };
+            let report = diagnosis::memory::record(
+                &store,
+                &issue,
+                &source,
+                disposition,
+                solution,
+                expect_solution_sha256.as_deref(),
+            )?;
+            println!(
+                "{}",
+                serde_json::to_string(&report).map_err(|e| e.to_string())?
+            );
         }
-        Command::MemoryLookup { issue, store } => {
-            let report = diagnosis::memory::lookup(&store, &issue)?;
-            println!("{}", serde_json::to_string(&report).map_err(|e| e.to_string())?);
+        Command::MemoryLookup {
+            issue,
+            store,
+            environment_stdin,
+        } => {
+            let mut report = diagnosis::memory::lookup(&store, &issue)?;
+            if environment_stdin {
+                report.assess_environment(&diagnosis::memory::Environment::from_json(
+                    &read_memory_input()?,
+                )?);
+            }
+            println!(
+                "{}",
+                serde_json::to_string(&report).map_err(|e| e.to_string())?
+            );
+        }
+        Command::MemorySearch {
+            program,
+            status,
+            store,
+            model,
+            sha256,
+            incomplete,
+        } => {
+            if !(0..=255).contains(&status) {
+                return Err("shell exit status must be between 0 and 255".into());
+            }
+            let output = read_diagnostic_input()?;
+            let model = diagnosis::neural::Model::load_expanded(&model, &sha256)?;
+            let report =
+                diagnosis::memory::search(&store, &model, &program, status, &output, !incomplete)?;
+            println!(
+                "{}",
+                serde_json::to_string(&report).map_err(|e| e.to_string())?
+            );
+        }
+        Command::MemoryBackup { store, output } => {
+            let stored_entries = diagnosis::memory::copy_store(&store, &output)?;
+            println!(
+                "{}",
+                serde_json::json!({ "stored_entries": stored_entries })
+            );
+        }
+        Command::MemoryRestore { backup, store } => {
+            let stored_entries = diagnosis::memory::copy_store(&backup, &store)?;
+            println!(
+                "{}",
+                serde_json::json!({ "stored_entries": stored_entries })
+            );
+        }
+        Command::MemoryCompact { store } => {
+            let stored_entries = diagnosis::memory::compact_store(&store)?;
+            println!(
+                "{}",
+                serde_json::json!({ "stored_entries": stored_entries })
+            );
         }
         Command::VerifyOutcome => {
             use std::io::Read;
             let mut bytes = Vec::new();
-            std::io::stdin().lock().take(512 * 1024 + 1).read_to_end(&mut bytes)
+            std::io::stdin()
+                .lock()
+                .take(512 * 1024 + 1)
+                .read_to_end(&mut bytes)
                 .map_err(|_| "Unable to read verification input")?;
             let report = diagnosis::verification::compare(&bytes)?;
-            println!("{}", serde_json::to_string(&report).map_err(|e| e.to_string())?);
+            println!(
+                "{}",
+                serde_json::to_string(&report).map_err(|e| e.to_string())?
+            );
         }
         Command::KnowledgeAudit => {
             let report = diagnosis::draft_knowledge::audit()?;
-            println!("{}", serde_json::to_string(&report).map_err(|e| e.to_string())?);
+            println!(
+                "{}",
+                serde_json::to_string(&report).map_err(|e| e.to_string())?
+            );
         }
-        Command::DraftRetrieve { program, status, incomplete } => {
+        Command::DraftRetrieve {
+            program,
+            status,
+            incomplete,
+        } => {
             if !(0..=255).contains(&status) {
                 return Err("shell exit status must be between 0 and 255".into());
             }
             let output = read_diagnostic_input()?;
-            let report = diagnosis::draft_knowledge::retrieve(&program, status, &output, !incomplete)?;
-            println!("{}", serde_json::to_string(&report).map_err(|e| e.to_string())?);
+            let report =
+                diagnosis::draft_knowledge::retrieve(&program, status, &output, !incomplete)?;
+            println!(
+                "{}",
+                serde_json::to_string(&report).map_err(|e| e.to_string())?
+            );
         }
         Command::Retrieve { program } => {
             let output = read_diagnostic_input()?;
@@ -376,7 +665,10 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                 } else {
                     diagnosis::research::execute_solutions(provider, &request)?
                 };
-                println!("{}", serde_json::to_string(&report).map_err(|e| e.to_string())?);
+                println!(
+                    "{}",
+                    serde_json::to_string(&report).map_err(|e| e.to_string())?
+                );
             } else if dry_run {
                 println!(
                     "{}",
@@ -412,9 +704,15 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                 .take((diagnosis::solutions::MAX_INPUT + 1) as u64)
                 .read_to_end(&mut bytes)
                 .map_err(|_| "Unable to read solution input".to_string())?;
-            println!("{}", diagnosis::solutions::discover(provider, &query, &bytes)?);
+            println!(
+                "{}",
+                diagnosis::solutions::discover(provider, &query, &bytes)?
+            );
         }
-        Command::PackageContext { package, dpkg_status_stdin } => {
+        Command::PackageContext {
+            package,
+            dpkg_status_stdin,
+        } => {
             let report = diagnosis::package_context::inspect(&package, dpkg_status_stdin)?;
             println!(
                 "{}",
@@ -423,22 +721,32 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
         }
         Command::SoftwareContext { program } => {
             let report = diagnosis::software_context::inspect(&program)?;
-            println!("{}", serde_json::to_string(&report).map_err(|e| e.to_string())?);
+            println!(
+                "{}",
+                serde_json::to_string(&report).map_err(|e| e.to_string())?
+            );
         }
-        Command::ResearchAssess { os, os_version, auto_context, query } => {
+        Command::ResearchAssess {
+            os,
+            os_version,
+            auto_context,
+            query,
+            software,
+            software_version,
+            memory,
+            issue,
+        } => {
             let (os, os_version, source) = if auto_context {
                 let local = diagnosis::system_context::local()?;
                 (
-                    local.os.ok_or("Local OS is unknown; supply explicit context")?,
-                    local.os_version.ok_or("Local OS version is unknown; supply explicit context")?,
+                    local
+                        .os
+                        .ok_or("Local OS is unknown; supply explicit context")?,
+                    local.os_version,
                     "local",
                 )
             } else {
-                (
-                    os.ok_or("Missing --os")?,
-                    os_version.ok_or("Missing --os-version")?,
-                    "explicit",
-                )
+                (os.ok_or("Missing --os")?, os_version, "explicit")
             };
             use std::io::Read;
             let mut bytes = Vec::new();
@@ -447,10 +755,24 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                 .take((diagnosis::context::MAX_INPUT + 1) as u64)
                 .read_to_end(&mut bytes)
                 .map_err(|_| "Unable to read assessment input".to_string())?;
-            let report = diagnosis::context::assess(&os, &os_version, &query, &bytes)?;
+            let installed = software.as_deref().zip(software_version.as_deref());
+            let mut report = diagnosis::context::assess_with_version(
+                &os,
+                os_version.as_deref(),
+                &query,
+                &bytes,
+                installed,
+            )?;
+            if let Some((path, issue)) = memory.as_deref().zip(issue.as_deref()) {
+                let history = diagnosis::memory::lookup(path, issue)?;
+                report.apply_failed_sources(&history.failed_source_links);
+            }
             let mut value = serde_json::to_value(report).map_err(|e| e.to_string())?;
             value["context_source"] = serde_json::json!(source);
-            println!("{}", serde_json::to_string(&value).map_err(|e| e.to_string())?);
+            println!(
+                "{}",
+                serde_json::to_string(&value).map_err(|e| e.to_string())?
+            );
         }
         Command::SystemContext { os_release_stdin } => {
             let context = if os_release_stdin {
@@ -471,7 +793,11 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             );
         }
         Command::ModelRegistry => {
-            println!("{}", serde_json::to_string(&diagnosis::model_registry::inventory()).map_err(|e| e.to_string())?);
+            println!(
+                "{}",
+                serde_json::to_string(&diagnosis::model_registry::inventory())
+                    .map_err(|e| e.to_string())?
+            );
         }
         Command::Status => {
             println!("TermSense {}", env!("CARGO_PKG_VERSION"));
@@ -484,10 +810,12 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             println!("web research: live HTTPS (opt-in)");
             println!("network required: no");
             println!("explicit command capture: available (termsense run -- COMMAND)");
-            println!("automatic capture: selective opt-in Bash integration (source checkout)");
+            println!("shell integration: selective Bash capture; explicit Zsh and Fish capture");
             println!("universal automatic stderr capture: unavailable");
-            println!("AI inference: experimental native CPU V1 (neural-predict, explicit model)");
-            println!("hybrid comparison: experimental (hybrid-analyze); production override disabled");
+            println!("AI inference: experimental native CPU V1 and V2; explicit models and optional V2 calibration");
+            println!(
+                "hybrid comparison: experimental (hybrid-analyze); production override disabled"
+            );
         }
         Command::Doctor => {
             println!("TermSense doctor");
@@ -496,6 +824,17 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
         }
     }
     Ok(ExitCode::SUCCESS)
+}
+
+fn read_memory_input() -> Result<Vec<u8>, String> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    std::io::stdin()
+        .lock()
+        .take(diagnosis::memory::MAX_SOLUTION_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| "Cannot read memory input")?;
+    Ok(bytes)
 }
 
 fn read_diagnostic_input() -> Result<String, String> {

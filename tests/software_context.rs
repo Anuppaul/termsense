@@ -120,12 +120,14 @@ fn valid_symlink_is_detected_without_execution() {
 fn relative_path_entries_are_not_trusted() {
     let fixture = Fixture::new();
     fixture.file("sample-tool", 0o755, "#!/bin/sh\nexit 0\n");
-    let value = json(binary()
-        .args(["software-context", "sample-tool"])
-        .current_dir(&fixture.0)
-        .env("PATH", ".:")
-        .output()
-        .expect("inspect"));
+    let value = json(
+        binary()
+            .args(["software-context", "sample-tool"])
+            .current_dir(&fixture.0)
+            .env("PATH", ".:")
+            .output()
+            .expect("inspect"),
+    );
     assert_ne!(value["resolution"], "executable_candidate");
 }
 
@@ -141,19 +143,30 @@ fn private_path_is_not_exported_by_default() {
     let fixture = Fixture::new();
     fixture.file("sample-tool", 0o755, "#!/bin/sh\nexit 0\n");
     let value = json(inspect("sample-tool", &fixture.0));
-    assert!(!value.to_string().contains(&fixture.0.to_string_lossy().to_string()));
+    assert!(!value
+        .to_string()
+        .contains(&fixture.0.to_string_lossy().to_string()));
 }
 
 #[test]
 fn automatic_assessment_context_is_local() {
     let mut child = binary()
-        .args(["research-assess", "--auto-context", "--query", "apt unable to locate package"])
+        .args([
+            "research-assess",
+            "--auto-context",
+            "--query",
+            "apt unable to locate package",
+        ])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .expect("assessment");
-    let _ = child.stdin.take().expect("stdin").write_all(br#"{"solutions":[]}"#);
+    let _ = child
+        .stdin
+        .take()
+        .expect("stdin")
+        .write_all(br#"{"solutions":[]}"#);
     let value = json(child.wait_with_output().expect("wait"));
     assert_eq!(value["context_source"], "local");
     assert_eq!(value["network_used"], false);
@@ -164,7 +177,16 @@ fn automatic_assessment_context_is_local() {
 #[test]
 fn automatic_and_explicit_context_cannot_be_mixed() {
     let output = binary()
-        .args(["research-assess", "--auto-context", "--os", "ubuntu", "--os-version", "26.04", "--query", "apt error"])
+        .args([
+            "research-assess",
+            "--auto-context",
+            "--os",
+            "ubuntu",
+            "--os-version",
+            "26.04",
+            "--query",
+            "apt error",
+        ])
         .stdin(Stdio::null())
         .output()
         .expect("assessment");

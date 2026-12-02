@@ -11,6 +11,7 @@ from pathlib import Path
 
 import numpy as np
 import train_termsense as core
+from independent_dataset import record_source_group
 
 ROOT = Path(__file__).resolve().parents[2]
 UNKNOWN = "__unknown__"
@@ -25,7 +26,7 @@ def key(program, text):
     return program, " ".join(text.lower().split())
 
 
-def build(entries, signatures):
+def build(entries, signatures, examples=()):
     rows = {}
     conflicts = set()
 
@@ -34,6 +35,14 @@ def build(entries, signatures):
         if k in rows and rows[k][2] != label:
             conflicts.add(k)
         rows[k] = (program, text, label, assertion)
+
+    def add_positive(program, message, label):
+        add(program, message, label, 1)
+        add(program, f"{program}: {message}", label, 1)
+        add(program, f"error: {message}", label, 1)
+        add(program, f"Example: {message}", UNKNOWN, 0)
+        add(program, f"{message} was not observed", UNKNOWN, 0)
+        add(program, f"Previously {message} was resolved", UNKNOWN, 0)
 
     for entry in entries:
         sig = signatures.get(entry["id"])
@@ -44,17 +53,21 @@ def build(entries, signatures):
                 message = " ".join([pattern, *[p for p in sig["requires"] if p not in pattern]])
                 if any(p in message for p in sig["excludes"]):
                     continue
-                add(program, message, entry["id"], 1)
-                add(program, f"{program}: {message}", entry["id"], 1)
-                add(program, f"Example: {message}", UNKNOWN, 0)
-                add(program, f"{message} was not observed", UNKNOWN, 0)
-                add(program, f"Previously {message} was resolved", UNKNOWN, 0)
+                add_positive(program, message, entry["id"])
+
+    scopes = {entry["id"]: set(entry["programs"]) for entry in entries}
+    for example in examples:
+        program, message, label = (example[k] for k in ("program", "text", "label"))
+        if program not in scopes.get(label, set()) or not message.strip() or not message.isascii():
+            raise ValueError("Invalid synthetic training example")
+        add_positive(program, message, label)
     return {k: r for k, r in rows.items() if k not in conflicts}
 
 
 def reviewed(path, entries):
     rows = {p: [] for p in SPLITS}
     groups = {}
+    sources = {}
     seen = set()
     feature_partitions = {}
     scopes = {e["id"]: set(e["programs"]) for e in entries}
@@ -79,6 +92,7 @@ def reviewed(path, entries):
         seen.add(k)
         if groups.setdefault(r["group"], split) != split:
             raise ValueError("Group leakage across splits")
+        record_source_group(sources, r, split)
         feature_key = tuple(int(i) for i in core.features(p, text))
         if not feature_key:
             raise ValueError("Empty feature vector")
@@ -145,13 +159,16 @@ def main():
         parser.error("epochs must be 1..100")
     catalog = ROOT / "benchmarks/diagnosis/data/knowledge-draft-v2.json"
     entries = read_json(catalog)["entries"]
-    sigs = {s["id"]: s for s in read_json(ROOT / "knowledge/draft-signatures-v1.json")["entries"]}
+    signature_path = ROOT / "knowledge/draft-signatures-v1.json"
+    sigs = {s["id"]: s for s in read_json(signature_path)["entries"]}
     labels = [UNKNOWN] + sorted(e["id"] for e in entries)
     if len(labels) != 123 or len(set(labels)) != 123:
         raise ValueError("Expected 122 unique taxonomy labels")
     scopes = {e["id"]: set(e["programs"]) for e in entries}
     splits = reviewed(args.reviewed_split, entries)
-    synthetic = build(entries, sigs)
+    example_path = catalog.with_name("expanded-training-examples.json")
+    examples = read_json(example_path)
+    synthetic = build(entries, sigs, examples)
     holdout = {key(p,t) for split in ("calibration","validation") for p,t,_,_ in splits[split]}
     held_features = {tuple(int(i) for i in core.features(p,t))
                      for split in ("calibration","validation") for p,t,_,_ in splits[split]}
@@ -180,14 +197,16 @@ def main():
     metadata = dict(format="TSNV2F32", labels=labels, buckets=core.BUCKETS, width=core.WIDTH,
                     sha256=hashlib.sha256(artifact.read_bytes()).hexdigest(),
                     catalog_sha256=hashlib.sha256(catalog.read_bytes()).hexdigest(),
+                    signatures_sha256=hashlib.sha256(signature_path.read_bytes()).hexdigest(),
+                    synthetic_examples_sha256=hashlib.sha256(example_path.read_bytes()).hexdigest(),
                     parameter_count=sum(p.size for p in params), bytes=artifact.stat().st_size,
-                    training_rows=len(rows), training_seconds=elapsed,
+                    training_rows=len(rows), training_seconds=elapsed, epochs=args.epochs,
                     reviewed_split_sha256=hashlib.sha256(args.reviewed_split.read_bytes()).hexdigest() if args.reviewed_split else None,
                     synthetic_rows_excluded=len(synthetic)-sum(k in train for k in synthetic), trained_labels=len(coverage),
                     unsupported_labels=sorted(set(labels[1:])-set(coverage)),
                     gate=gate, calibration=measure(cal,gate), validation=measure(val,gate),
                     production_approved=False, independent_validation_claimed=False,
-                    limitation="Draft signature-derived training; reviewed input may still share source patterns. No runtime promotion.")
+                    limitation="Draft signatures and authored synthetic examples; no runtime promotion or independent accuracy claim.")
     with os.fdopen(os.open(args.output/"report.json", os.O_CREAT|os.O_EXCL|os.O_WRONLY, 0o600),"w") as f:
         json.dump(metadata,f,indent=2)
     print(json.dumps(metadata,indent=2))

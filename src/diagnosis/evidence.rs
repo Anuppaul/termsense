@@ -39,6 +39,7 @@ struct Item {
 struct Author {
     display_name: Option<String>,
     login: Option<String>,
+    user_id: Option<u64>,
 }
 
 #[derive(Serialize)]
@@ -55,6 +56,8 @@ pub(super) struct Evidence {
     search_score: Option<f64>,
     last_activity_unix: Option<u64>,
     author: Option<String>,
+    #[serde(skip)]
+    pub(super) author_id: Option<u64>,
     content_license: Option<String>,
     state: Option<String>,
 }
@@ -81,6 +84,7 @@ impl Report {
 
 fn safe_url(url: &str, host: &str) -> bool {
     if url.len() > 2048
+        || !url.is_ascii()
         || url.chars().any(|c| c.is_control() || c.is_whitespace())
         || url.contains('\\')
     {
@@ -102,17 +106,20 @@ fn relevance(query: &str, item: &Evidence) -> usize {
     words
         .iter()
         .map(|word| {
-            usize::from(title.split(|c: char| !c.is_alphanumeric()).any(|w| w == word.as_str())) * 3
-                + usize::from(body.split(|c: char| !c.is_alphanumeric()).any(|w| w == word.as_str()))
+            usize::from(
+                title
+                    .split(|c: char| !c.is_alphanumeric())
+                    .any(|w| w == word.as_str()),
+            ) * 3
+                + usize::from(
+                    body.split(|c: char| !c.is_alphanumeric())
+                        .any(|w| w == word.as_str()),
+                )
         })
         .sum()
 }
 
-pub fn normalize(
-    provider: Provider,
-    bytes: &[u8],
-    query: Option<&str>,
-) -> Result<Report, String> {
+pub fn normalize(provider: Provider, bytes: &[u8], query: Option<&str>) -> Result<Report, String> {
     normalize_with_limit(provider, bytes, query, MAX_RESULTS)
 }
 
@@ -187,7 +194,12 @@ pub(super) fn normalize_with_limit(
         } else {
             clean(&html_text(item.body.as_deref().unwrap_or("")), 4000, true)
         };
-        let author = item.owner.or(item.user).and_then(|author| {
+        let owner = item.owner.or(item.user);
+        let author_id = owner
+            .as_ref()
+            .and_then(|author| author.user_id)
+            .filter(|id| *id > 0);
+        let author = owner.and_then(|author| {
             author.display_name.or(author.login).map(|name| {
                 let name = if github { name } else { decode(&name) };
                 clean(&name, 200, false)
@@ -214,6 +226,7 @@ pub(super) fn normalize_with_limit(
             },
             last_activity_unix: item.last_activity_date,
             author,
+            author_id,
             content_license: item.content_license.map(|s| clean(&s, 100, false)),
             state: item.state.map(|s| clean(&s, 50, false)),
         });

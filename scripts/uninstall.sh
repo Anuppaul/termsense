@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+source "$repo_root/scripts/shell-migration.sh"
+
 prefix="${TERMSENSE_PREFIX:-$HOME/.local}"
 bashrc="${TERMSENSE_BASHRC:-$HOME/.bashrc}"
 purge=0
@@ -45,28 +48,35 @@ while (($#)); do
   esac
 done
 
-binary="$prefix/bin/termsense"
-rm -f -- "$binary"
-
-if [[ -f "$bashrc" ]]; then
-  temp="$(mktemp)"
-  trap 'rm -f -- "$temp"' EXIT
-  awk '
-    BEGIN { managed = 0 }
-    /^# >>> termsense >>>$/ { managed = 1; next }
-    /^# <<< termsense <<</ { managed = 0; next }
-    managed == 0 { print }
-  ' "$bashrc" > "$temp"
-  chmod --reference="$bashrc" "$temp" 2>/dev/null || true
-  mv "$temp" "$bashrc"
-  trap - EXIT
+if (( purge )); then
+  roots=("${XDG_CACHE_HOME:-$HOME/.cache}" "${XDG_STATE_HOME:-$HOME/.local/state}" "${XDG_CONFIG_HOME:-$HOME/.config}")
+  for root in "${roots[@]}"; do
+    if [[ "$root" != /* || "$(realpath -m -- "$root")" == / ]]; then
+      printf 'Purge requires absolute, non-root cache, state, and config directories.\n' >&2
+      exit 2
+    fi
+    target=$(realpath -m -- "$root/termsense")
+    if [[ "$repo_root" == "$target" || "$repo_root" == "$target/"* ]]; then
+      printf 'Purge target contains the source checkout.\n' >&2
+      exit 2
+    fi
+  done
 fi
 
+share="$prefix/share/termsense"
+[[ ! -L "$share" ]] || { printf 'Cannot uninstall shell adapters through a symlink.\n' >&2; exit 1; }
+termsense_migrate_bashrc "$bashrc"
+binary="$prefix/bin/termsense"
+rm -f -- "$binary" "$binary.previous"
+for shell in bash zsh fish; do
+  rm -f -- "$share/terminal-integration.$shell"
+done
+rmdir -- "$share" 2>/dev/null || true
+
 if (( purge )); then
-  cache_root="${XDG_CACHE_HOME:-$HOME/.cache}"
-  state_root="${XDG_STATE_HOME:-$HOME/.local/state}"
-  config_root="${XDG_CONFIG_HOME:-$HOME/.config}"
-  rm -rf -- "$cache_root/termsense" "$state_root/termsense" "$config_root/termsense"
+  for root in "${roots[@]}"; do
+    rm -rf -- "$root/termsense"
+  done
 fi
 
 printf 'TermSense binary removed: %s\n' "$binary"

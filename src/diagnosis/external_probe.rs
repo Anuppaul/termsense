@@ -1,6 +1,6 @@
 //! Explicitly authorized fixed system probes. No shell or user-provided argv.
 use serde::Serialize;
-use std::io::{Read, ErrorKind};
+use std::io::{ErrorKind, Read};
 use std::os::fd::AsRawFd;
 use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
@@ -31,33 +31,55 @@ fn spec(program: &str) -> Option<(&'static str, &'static [&'static str])> {
 }
 
 fn bounded(path: &str, args: &[&str]) -> Result<Vec<u8>, &'static str> {
-    let mut child = Command::new(path).args(args).env_clear()
-        .env("PATH", "/usr/bin:/bin").env("LC_ALL", "C")
-        .current_dir("/").stdin(Stdio::null()).stderr(Stdio::null())
-        .stdout(Stdio::piped()).process_group(0).spawn().map_err(|_| "unavailable")?;
+    let mut child = Command::new(path)
+        .args(args)
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .env("LC_ALL", "C")
+        .current_dir("/")
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .stdout(Stdio::piped())
+        .process_group(0)
+        .spawn()
+        .map_err(|_| "unavailable")?;
     let mut stdout = child.stdout.take().expect("piped stdout");
     let fd = stdout.as_raw_fd();
     // SAFETY: fd belongs to stdout; fcntl does not transfer its ownership.
     let flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
-    let nonblocking = flags >= 0 && unsafe { libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK) } >= 0;
+    let nonblocking =
+        flags >= 0 && unsafe { libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK) } >= 0;
     let start = Instant::now();
     let mut bytes = Vec::new();
     let mut buf = [0u8; 1024];
-    let result = if !nonblocking { Err("io_error") } else {
+    let result = if !nonblocking {
+        Err("io_error")
+    } else {
         loop {
-            if start.elapsed() >= TIMEOUT { break Err("timeout"); }
+            if start.elapsed() >= TIMEOUT {
+                break Err("timeout");
+            }
             match stdout.read(&mut buf) {
                 Ok(n) if n > 0 => {
-                    if bytes.len()+n > LIMIT { break Err("output_limit"); }
+                    if bytes.len() + n > LIMIT {
+                        break Err("output_limit");
+                    }
                     bytes.extend_from_slice(&buf[..n]);
                     continue;
                 }
                 Ok(_) => match child.try_wait() {
-                    Ok(Some(status)) => break if status.success() { Ok(bytes) } else { Err("nonzero_exit") },
-                    Ok(None) => {},
+                    Ok(Some(status)) => {
+                        break if status.success() {
+                            Ok(bytes)
+                        } else {
+                            Err("nonzero_exit")
+                        }
+                    }
+                    Ok(None) => {}
                     Err(_) => break Err("io_error"),
                 },
-                Err(e) if e.kind() == ErrorKind::WouldBlock || e.kind() == ErrorKind::Interrupted => {},
+                Err(e)
+                    if e.kind() == ErrorKind::WouldBlock || e.kind() == ErrorKind::Interrupted => {}
                 Err(_) => break Err("io_error"),
             }
             std::thread::sleep(Duration::from_millis(5));
@@ -67,7 +89,9 @@ fn bounded(path: &str, args: &[&str]) -> Result<Vec<u8>, &'static str> {
         // The child is in its own process group. No shell or arbitrary command
         // is accepted. Kill the group before reaping the direct child.
         // SAFETY: pid was returned by spawn and fits Linux pid_t.
-        unsafe { libc::kill(-(child.id() as libc::pid_t), libc::SIGKILL); }
+        unsafe {
+            libc::kill(-(child.id() as libc::pid_t), libc::SIGKILL);
+        }
         let _ = child.kill();
         let _ = child.wait();
     }
@@ -85,23 +109,32 @@ fn version(program: &str, bytes: &[u8]) -> Option<String> {
         "systemctl" => "systemd ",
         _ => return None,
     };
-    let token = line.strip_prefix(prefix)?.split_whitespace().next()?.trim_end_matches(',');
-    if token.is_empty() || token.len() > 64 || !token.as_bytes()[0].is_ascii_digit()
-        || !token.bytes().all(|b| b.is_ascii_alphanumeric() || b".+-~:".contains(&b)) {
+    let token = line
+        .strip_prefix(prefix)?
+        .split_whitespace()
+        .next()?
+        .trim_end_matches(',');
+    if token.is_empty()
+        || token.len() > 64
+        || !token.as_bytes()[0].is_ascii_digit()
+        || !token
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b".+-~:".contains(&b))
+    {
         return None;
     }
     Some(token.to_owned())
 }
 
 pub fn inspect(program: &str) -> Option<Evidence> {
-    let (path,args) = spec(program)?;
-    let result = bounded(path,args);
+    let (path, args) = spec(program)?;
+    let result = bounded(path, args);
     let (outcome, version) = match result {
-        Ok(bytes) => match version(program,&bytes) {
-            Some(v) => ("observed",Some(v)),
-            None => ("unrecognized_output",None),
+        Ok(bytes) => match version(program, &bytes) {
+            Some(v) => ("observed", Some(v)),
+            None => ("unrecognized_output", None),
         },
-        Err(reason) => (reason,None),
+        Err(reason) => (reason, None),
     };
     Some(Evidence { probe: "system_binary_version", outcome, version,
         observation: "Version of the fixed system binary only; may differ from the failed executable or virtual environment." })
@@ -115,17 +148,20 @@ mod tests {
         assert!(spec("python").is_none());
         assert!(spec("/tmp/python3").is_none());
         assert!(spec("python3;id").is_none());
-        assert_eq!(spec("python3").unwrap().1, &["-I","-S","--version"]);
+        assert_eq!(spec("python3").unwrap().1, &["-I", "-S", "--version"]);
     }
     #[test]
     fn version_parser_does_not_export_arbitrary_output() {
-        assert_eq!(version("python3",b"Python 3.14.1\n").as_deref(),Some("3.14.1"));
-        assert!(version("python3",b"Python /private/path\n").is_none());
-        assert!(version("git",b"unexpected secret\n").is_none());
+        assert_eq!(
+            version("python3", b"Python 3.14.1\n").as_deref(),
+            Some("3.14.1")
+        );
+        assert!(version("python3", b"Python /private/path\n").is_none());
+        assert!(version("git", b"unexpected secret\n").is_none());
     }
     #[test]
     fn output_limit_and_timeout_are_enforced() {
-        assert_eq!(bounded("/usr/bin/yes",&[]),Err("output_limit"));
-        assert_eq!(bounded("/usr/bin/sleep",&["5"]),Err("timeout"));
+        assert_eq!(bounded("/usr/bin/yes", &[]), Err("output_limit"));
+        assert_eq!(bounded("/usr/bin/sleep", &["5"]), Err("timeout"));
     }
 }

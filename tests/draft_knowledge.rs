@@ -8,7 +8,12 @@ fn run(program: &str, text: &str) -> serde_json::Value {
         .stdout(Stdio::piped())
         .spawn()
         .expect("spawn draft retrieval");
-    child.stdin.take().expect("stdin").write_all(text.as_bytes()).expect("write fixture");
+    child
+        .stdin
+        .take()
+        .expect("stdin")
+        .write_all(text.as_bytes())
+        .expect("write fixture");
     let output = child.wait_with_output().expect("draft report");
     assert!(output.status.success());
     serde_json::from_slice(&output.stdout).expect("report JSON")
@@ -28,7 +33,10 @@ fn expanded_candidates_are_unreviewed_and_not_production_eligible() {
 
 #[test]
 fn conflicting_drafts_remain_unselected() {
-    let report = run("git", "fatal: authentication failed\nfatal: not a git repository");
+    let report = run(
+        "git",
+        "fatal: authentication failed\nfatal: not a git repository",
+    );
     assert_eq!(report["outcome"], "conflicting_draft_candidates");
     assert_eq!(report["candidate_count"], 2);
     assert!(report.get("selected_issue").is_none());
@@ -42,7 +50,11 @@ fn negative_mentions_and_foreign_programs_abstain() {
         ("cat", "error[E0308]: mismatched types"),
         ("git", "fatal: not authentication failed"),
     ] {
-        assert_eq!(run(program, text)["candidate_count"], 0, "{program}: {text}");
+        assert_eq!(
+            run(program, text)["candidate_count"],
+            0,
+            "{program}: {text}"
+        );
     }
 }
 
@@ -56,8 +68,16 @@ fn private_input_is_not_echoed() {
 fn production_analyze_does_not_use_draft_only_candidates() {
     let mut child = Command::new(env!("CARGO_BIN_EXE_termsense"))
         .args(["analyze", "cargo", "--status", "1"])
-        .stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
-    child.stdin.take().unwrap().write_all(b"error[E0308]: mismatched types").unwrap();
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(b"error[E0308]: mismatched types")
+        .unwrap();
     let output = child.wait_with_output().unwrap();
     assert!(output.status.success());
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();

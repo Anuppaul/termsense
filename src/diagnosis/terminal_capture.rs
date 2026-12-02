@@ -50,9 +50,11 @@ fn color_enabled() -> bool {
     match std::env::var("TERMSENSE_COLOR").as_deref() {
         Ok("never") => false,
         Ok("always") => true,
-        _ => std::env::var_os("NO_COLOR").is_none()
-            && std::env::var("TERM").as_deref() != Ok("dumb")
-            && io::stderr().is_terminal(),
+        _ => {
+            std::env::var_os("NO_COLOR").is_none()
+                && std::env::var("TERM").as_deref() != Ok("dumb")
+                && io::stderr().is_terminal()
+        }
     }
 }
 
@@ -60,7 +62,11 @@ fn line(message: &str) {
     // Do not replace the child exit status if the diagnostic output cannot
     // be written (for example, the caller closed stderr).
     if color_enabled() {
-        let color = if message.starts_with("TermSense:") { "\x1b[1;36m" } else { "\x1b[36m" };
+        let color = if message.starts_with("TermSense:") {
+            "\x1b[1;36m"
+        } else {
+            "\x1b[36m"
+        };
         let _ = writeln!(io::stderr(), "{color}{message}\x1b[0m");
     } else {
         let _ = writeln!(io::stderr(), "{message}");
@@ -70,31 +76,55 @@ fn line(message: &str) {
 fn next_check(id: &str) -> &'static str {
     match id {
         "shell.command_not_found" => "Check executable spelling, installation and PATH.",
-        "git.repository_missing" => "Check whether the working directory belongs to a Git repository.",
-        "git.authentication_failure" => "Check remote authentication and repository access; do not expose credentials.",
-        "git.unrelated_histories" => "Inspect commit ancestry before merging independent histories.",
-        "git.dirty_worktree" => "Inspect local changes before switching or merging; do not discard them automatically.",
+        "git.repository_missing" => {
+            "Check whether the working directory belongs to a Git repository."
+        }
+        "git.authentication_failure" => {
+            "Check remote authentication and repository access; do not expose credentials."
+        }
+        "git.unrelated_histories" => {
+            "Inspect commit ancestry before merging independent histories."
+        }
+        "git.dirty_worktree" => {
+            "Inspect local changes before switching or merging; do not discard them automatically."
+        }
         "python.syntax_error" => "Inspect the reported line, indentation and Python version.",
         "python.type_error" => "Inspect the reported operand, argument or object type.",
         "python.value_error" => "Inspect the invalid value and the operation’s expected input.",
         "python.import_symbol_missing" => "Check the module origin and exported symbol.",
-        "python.circular_import" => "Inspect the import dependency cycle and local module shadowing.",
+        "python.circular_import" => {
+            "Inspect the import dependency cycle and local module shadowing."
+        }
         "node.type_error" => "Inspect the failing stack frame and runtime value type.",
         "filesystem.not_directory" => "Inspect whether a parent path component is a directory.",
         "filesystem.is_directory" => "Check whether the target is a directory instead of a file.",
-        "filesystem.symlink_loop" => "Inspect the symbolic-link chain without following it indefinitely.",
+        "filesystem.symlink_loop" => {
+            "Inspect the symbolic-link chain without following it indefinitely."
+        }
         "filesystem.name_too_long" => "Check path and component length limits.",
         "git.upstream_missing" => "Check the current branch and configured upstream remote.",
-        "apt.package_unavailable" => "Check package spelling, configured repositories and local indexes.",
-        "system.permission_denied" => "Check effective identity, resource permissions and access policy.",
+        "apt.package_unavailable" => {
+            "Check package spelling, configured repositories and local indexes."
+        }
+        "system.permission_denied" => {
+            "Check effective identity, resource permissions and access policy."
+        }
         "storage.allocation_failed" => "Check available filesystem blocks, inodes and quotas.",
-        "filesystem.path_missing" => "Check the working directory, path spelling and parent directories.",
+        "filesystem.path_missing" => {
+            "Check the working directory, path spelling and parent directories."
+        }
         "filesystem.read_only" => "Check the affected mount and its read-only flags.",
         "network.dns_resolution" => "Check hostname spelling and resolver configuration.",
-        "network.connection_refused" => "Check destination address, port and listener availability.",
-        "network.connection_timeout" => "Check the connection phase, routing and endpoint availability.",
+        "network.connection_refused" => {
+            "Check destination address, port and listener availability."
+        }
+        "network.connection_timeout" => {
+            "Check the connection phase, routing and endpoint availability."
+        }
         "python.module_missing" => "Check the active interpreter and dependency environment.",
-        "python.externally_managed" => "Check the interpreter management policy and virtual environment.",
+        "python.externally_managed" => {
+            "Check the interpreter management policy and virtual environment."
+        }
         "docker.daemon_unavailable" => "Check Docker context, endpoint and daemon availability.",
         "node.port_in_use" => "Check which process is listening on the requested address.",
         "node.module_missing" => "Check module resolution and installed dependencies.",
@@ -103,37 +133,34 @@ fn next_check(id: &str) -> &'static str {
     }
 }
 
-// A bounded number of metadata lookups, never rerun the failed command.
-// This is a post-failure snapshot, not proof of the historical cause.
-pub(super) fn missing_path_observation(program: &str, arguments: &[OsString]) -> Option<&'static str> {
-    if !matches!(program, "cat" | "head" | "tail" | "stat" | "wc" | "ls") {
-        return None;
-    }
-    let [operand] = arguments else { return None; };
-    let name = operand.to_str()?;
-    if name.is_empty() || name.starts_with('-') || name.len() > 4096 {
-        return None;
-    }
-    let path = Path::new(name);
-    if path.starts_with("/proc") || path.starts_with("/sys") || path.starts_with("/dev") {
-        return None;
-    }
-    let parent = path.parent()?;
-    let parent = if parent.as_os_str().is_empty() { Path::new(".") } else { parent };
-    let observation = match std::fs::symlink_metadata(path) {
-        Ok(metadata) if metadata.file_type().is_symlink() => {
-            "Target is a symbolic link; its destination may be missing."
+fn diagnostic_text(text: &str) -> Option<std::borrow::Cow<'_, str>> {
+    let mut remaining = text;
+    let visible = if text.contains('\x1b') {
+        let mut plain = String::with_capacity(text.len());
+        while let Some((before, after)) = remaining.split_once('\x1b') {
+            let parameters = after.strip_prefix('[')?;
+            let end = parameters
+                .bytes()
+                .take(65)
+                .position(|byte| !byte.is_ascii_digit() && !matches!(byte, b';' | b':'))?;
+            remaining = parameters[end..].strip_prefix('m')?;
+            plain.push_str(before);
         }
-        Ok(_) => "Target exists at inspection time; it may have changed.",
-        Err(error) if error.kind() == io::ErrorKind::NotFound => match std::fs::metadata(parent) {
-            Ok(metadata) if metadata.is_dir() => "Parent directory exists; target was not found.",
-            Ok(_) => "Parent exists but is not a directory.",
-            Err(error) if error.kind() == io::ErrorKind::NotFound => "Parent path was not found.",
-            Err(_) => "Parent path could not be inspected.",
-        },
-        Err(_) => "Target metadata could not be inspected.",
+        plain.push_str(remaining);
+        std::borrow::Cow::Owned(plain)
+    } else {
+        std::borrow::Cow::Borrowed(text)
     };
-    Some(observation)
+    let mut characters = visible.chars().peekable();
+    while let Some(ch) = characters.next() {
+        if ch == '\r' && characters.peek() == Some(&'\n') {
+            continue;
+        }
+        if ch.is_control() && !matches!(ch, '\n' | '\t') {
+            return None;
+        }
+    }
+    Some(visible)
 }
 
 fn render(program: &str, arguments: &[OsString], status: u8, capture: Capture) {
@@ -145,23 +172,46 @@ fn render(program: &str, arguments: &[OsString], status: u8, capture: Capture) {
         line("TermSense: stderr is not valid UTF-8; diagnosis withheld.");
         return;
     };
+    let Some(visible) = diagnostic_text(text) else {
+        line("TermSense: unsupported terminal controls; diagnosis withheld.");
+        return;
+    };
+    let text = visible.as_ref();
     let advanced = std::env::var("TERMSENSE_EXPERIMENTAL").as_deref() == Ok("1");
-    let model = if advanced { super::model_discovery::discover() } else { None };
-    let memory = if advanced { super::memory::configured_path() } else { None };
-    let unified = advanced.then(|| super::troubleshoot::run(
-        program, i32::from(status), text, true, arguments,
-        super::troubleshoot::Options {
-            model: model.as_deref().filter(|p| p.is_absolute()),
-            local: true,
-            approve_probes: std::env::var("TERMSENSE_PROBES").as_deref() == Ok("1"),
-            memory: memory.as_deref(),
-            provider: super::research::Provider::AskUbuntu,
-            approved_query: None,
-        },
-    ));
+    let model = if advanced {
+        super::model_discovery::discover()
+    } else {
+        None
+    };
+    let memory = if advanced {
+        super::memory::configured_path()
+    } else {
+        None
+    };
+    let unified = advanced.then(|| {
+        super::troubleshoot::run(
+            program,
+            i32::from(status),
+            text,
+            true,
+            arguments,
+            super::troubleshoot::Options {
+                model: model.as_deref().filter(|p| p.is_absolute()),
+                local: true,
+                approve_probes: std::env::var("TERMSENSE_PROBES").as_deref() == Ok("1"),
+                memory: memory.as_deref(),
+                memory_model: None,
+                provider: super::research::Provider::AskUbuntu,
+                approved_query: None,
+            },
+        )
+    });
     let fallback;
     let report = if let Some(unified) = &unified {
-        unified.local_snapshot.as_ref().map_or(&unified.diagnosis, |s| &s.diagnosis)
+        unified
+            .local_snapshot
+            .as_ref()
+            .map_or(&unified.diagnosis, |s| &s.diagnosis)
     } else {
         fallback = reasoning::analyze(program, i32::from(status), text, true, arguments, true);
         &fallback
@@ -169,8 +219,12 @@ fn render(program: &str, arguments: &[OsString], status: u8, capture: Capture) {
     match report.outcome {
         Outcome::Success | Outcome::ExpectedNonMatch => {}
         Outcome::Incomplete => line("TermSense: incomplete stderr; diagnosis withheld."),
-        Outcome::AmbiguousStatus => line("TermSense: ambiguous exit status; insufficient evidence."),
-        Outcome::KnowledgeUnavailable => line("TermSense: knowledge unavailable; insufficient evidence."),
+        Outcome::AmbiguousStatus => {
+            line("TermSense: ambiguous exit status; insufficient evidence.")
+        }
+        Outcome::KnowledgeUnavailable => {
+            line("TermSense: knowledge unavailable; insufficient evidence.")
+        }
         Outcome::ConflictingEvidence | Outcome::Unknown => {
             line("TermSense: insufficient evidence for a unique diagnosis.");
             if report.outcome == Outcome::ConflictingEvidence {
@@ -179,7 +233,9 @@ fn render(program: &str, arguments: &[OsString], status: u8, capture: Capture) {
             line("  For additional evidence, use the manual research-preview command with sanitized error text; network research requires approval.");
         }
         Outcome::PossibleIssue => {
-            let Some(id) = report.selected_issue.as_deref() else { return; };
+            let Some(id) = report.selected_issue.as_deref() else {
+                return;
+            };
             line(&format!("TermSense: possible issue: {id} (not confirmed)."));
             let compact = std::env::var("TERMSENSE_OUTPUT").as_deref() == Ok("compact");
             line(&format!("  {}", next_check(id)));
@@ -205,13 +261,24 @@ fn render(program: &str, arguments: &[OsString], status: u8, capture: Capture) {
         }
     }
     if let Some(mut unified) = unified {
+        match super::neural_ood::terminal_candidate(program, i32::from(status), text) {
+            Ok(Some(candidate)) => line(&format!(
+                "  Calibrated V2 experimental candidate: {candidate} (unverified)."
+            )),
+            Ok(None) => {}
+            Err(_) => line("  Calibrated V2 experimental inference unavailable."),
+        }
         if let Some(hybrid) = &unified.hybrid {
             if hybrid.agreement == "conflicting_channels" {
                 line("  Experimental evidence disagrees; production diagnosis unchanged.");
             } else if let Some(candidate) = &hybrid.experimental_candidate {
-                line(&format!("  Experimental draft and neural agreement: {candidate} (unverified)."));
+                line(&format!(
+                    "  Experimental draft and neural agreement: {candidate} (unverified)."
+                ));
             } else if let Some(candidate) = hybrid.draft.unique_id() {
-                line(&format!("  Experimental draft candidate: {candidate} (unreviewed)."));
+                line(&format!(
+                    "  Experimental draft candidate: {candidate} (unreviewed)."
+                ));
             }
             if hybrid.neural.is_some() {
                 line("  Native CPU model evaluated; experimental scores are not proof.");
@@ -220,19 +287,29 @@ fn render(program: &str, arguments: &[OsString], status: u8, capture: Capture) {
         if let Some(snapshot) = &unified.local_snapshot {
             if std::env::var("TERMSENSE_OUTPUT").as_deref() != Ok("compact") {
                 for probe in &snapshot.probes {
-                    line(&format!("  Investigation ({}): {}", probe.name, probe.observation));
+                    line(&format!(
+                        "  Investigation ({}): {}",
+                        probe.name, probe.observation
+                    ));
                 }
             }
             if snapshot.system.is_some() {
                 line("  Local system metadata inspected.");
             }
-            if snapshot.executable.as_ref().and_then(|v| v["resolution"].as_str()) == Some("executable_candidate") {
+            if snapshot
+                .executable
+                .as_ref()
+                .and_then(|v| v["resolution"].as_str())
+                == Some("executable_candidate")
+            {
                 line("  Executable candidate detected; actual version not verified.");
             }
         }
         if let Some(probe) = &unified.external_probe {
             if let Some(version) = &probe.version {
-                line(&format!("  System binary version: {version} (may differ from failed executable)."));
+                line(&format!(
+                    "  System binary version: {version} (may differ from failed executable)."
+                ));
             } else {
                 line(&format!("  System version probe: {}.", probe.outcome));
             }
@@ -240,10 +317,14 @@ fn render(program: &str, arguments: &[OsString], status: u8, capture: Capture) {
         if let Some(memory) = &unified.memory {
             if !memory.source_links.is_empty() {
                 line("  Previously user-reviewed references (not verified fixes):");
-                for source in &memory.source_links { line(&format!("    {source}")); }
+                for source in &memory.source_links {
+                    line(&format!("    {source}"));
+                }
             }
         }
-        for warning in &unified.warnings { line(&format!("  {warning}")); }
+        for warning in &unified.warnings {
+            line(&format!("  {warning}"));
+        }
         if let Some(query) = &unified.research_query {
             line(&format!("  Research query (approval required): {query}"));
             if std::env::var("TERMSENSE_RESEARCH_PROMPT").as_deref() == Ok("1")
@@ -258,7 +339,9 @@ fn render(program: &str, arguments: &[OsString], status: u8, capture: Capture) {
                         line("  No suitable review candidate; no repair recommended.");
                     } else {
                         line("  Ranked source links for manual review (not verified fixes):");
-                        for review in reviews { line(&format!("    {review}")); }
+                        for review in reviews {
+                            line(&format!("    {review}"));
+                        }
                     }
                 } else if unified.research_status == "unverified_evidence_received" {
                     line("  Evidence not assessed; use explicit troubleshoot for JSON details.");
@@ -274,7 +357,9 @@ fn approve_research(query: &str) -> bool {
     if !io::stdin().is_terminal() || !io::stdout().is_terminal() || !io::stderr().is_terminal() {
         return false;
     }
-    line(&format!("  Send only the public query to Ask Ubuntu: {query}"));
+    line(&format!(
+        "  Send only the public query to Ask Ubuntu: {query}"
+    ));
     line("  Type yes to authorize one bounded research operation; Enter declines.");
     let mut answer = String::new();
     use std::io::BufRead;
@@ -299,15 +384,7 @@ pub fn run(args: &[OsString]) -> u8 {
         .spawn()
     {
         Ok(child) => child,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => {
-            line("TermSense: executable or required interpreter not found (exit 127).");
-            line("  Check: command spelling, PATH and interpreter availability.");
-            return 127;
-        }
-        Err(_) => {
-            line("TermSense: could not execute command (exit 126).");
-            return 126;
-        }
+        Err(error) => return execution_error(error),
     };
     let stderr = child.stderr.take().expect("stderr was configured as piped");
     let (tx, rx) = mpsc::sync_channel(1);
@@ -319,10 +396,7 @@ pub fn run(args: &[OsString]) -> u8 {
     if reader.is_err() {
         // Exceptional resource exhaustion: the capture pipe was dropped.
         // Reap the already-started child, without retrying its command.
-        return child
-            .wait()
-            .ok()
-            .map_or(125, |status| exit_code(&status));
+        return child.wait().ok().map_or(125, finish_status);
     }
     let Ok(status) = child.wait() else {
         line("TermSense: unable to obtain child exit status.");
@@ -336,7 +410,27 @@ pub fn run(args: &[OsString]) -> u8 {
             render(program, arguments, code, capture);
         }
     }
-    code
+    finish_status(status)
+}
+
+pub fn run_passthrough(args: &[OsString]) -> u8 {
+    use std::os::unix::process::CommandExt;
+    let Some((executable, arguments)) = args.split_first() else {
+        line("TermSense: no executable supplied.");
+        return 2;
+    };
+    execution_error(Command::new(executable).args(arguments).exec())
+}
+
+fn execution_error(error: io::Error) -> u8 {
+    if error.kind() == io::ErrorKind::NotFound {
+        line("TermSense: executable or required interpreter not found (exit 127).");
+        line("  Check: command spelling, PATH and interpreter availability.");
+        127
+    } else {
+        line("TermSense: could not execute command (exit 126).");
+        126
+    }
 }
 
 fn exit_code(status: &std::process::ExitStatus) -> u8 {
@@ -345,4 +439,27 @@ fn exit_code(status: &std::process::ExitStatus) -> u8 {
         .or_else(|| status.signal().map(|signal| 128 + signal))
         .unwrap_or(125);
     u8::try_from(value).unwrap_or(125)
+}
+
+fn finish_status(status: std::process::ExitStatus) -> u8 {
+    if let Some(signal) = status.signal() {
+        // SAFETY: signal originated from waitpid. The mask is initialized
+        // before use and only the calling thread's mask is changed.
+        unsafe {
+            let mut mask = std::mem::MaybeUninit::<libc::sigset_t>::uninit();
+            if libc::sigemptyset(mask.as_mut_ptr()) == 0 {
+                let mut mask = mask.assume_init();
+                if libc::sigaddset(&mut mask, signal) == 0 {
+                    let handler = libc::signal(signal, libc::SIG_DFL);
+                    if (signal == libc::SIGKILL || handler != libc::SIG_ERR)
+                        && libc::pthread_sigmask(libc::SIG_UNBLOCK, &mask, std::ptr::null_mut())
+                            == 0
+                    {
+                        libc::raise(signal);
+                    }
+                }
+            }
+        }
+    }
+    exit_code(&status)
 }

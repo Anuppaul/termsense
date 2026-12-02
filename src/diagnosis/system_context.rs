@@ -41,7 +41,9 @@ fn field_value(raw: &str, allow_spaces: bool, limit: usize) -> Option<String> {
     if value.is_empty()
         || value.len() > limit
         || !value.bytes().all(|b| {
-            b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-') || (allow_spaces && b == b' ')
+            b.is_ascii_alphanumeric()
+                || matches!(b, b'.' | b'_' | b'-')
+                || (allow_spaces && b == b' ')
         })
     {
         return None;
@@ -69,7 +71,7 @@ fn field(text: &str, key: &str, allow_spaces: bool, limit: usize) -> Option<Stri
     found
 }
 
-fn family(id: &str) -> Option<&'static str> {
+pub(super) fn family(id: &str) -> Option<&'static str> {
     match id {
         "debian" | "ubuntu" | "linuxmint" | "pop" | "raspbian" | "kali" => Some("apt"),
         "fedora" | "rhel" | "centos" | "rocky" | "almalinux" => Some("dnf"),
@@ -82,7 +84,9 @@ fn family(id: &str) -> Option<&'static str> {
 
 fn parse(text: &str, source: &'static str) -> SystemContext {
     let os = field(text, "ID", false, 64);
-    let os_version = os.as_ref().and_then(|_| field(text, "VERSION_ID", false, 64));
+    let os_version = os
+        .as_ref()
+        .and_then(|_| field(text, "VERSION_ID", false, 64));
     let package_manager_family = os.as_deref().and_then(|id| {
         family(id).or_else(|| {
             let like = field(text, "ID_LIKE", true, 256)?;

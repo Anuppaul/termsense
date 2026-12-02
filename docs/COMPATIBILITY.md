@@ -11,8 +11,8 @@ This document separates **supported by design** from **verified in the release p
 | Linux | Supported | The Rust binary intentionally exits on non-Linux platforms. |
 | Bash 5.0+ | Supported | Required by the current interactive adapter. |
 | Bash 4.x | Unsupported | Installer/adapter reject the unsupported baseline. |
-| Zsh | Not yet supported | Planned as a separately scoped adapter. |
-| Fish | Not yet supported | Planned as a separately scoped adapter. |
+| Zsh 5.9 | Development adapter verified | Source the adapter for explicit external command capture and an optional command-not-found handler. |
+| Fish 4.2.1 | Development adapter verified | Source the adapter for explicit external command capture. |
 | x86_64 / amd64 | Supported | Release workflow publishes an amd64 Debian package and binary tarball. |
 | aarch64 / arm64 | Package builder supported | Local Debian package script maps arm64; public v0.1 workflow currently publishes amd64 artifacts. |
 | Debian/Ubuntu-style dpkg systems | Packaging supported | `dpkg-deb` is required to build the .deb. |
@@ -56,6 +56,14 @@ Interactive Bash integration:
 - Bash 5.0 or newer;
 - an interactive terminal using Bash Readline;
 - ANSI terminal behavior for the current overlay renderer.
+
+### Diagnostic shell adapters
+
+From a development checkout, source the Bash, Zsh, or Fish adapter matching your interactive shell. Then run `termsense_enable /absolute/path/to/termsense`. Each adapter exposes `termsense_run` for explicit capture of an external command. Zsh also offers `termsense_watch_missing`, which retains an existing command-not-found handler.
+
+Bash offers `termsense_watch_files` for common file utilities and `termsense_watch_cd` for failed absolute-path directory changes. Set `TERMSENSE_PIPELINE_NOTICE=always` to report failing pipeline stages from Bash's recorded stage statuses. These notices have no stderr evidence. Use `termsense_disable` to remove active integration.
+
+For an interactive external program that needs all terminal descriptors, run `termsense run --passthrough -- PROGRAM ARGS`. Captured commands preserve original stderr. TermSense accepts ordinary color sequences for diagnosis and withholds diagnosis when cursor or other terminal control sequences make the visible text ambiguous. `TERMSENSE_OUTPUT=quiet` uses passthrough for the Rust runner.
 
 Full release-readiness gate additionally expects tools such as:
 

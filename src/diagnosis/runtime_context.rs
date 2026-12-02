@@ -61,16 +61,32 @@ fn classify(metadata: Metadata, source: &'static str) -> RuntimeContext {
         kinds.insert("podman");
     }
     match metadata.container_marker.as_deref().map(str::trim) {
-        Some("docker") => { kinds.insert("docker"); }
-        Some("podman") => { kinds.insert("podman"); }
-        Some("lxc") => { kinds.insert("lxc"); }
-        Some("systemd-nspawn") => { kinds.insert("systemd-nspawn"); }
+        Some("docker") => {
+            kinds.insert("docker");
+        }
+        Some("podman") => {
+            kinds.insert("podman");
+        }
+        Some("lxc") => {
+            kinds.insert("lxc");
+        }
+        Some("systemd-nspawn") => {
+            kinds.insert("systemd-nspawn");
+        }
         _ => {}
     }
     RuntimeContext {
         wsl,
-        container: if kinds.is_empty() { "unknown" } else { "detected" },
-        container_kind: if kinds.len() == 1 { kinds.first().copied() } else { None },
+        container: if kinds.is_empty() {
+            "unknown"
+        } else {
+            "detected"
+        },
+        container_kind: if kinds.len() == 1 {
+            kinds.first().copied()
+        } else {
+            None
+        },
         source,
         network_used: false,
         executed: false,

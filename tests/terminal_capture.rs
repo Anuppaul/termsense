@@ -16,7 +16,11 @@ fn stderr(output: &Output) -> String {
 
 #[test]
 fn successful_command_preserves_output_and_stays_quiet() {
-    let output = run(&["/bin/bash", "-c", "printf 'hello'; printf 'Permission denied\\n' >&2"]);
+    let output = run(&[
+        "/bin/bash",
+        "-c",
+        "printf 'hello'; printf 'Permission denied\\n' >&2",
+    ]);
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(output.stdout, b"hello");
     assert_eq!(output.stderr, b"Permission denied\n");
@@ -33,7 +37,11 @@ fn argument_is_not_reinterpreted_by_a_shell() {
 
 #[test]
 fn failure_preserves_status_and_displays_possible_diagnosis() {
-    let output = run(&["/bin/bash", "-c", "printf 'Permission denied\\n' >&2; exit 42"]);
+    let output = run(&[
+        "/bin/bash",
+        "-c",
+        "printf 'Permission denied\\n' >&2; exit 42",
+    ]);
     assert_eq!(output.status.code(), Some(42));
     assert!(output.stdout.is_empty());
     let text = stderr(&output);
@@ -64,7 +72,11 @@ fn expected_grep_nonmatch_is_quiet() {
 
 #[test]
 fn unknown_failure_does_not_invent_a_cause() {
-    let output = run(&["/bin/bash", "-c", "printf 'unclassified fixture failure\\n' >&2; exit 7"]);
+    let output = run(&[
+        "/bin/bash",
+        "-c",
+        "printf 'unclassified fixture failure\\n' >&2; exit 7",
+    ]);
     assert_eq!(output.status.code(), Some(7));
     let text = stderr(&output);
     assert!(text.starts_with("unclassified fixture failure\n"));
@@ -74,7 +86,11 @@ fn unknown_failure_does_not_invent_a_cause() {
 
 #[test]
 fn oversized_stderr_is_forwarded_but_not_classified() {
-    let output = run(&["/bin/bash", "-c", "printf 'Permission denied\\n%065537d\\n' 0 >&2; exit 1"]);
+    let output = run(&[
+        "/bin/bash",
+        "-c",
+        "printf 'Permission denied\\n%065537d\\n' 0 >&2; exit 1",
+    ]);
     assert_eq!(output.status.code(), Some(1));
     let text = stderr(&output);
     assert!(text.starts_with("Permission denied\n"));
@@ -90,12 +106,100 @@ fn missing_executable_reports_shell_compatible_status() {
     assert!(stderr(&output).contains("TermSense:"));
 }
 
+#[test]
+fn descendant_holding_stderr_does_not_delay_parent_past_the_drain_window() {
+    use std::process::Stdio;
+    use std::time::{Duration, Instant};
+    let start = Instant::now();
+    let output = Command::new(env!("CARGO_BIN_EXE_termsense"))
+        .args(["run", "--", "/bin/bash", "-c", "sleep 3 & exit 7"])
+        .stdout(Stdio::null())
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(7));
+    assert!(start.elapsed() < Duration::from_millis(2500));
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn interactive_passthrough_preserves_stderr_and_exit_status() {
+    let output = Command::new(env!("CARGO_BIN_EXE_termsense"))
+        .args([
+            "run",
+            "--passthrough",
+            "--",
+            "/bin/sh",
+            "-c",
+            "printf 'Permission denied\n' >&2; exit 9",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(9));
+    assert_eq!(output.stderr, b"Permission denied\n");
+}
+
+#[test]
+fn capture_preserves_actual_signal_termination() {
+    use std::os::unix::process::ExitStatusExt;
+    for (signal_name, signal) in [("TERM", libc::SIGTERM), ("INT", libc::SIGINT)] {
+        let script = format!("printf 'Permission denied\\n' >&2; kill -{signal_name} $$");
+        let output = run(&["/bin/sh", "-c", &script]);
+        assert_eq!(output.status.signal(), Some(signal));
+        assert_eq!(output.stderr, b"Permission denied\n");
+    }
+    let explicit = run(&["/bin/sh", "-c", "exit 143"]);
+    assert_eq!(explicit.status.code(), Some(143));
+}
+
+#[test]
+fn color_is_ignored_for_analysis_but_cursor_controls_withhold_diagnosis() {
+    let colored = run(&[
+        "/bin/sh",
+        "-c",
+        "printf '\\033[31mPermission denied\\033[0m\\n' >&2; exit 1",
+    ]);
+    assert!(colored
+        .stderr
+        .starts_with(b"\x1b[31mPermission denied\x1b[0m\n"));
+    assert!(stderr(&colored).contains("system.permission_denied"));
+    let rewritten = run(&[
+        "/bin/sh",
+        "-c",
+        "printf 'Permission denied\\033[2K\\n' >&2; exit 1",
+    ]);
+    assert!(rewritten.stderr.starts_with(b"Permission denied\x1b[2K\n"));
+    assert!(stderr(&rewritten).contains("diagnosis withheld"));
+    assert!(!stderr(&rewritten).contains("system.permission_denied"));
+}
+
+#[test]
+fn quiet_mode_preserves_native_error_without_diagnostic_output() {
+    let output = Command::new(env!("CARGO_BIN_EXE_termsense"))
+        .env("TERMSENSE_OUTPUT", "quiet")
+        .args([
+            "run",
+            "--",
+            "/bin/sh",
+            "-c",
+            "printf 'Permission denied\n' >&2; exit 1",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(output.stderr, b"Permission denied\n");
+}
 
 #[test]
 fn forced_color_is_limited_to_termsense_output() {
     let output = Command::new(env!("CARGO_BIN_EXE_termsense"))
         .env("TERMSENSE_COLOR", "always")
-        .args(["run", "--", "/bin/bash", "-c", "printf 'Permission denied\\n' >&2; exit 42"])
+        .args([
+            "run",
+            "--",
+            "/bin/bash",
+            "-c",
+            "printf 'Permission denied\\n' >&2; exit 42",
+        ])
         .output()
         .expect("launch TermSense");
     assert_eq!(output.status.code(), Some(42));
@@ -110,7 +214,12 @@ fn forced_color_is_limited_to_termsense_output() {
 fn automatic_color_is_plain_when_stderr_is_piped() {
     let output = Command::new(env!("CARGO_BIN_EXE_termsense"))
         .env("TERMSENSE_COLOR", "auto")
-        .args(["run", "--", "/bin/cat", "/proc/self/termsense-fixture-missing-91ab"])
+        .args([
+            "run",
+            "--",
+            "/bin/cat",
+            "/proc/self/termsense-fixture-missing-91ab",
+        ])
         .output()
         .expect("launch TermSense");
     assert_eq!(output.status.code(), Some(1));
@@ -118,7 +227,6 @@ fn automatic_color_is_plain_when_stderr_is_piped() {
     assert!(text.contains("TermSense:"));
     assert!(!text.contains('\x1b'));
 }
-
 
 #[test]
 fn git_repository_missing_and_python_exceptions_are_recognized() {
@@ -128,9 +236,21 @@ fn git_repository_missing_and_python_exceptions_are_recognized() {
     std::fs::create_dir(&root).expect("create private fixture directory");
     use std::os::unix::fs::PermissionsExt;
     let cases = [
-        ("git", "fatal: not a git repository", "git.repository_missing"),
-        ("python3", "Traceback (most recent call last):\nTypeError: unsupported operand", "python.type_error"),
-        ("node", "TypeError: Cannot read properties of null", "node.type_error"),
+        (
+            "git",
+            "fatal: not a git repository",
+            "git.repository_missing",
+        ),
+        (
+            "python3",
+            "Traceback (most recent call last):\nTypeError: unsupported operand",
+            "python.type_error",
+        ),
+        (
+            "node",
+            "TypeError: Cannot read properties of null",
+            "node.type_error",
+        ),
         ("apt", "E: No packages found", "apt.package_unavailable"),
     ];
     for (program, message, expected) in cases {
@@ -139,10 +259,15 @@ fn git_repository_missing_and_python_exceptions_are_recognized() {
         // the quoted data; execute no user-supplied source.
         let script = format!("#!/bin/sh\nprintf '%s\\n' '{message}' >&2\nexit 1\n");
         std::fs::write(&path, script).expect("write fixture");
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).expect("fixture mode");
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700))
+            .expect("fixture mode");
         let output = run(&[path.to_str().expect("UTF-8 path")]);
         assert_eq!(output.status.code(), Some(1));
-        assert!(stderr(&output).contains(expected), "{program}: {}", stderr(&output));
+        assert!(
+            stderr(&output).contains(expected),
+            "{program}: {}",
+            stderr(&output)
+        );
         assert!(stderr(&output).contains("not confirmed"));
     }
     std::fs::remove_dir_all(root).expect("remove fixture directory");
@@ -150,7 +275,9 @@ fn git_repository_missing_and_python_exceptions_are_recognized() {
 
 #[test]
 fn missing_path_has_read_only_current_state_observation() {
-    let path = std::env::temp_dir().join(format!("termsense-missing-parent-{}", std::process::id())).join("missing");
+    let path = std::env::temp_dir()
+        .join(format!("termsense-missing-parent-{}", std::process::id()))
+        .join("missing");
     assert!(!path.exists());
     let output = run(&["/bin/cat", path.to_str().expect("UTF-8 path")]);
     assert_eq!(output.status.code(), Some(1));
@@ -163,13 +290,17 @@ fn no_color_disables_automatic_ansi() {
     let output = Command::new(env!("CARGO_BIN_EXE_termsense"))
         .env("TERMSENSE_COLOR", "auto")
         .env("NO_COLOR", "1")
-        .args(["run", "--", "/bin/cat", "/proc/self/termsense-fixture-missing-91ab"])
+        .args([
+            "run",
+            "--",
+            "/bin/cat",
+            "/proc/self/termsense-fixture-missing-91ab",
+        ])
         .output()
         .expect("launch TermSense");
     assert_eq!(output.status.code(), Some(1));
     assert!(!stderr(&output).contains('\x1b'));
 }
-
 
 #[test]
 fn investigation_recommends_manual_commands_without_running_them() {
@@ -178,7 +309,8 @@ fn investigation_recommends_manual_commands_without_running_them() {
     let executable = path.join("python3");
     use std::os::unix::fs::PermissionsExt;
     std::fs::write(&executable, "#!/bin/sh\nprintf '%s\\n' \"ModuleNotFoundError: No module named 'fixture'\" >&2\nexit 1\n").expect("write fixture");
-    std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o700)).expect("set mode");
+    std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o700))
+        .expect("set mode");
     let output = Command::new(env!("CARGO_BIN_EXE_termsense"))
         .env("VIRTUAL_ENV", "/private/termsense-fixture-secret")
         .arg("run")

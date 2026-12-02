@@ -896,7 +896,9 @@
     {
       "id": "build.header_missing",
       "patterns": [
-        "no such file or directory"
+        ".h: no such file or directory",
+        ".hh: no such file or directory",
+        ".hpp: no such file or directory"
       ],
       "requires": [
         "fatal error:"

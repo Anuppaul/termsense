@@ -51,7 +51,12 @@ fn unknown_error_has_no_invented_knowledge() {
 
 #[test]
 fn conflicting_signatures_have_no_ranked_repair() {
-    let result = diagnose("custom", "1", "Permission denied\nNo space left on device", false);
+    let result = diagnose(
+        "custom",
+        "1",
+        "Permission denied\nNo space left on device",
+        false,
+    );
     assert_eq!(result["kind"], "unknown");
     assert_eq!(result["knowledge"], serde_json::json!([]));
 }
@@ -65,6 +70,11 @@ fn expected_nonmatch_has_no_repair_knowledge() {
 
 #[test]
 fn raw_output_is_not_echoed_in_knowledge() {
-    let result = diagnose("apt", "100", "E: Unable to locate package secret-fixture-987", false);
+    let result = diagnose(
+        "apt",
+        "100",
+        "E: Unable to locate package secret-fixture-987",
+        false,
+    );
     assert!(!result.to_string().contains("secret-fixture-987"));
 }

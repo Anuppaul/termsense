@@ -10,7 +10,12 @@ fn research(args: &[&str]) -> std::process::Output {
 
 #[test]
 fn network_requires_explicit_approval() {
-    let output = research(&["--provider", "github", "--query", "curl could not resolve host"]);
+    let output = research(&[
+        "--provider",
+        "github",
+        "--query",
+        "curl could not resolve host",
+    ]);
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("--approve"));
 }

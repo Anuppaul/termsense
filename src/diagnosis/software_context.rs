@@ -16,9 +16,9 @@ pub fn inspect(program: &str) -> Result<SoftwareContext<'_>, String> {
         || program.len() > 255
         || program.starts_with('-')
         || matches!(program, "." | "..")
-        || !program.bytes().all(|b| {
-            b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'+')
-        })
+        || !program
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'+'))
     {
         return Err("Expected a single executable name, not a path or shell expression".into());
     }
@@ -39,7 +39,9 @@ pub fn inspect(program: &str) -> Result<SoftwareContext<'_>, String> {
                 continue;
             }
             match std::fs::metadata(dir.join(program)) {
-                Ok(metadata) if metadata.is_file() && metadata.permissions().mode() & 0o111 != 0 => {
+                Ok(metadata)
+                    if metadata.is_file() && metadata.permissions().mode() & 0o111 != 0 =>
+                {
                     resolution = "executable_candidate";
                     break;
                 }

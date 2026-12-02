@@ -2,7 +2,7 @@
 //! Source agreement is a heuristic, not a calibrated probability or proof.
 use super::{classify, retrieval, terminal_rules, Kind};
 use serde::Serialize;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::path::Path;
 
@@ -19,11 +19,24 @@ pub enum Outcome {
     KnowledgeUnavailable,
 }
 
+#[derive(Clone, Copy, Default, Serialize, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(rename_all = "snake_case")]
+enum EvidenceScope {
+    #[default]
+    GenericPattern,
+    ProgramScopedPattern,
+    TerminalSignature,
+}
+
 #[derive(Serialize)]
 pub struct Hypothesis {
     pub id: String,
     pub sources: Vec<&'static str>,
     pub support: &'static str,
+    pub evidence_lines: Vec<usize>,
+    evidence_scope: EvidenceScope,
+    #[serde(skip)]
+    phrase_tokens: usize,
 }
 
 #[derive(Serialize)]
@@ -37,6 +50,7 @@ pub struct Report {
     pub confidence: &'static str,
     pub observations: Vec<&'static str>,
     pub diagnostic_commands: Vec<String>,
+    pub diagnostic_steps: Vec<super::investigation::DiagnosticStep>,
     pub prerequisites: Vec<&'static str>,
     pub conditional_advice: Option<&'static str>,
     pub risk: Option<&'static str>,
@@ -58,6 +72,7 @@ impl Report {
             confidence: "insufficient",
             observations: Vec::new(),
             diagnostic_commands: Vec::new(),
+            diagnostic_steps: Vec::new(),
             prerequisites: Vec::new(),
             conditional_advice: None,
             risk: None,
@@ -71,8 +86,14 @@ impl Report {
 
 // This typed evidence boundary is also the future extension point for model
 // candidates. Neural predictions are intentionally not accepted in this version.
-pub fn analyze(program: &str, status: i32, text: &str, complete: bool,
-               arguments: &[OsString], local_context: bool) -> Report {
+pub fn analyze(
+    program: &str,
+    status: i32,
+    text: &str,
+    complete: bool,
+    arguments: &[OsString],
+    local_context: bool,
+) -> Report {
     let mut report = Report::new(status, local_context);
     if !complete || text.len() > 64 * 1024 {
         report.outcome = Outcome::Incomplete;
@@ -82,54 +103,131 @@ pub fn analyze(program: &str, status: i32, text: &str, complete: bool,
         report.outcome = Outcome::AmbiguousStatus;
         return report;
     }
-    let program = Path::new(program).file_name().and_then(|name| name.to_str()).unwrap_or("");
+    let program = Path::new(program)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("");
     let diagnosis = classify(program, status, text);
     match diagnosis.kind {
-        Kind::Success => { report.outcome = Outcome::Success; return report; }
-        Kind::ExpectedNonMatch => { report.outcome = Outcome::ExpectedNonMatch; return report; }
+        Kind::Success => {
+            report.outcome = Outcome::Success;
+            return report;
+        }
+        Kind::ExpectedNonMatch => {
+            report.outcome = Outcome::ExpectedNonMatch;
+            return report;
+        }
         _ => {}
     }
-    let mut candidates: BTreeMap<String, Vec<&'static str>> = BTreeMap::new();
+    #[derive(Default)]
+    struct Evidence {
+        sources: Vec<&'static str>,
+        lines: BTreeSet<usize>,
+        scope: EvidenceScope,
+        phrase_tokens: usize,
+    }
+    let mut candidates: BTreeMap<String, Evidence> = BTreeMap::new();
     for known in &diagnosis.knowledge {
-        candidates.entry(known.id.to_owned()).or_default().push("deterministic_rule");
+        candidates
+            .entry(known.id.to_owned())
+            .or_default()
+            .sources
+            .push("deterministic_rule");
     }
-    let asserted = super::assertion::filtered(text);
-    for id in terminal_rules::candidates(program, &asserted) {
-        candidates.entry(id.to_owned()).or_default().push("terminal_signature");
+    for (id, line) in terminal_rules::matches(program, text) {
+        let evidence = candidates.entry(id.to_owned()).or_default();
+        if !evidence.sources.contains(&"terminal_signature") {
+            evidence.sources.push("terminal_signature");
+        }
+        evidence.scope = EvidenceScope::TerminalSignature;
+        if evidence.lines.len() < retrieval::MAX_EVIDENCE_LINES {
+            evidence.lines.insert(line);
+        }
     }
-    let Ok(retrieved) = retrieval::retrieve(program, text) else {
+    let Ok(retrieved) = retrieval::retrieve_all(program, text) else {
         report.outcome = Outcome::KnowledgeUnavailable;
         return report;
     };
     for candidate in retrieved.candidates {
-        candidates.entry(candidate.id).or_default().push("lexical_knowledge");
+        let evidence = candidates.entry(candidate.id).or_default();
+        evidence.sources.push("lexical_knowledge");
+        evidence.lines.extend(candidate.evidence_lines);
+        if candidate.program_scoped {
+            evidence.scope = evidence.scope.max(EvidenceScope::ProgramScopedPattern);
+        }
+        evidence.phrase_tokens = candidate.lexical_score;
     }
-    report.hypotheses = candidates.into_iter().map(|(id, sources)| {
-        let support = if sources.len() > 1 { "multiple_matching_channels" } else { "single_matching_channel" };
-        Hypothesis { id, sources, support }
-    }).collect();
-    report.hypotheses.sort_by(|a, b| b.sources.len().cmp(&a.sources.len()).then_with(|| a.id.cmp(&b.id)));
+    report.hypotheses = candidates
+        .into_iter()
+        .map(
+            |(
+                id,
+                Evidence {
+                    sources,
+                    lines,
+                    scope,
+                    phrase_tokens,
+                },
+            )| {
+                let support = if sources.len() > 1 {
+                    "multiple_matching_channels"
+                } else {
+                    "single_matching_channel"
+                };
+                Hypothesis {
+                    id,
+                    sources,
+                    support,
+                    evidence_scope: scope,
+                    phrase_tokens,
+                    evidence_lines: lines
+                        .into_iter()
+                        .take(retrieval::MAX_EVIDENCE_LINES)
+                        .collect(),
+                }
+            },
+        )
+        .collect();
+    report.hypotheses.sort_by(|a, b| {
+        b.evidence_scope
+            .cmp(&a.evidence_scope)
+            .then_with(|| b.phrase_tokens.cmp(&a.phrase_tokens))
+            .then_with(|| a.id.cmp(&b.id))
+    });
     // The channels share the same stderr and are not independent evidence.
     // Never choose a winner solely because it has more matching channels.
-    if report.hypotheses.len() > 1 || diagnosis.explanation == "Multiple error signatures were found; additional evidence is required." {
+    if report.hypotheses.len() > 1
+        || diagnosis.explanation
+            == "Multiple error signatures were found; additional evidence is required."
+    {
         report.outcome = Outcome::ConflictingEvidence;
         return report;
     }
-    let [hypothesis] = report.hypotheses.as_slice() else { return report; };
-    if diagnosis.kind == Kind::Unknown && diagnosis.explanation != "Insufficient evidence to classify this outcome." {
+    let [hypothesis] = report.hypotheses.as_slice() else {
+        return report;
+    };
+    if diagnosis.kind == Kind::Unknown
+        && diagnosis.explanation != "Insufficient evidence to classify this outcome."
+    {
         return report;
     }
     let id = hypothesis.id.clone();
     report.confidence = hypothesis.support;
     report.selected_issue = Some(id.clone());
     report.outcome = Outcome::PossibleIssue;
-    let investigation = super::investigation::inspect_with_context(&id, program, arguments, text, local_context);
+    let investigation =
+        super::investigation::inspect_with_context(&id, program, arguments, text, local_context);
+    report.diagnostic_steps = investigation.steps(&id, program);
     report.observations = investigation.observations;
     if let Some(command) = investigation.command {
         report.diagnostic_commands.push(command);
     }
-    report.prerequisites.push("Verify that the reported symptom belongs to the failed command and current environment.");
-    report.prerequisites.push("Review diagnostic commands before executing them; no command is automatically authorized.");
+    report.prerequisites.push(
+        "Verify that the reported symptom belongs to the failed command and current environment.",
+    );
+    report.prerequisites.push(
+        "Review diagnostic commands before executing them; no command is automatically authorized.",
+    );
     report.conditional_advice = investigation.advice;
     report.risk = investigation.risk;
     report
@@ -141,13 +239,26 @@ mod tests {
 
     #[test]
     fn success_and_expected_nonmatch_have_no_hypotheses() {
-        assert_eq!(analyze("git", 0, "Permission denied", true, &[], false).outcome, Outcome::Success);
-        assert_eq!(analyze("grep", 1, "", true, &[], false).outcome, Outcome::ExpectedNonMatch);
+        assert_eq!(
+            analyze("git", 0, "Permission denied", true, &[], false).outcome,
+            Outcome::Success
+        );
+        assert_eq!(
+            analyze("grep", 1, "", true, &[], false).outcome,
+            Outcome::ExpectedNonMatch
+        );
     }
 
     #[test]
     fn conflicting_signatures_cannot_be_ranked_into_a_repair() {
-        let report = analyze("cat", 1, "Permission denied\nNo space left on device", true, &[], false);
+        let report = analyze(
+            "cat",
+            1,
+            "Permission denied\nNo space left on device",
+            true,
+            &[],
+            false,
+        );
         assert_eq!(report.outcome, Outcome::ConflictingEvidence);
         assert!(report.selected_issue.is_none());
         assert!(report.diagnostic_commands.is_empty());
@@ -157,7 +268,10 @@ mod tests {
     #[test]
     fn same_symptom_merges_sources_without_claiming_certainty() {
         let report = analyze("cat", 1, "Permission denied", true, &[], false);
-        assert_eq!(report.selected_issue.as_deref(), Some("system.permission_denied"));
+        assert_eq!(
+            report.selected_issue.as_deref(),
+            Some("system.permission_denied")
+        );
         assert_eq!(report.hypotheses.len(), 1);
         assert_eq!(report.confidence, "multiple_matching_channels");
         assert!(!report.confirmed_cause);

@@ -35,9 +35,9 @@ fn valid_version(version: &str) -> bool {
         version
     };
     upstream.as_bytes().first().is_some_and(u8::is_ascii_digit)
-        && upstream.bytes().all(|b| {
-            b.is_ascii_alphanumeric() || matches!(b, b'.' | b'+' | b'-' | b'~' | b':')
-        })
+        && upstream
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'+' | b'-' | b'~' | b':'))
 }
 
 #[derive(Default)]

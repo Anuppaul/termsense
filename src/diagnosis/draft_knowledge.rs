@@ -94,9 +94,13 @@ pub struct Report<'a> {
 
 fn parse_catalog(draft: &str, taxonomy: &str, signatures: &str) -> Result<Catalog, String> {
     let draft: Draft = serde_json::from_str(draft).map_err(|_| "Invalid draft schema")?;
-    let taxonomy: Taxonomy = serde_json::from_str(taxonomy).map_err(|_| "Invalid taxonomy schema")?;
-    let signatures: Signatures = serde_json::from_str(signatures).map_err(|_| "Invalid signature schema")?;
-    if draft.schema_version != 1 || taxonomy.schema_version != 1 || signatures.schema_version != 1
+    let taxonomy: Taxonomy =
+        serde_json::from_str(taxonomy).map_err(|_| "Invalid taxonomy schema")?;
+    let signatures: Signatures =
+        serde_json::from_str(signatures).map_err(|_| "Invalid signature schema")?;
+    if draft.schema_version != 1
+        || taxonomy.schema_version != 1
+        || signatures.schema_version != 1
         || taxonomy.status != "proposed_taxonomy_not_verified_labels"
         || signatures.review_state != "experimental_unreviewed"
     {
@@ -105,7 +109,10 @@ fn parse_catalog(draft: &str, taxonomy: &str, signatures: &str) -> Result<Catalo
     let mut ids = BTreeSet::new();
     let mut domains = BTreeSet::new();
     for domain in taxonomy.domains {
-        if domain.domain.is_empty() || !domains.insert(domain.domain.clone()) || domain.classes.is_empty() {
+        if domain.domain.is_empty()
+            || !domains.insert(domain.domain.clone())
+            || domain.classes.is_empty()
+        {
             return Err("Invalid taxonomy domain".into());
         }
         for id in domain.classes {
@@ -116,14 +123,26 @@ fn parse_catalog(draft: &str, taxonomy: &str, signatures: &str) -> Result<Catalo
     }
     let mut entries = BTreeMap::new();
     for entry in draft.entries {
-        if !ids.contains(&entry.id) || entry.programs.is_empty()
-            || entry.programs.iter().any(|p| p.is_empty() || !p.bytes().all(|b| b.is_ascii_alphanumeric() || b"._+-".contains(&b)))
-            || entry.symptom.trim().is_empty() || entry.hypotheses.is_empty()
+        if !ids.contains(&entry.id)
+            || entry.programs.is_empty()
+            || entry.programs.iter().any(|p| {
+                p.is_empty()
+                    || !p
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b"._+-".contains(&b))
+            })
+            || entry.symptom.trim().is_empty()
+            || entry.hypotheses.is_empty()
             || entry.hypotheses.iter().any(|h| h.trim().is_empty())
-            || entry.verification.trim().is_empty() || !entry.source.starts_with("https://")
-            || entry.source_status != "reference_pending_review" || entry.review_state != "draft"
+            || entry.verification.trim().is_empty()
+            || !entry.source.starts_with("https://")
+            || entry.source_status != "reference_pending_review"
+            || entry.review_state != "draft"
             || entry.license.trim().is_empty()
-            || entry.confusable.iter().any(|id| !ids.contains(id) || id == &entry.id)
+            || entry
+                .confusable
+                .iter()
+                .any(|id| !ids.contains(id) || id == &entry.id)
         {
             return Err("Invalid draft entry or unapproved review state".into());
         }
@@ -136,20 +155,34 @@ fn parse_catalog(draft: &str, taxonomy: &str, signatures: &str) -> Result<Catalo
     }
     let mut seen = BTreeSet::new();
     for signature in &signatures.entries {
-        if !entries.contains_key(&signature.id) || !seen.insert(&signature.id)
+        if !entries.contains_key(&signature.id)
+            || !seen.insert(&signature.id)
             || signature.patterns.is_empty()
-            || signature.patterns.iter().chain(&signature.requires).chain(&signature.excludes)
-                .any(|p| p.trim().is_empty() || !p.is_ascii() || p.bytes().any(|b| b.is_ascii_control()))
+            || signature
+                .patterns
+                .iter()
+                .chain(&signature.requires)
+                .chain(&signature.excludes)
+                .any(|p| {
+                    p.trim().is_empty() || !p.is_ascii() || p.bytes().any(|b| b.is_ascii_control())
+                })
         {
             return Err("Invalid or duplicate draft signature".into());
         }
     }
-    Ok(Catalog { entries, signatures: signatures.entries, domains: domains.len() })
+    Ok(Catalog {
+        entries,
+        signatures: signatures.entries,
+        domains: domains.len(),
+    })
 }
 
 fn catalog() -> Result<&'static Catalog, String> {
     static CACHE: OnceLock<Result<Catalog, String>> = OnceLock::new();
-    CACHE.get_or_init(|| parse_catalog(DRAFT, TAXONOMY, SIGNATURES)).as_ref().map_err(Clone::clone)
+    CACHE
+        .get_or_init(|| parse_catalog(DRAFT, TAXONOMY, SIGNATURES))
+        .as_ref()
+        .map_err(Clone::clone)
 }
 
 pub fn audit() -> Result<Audit, String> {
@@ -160,7 +193,12 @@ pub fn audit() -> Result<Audit, String> {
         draft_entries: catalog.entries.len(),
         domains: catalog.domains,
         signature_entries: signed.len(),
-        unsigned_entries: catalog.entries.keys().filter(|id| !signed.contains(id.as_str())).cloned().collect(),
+        unsigned_entries: catalog
+            .entries
+            .keys()
+            .filter(|id| !signed.contains(id.as_str()))
+            .cloned()
+            .collect(),
         production_approved: 0,
         source_verified: 0,
         structural_validation: "passed",
@@ -171,16 +209,30 @@ pub fn audit() -> Result<Audit, String> {
 // language understanding. Do not treat quoted examples or negated mentions
 // as positive evidence. Never cross line boundaries to satisfy a signature.
 fn eligible_line(line: &str) -> bool {
-    if !super::assertion::eligible(line) { return false; }
+    if !super::assertion::eligible(line) {
+        return false;
+    }
     let trimmed = line.trim_start();
-    if trimmed.is_empty() || trimmed.starts_with(['"', '\'', '>'])
-        || trimmed.starts_with("example:") || trimmed.starts_with("note:")
-        || trimmed.starts_with("warning:") || trimmed.starts_with("documentation:")
+    if trimmed.is_empty()
+        || trimmed.starts_with(['"', '\'', '>'])
+        || trimmed.starts_with("example:")
+        || trimmed.starts_with("note:")
+        || trimmed.starts_with("warning:")
+        || trimmed.starts_with("documentation:")
     {
         return false;
     }
-    !["not a ", "no ", "without ", "never ", "did not ", "not experiencing "]
-        .iter().any(|prefix| trimmed.starts_with(*prefix)
+    ![
+        "not a ",
+        "no ",
+        "without ",
+        "never ",
+        "did not ",
+        "not experiencing ",
+    ]
+    .iter()
+    .any(|prefix| {
+        trimmed.starts_with(*prefix)
             && !trimmed.starts_with("not a directory")
             && !trimmed.starts_with("not a git repository")
             && !trimmed.starts_with("no such ")
@@ -188,7 +240,8 @@ fn eligible_line(line: &str) -> bool {
             && !trimmed.starts_with("no rule ")
             && !trimmed.starts_with("no packages ")
             && !trimmed.starts_with("no route ")
-            && !trimmed.starts_with("no cmake_"))
+            && !trimmed.starts_with("no cmake_")
+    })
 }
 
 fn contains_pattern(line: &str, pattern: &str) -> bool {
@@ -198,23 +251,49 @@ fn contains_pattern(line: &str, pattern: &str) -> bool {
         let before = &line[..start];
         let after = &line[start + matched.len()..];
         if pattern.as_bytes()[0].is_ascii_alphanumeric()
-            && before.as_bytes().last().is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'_')
-        { return false; }
-        if pattern.as_bytes().last().is_some_and(u8::is_ascii_alphanumeric)
-            && after.as_bytes().first().is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'_')
-        { return false; }
+            && before
+                .as_bytes()
+                .last()
+                .is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'_')
+        {
+            return false;
+        }
+        if pattern
+            .as_bytes()
+            .last()
+            .is_some_and(u8::is_ascii_alphanumeric)
+            && after
+                .as_bytes()
+                .first()
+                .is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'_')
+        {
+            return false;
+        }
         let before = before.trim_end();
         !["not", "no", "without", "never", "example of", "absence of"]
-            .iter().any(|negative| before == *negative || before.ends_with(format!(" {negative}").as_str()))
+            .iter()
+            .any(|negative| {
+                before == *negative || before.ends_with(format!(" {negative}").as_str())
+            })
     })
 }
 
 fn best_pattern<'a>(signature: &'a Signature, lines: &[String]) -> Option<&'a str> {
-    lines.iter().filter(|line| eligible_line(line))
-        .filter(|line| signature.requires.iter().all(|p| contains_pattern(line, p))
-            && !signature.excludes.iter().any(|p| contains_pattern(line, p)))
-        .flat_map(|line| signature.patterns.iter().filter(move |p| contains_pattern(line, p)))
-        .max_by_key(|p| p.len()).map(String::as_str)
+    lines
+        .iter()
+        .filter(|line| eligible_line(line))
+        .filter(|line| {
+            signature.requires.iter().all(|p| contains_pattern(line, p))
+                && !signature.excludes.iter().any(|p| contains_pattern(line, p))
+        })
+        .flat_map(|line| {
+            signature
+                .patterns
+                .iter()
+                .filter(move |p| contains_pattern(line, p))
+        })
+        .max_by_key(|p| p.len())
+        .map(String::as_str)
 }
 
 impl Report<'_> {
@@ -230,44 +309,84 @@ impl Report<'_> {
     }
 }
 
-pub fn retrieve(program: &str, status: i32, output: &str, complete: bool) -> Result<Report<'static>, String> {
+pub fn retrieve(
+    program: &str,
+    status: i32,
+    output: &str,
+    complete: bool,
+) -> Result<Report<'static>, String> {
     let mut report = Report {
-        schema_version: 1, outcome: "unknown", experimental: true,
-        confirmed_cause: false, production_eligible: false, repair_executed: false,
-        network_used: false, candidates: Vec::new(), candidate_count: 0,
+        schema_version: 1,
+        outcome: "unknown",
+        experimental: true,
+        confirmed_cause: false,
+        production_eligible: false,
+        repair_executed: false,
+        network_used: false,
+        candidates: Vec::new(),
+        candidate_count: 0,
     };
     if !complete || output.len() > 64 * 1024 {
-        report.outcome = "incomplete"; return Ok(report);
+        report.outcome = "incomplete";
+        return Ok(report);
     }
-    if status == 0 { report.outcome = "success"; return Ok(report); }
-    if !(1..=128).contains(&status) { report.outcome = "ambiguous_status"; return Ok(report); }
-    let program = Path::new(program).file_name().and_then(|p| p.to_str()).unwrap_or("");
+    if status == 0 {
+        report.outcome = "success";
+        return Ok(report);
+    }
+    if !(1..=128).contains(&status) {
+        report.outcome = "ambiguous_status";
+        return Ok(report);
+    }
+    let program = Path::new(program)
+        .file_name()
+        .and_then(|p| p.to_str())
+        .unwrap_or("");
     if program == "grep" && status == 1 && output.trim().is_empty() {
-        report.outcome = "expected_nonmatch"; return Ok(report);
+        report.outcome = "expected_nonmatch";
+        return Ok(report);
     }
     // Escape/control sequences can alter the displayed meaning. Abstain
     // instead of normalizing potentially adversarial terminal text.
-    if output.bytes().any(|b| b.is_ascii_control() && !matches!(b, b'\n' | b'\r' | b'\t')) {
-        report.outcome = "unsupported_control_text"; return Ok(report);
+    if output
+        .bytes()
+        .any(|b| b.is_ascii_control() && !matches!(b, b'\n' | b'\r' | b'\t'))
+    {
+        report.outcome = "unsupported_control_text";
+        return Ok(report);
     }
     let catalog = catalog()?;
     let lines: Vec<String> = output.lines().map(str::to_ascii_lowercase).collect();
     for signature in &catalog.signatures {
         let entry = &catalog.entries[&signature.id];
-        if !entry.programs.iter().any(|p| p == program) { continue; }
+        if !entry.programs.iter().any(|p| p == program) {
+            continue;
+        }
         if let Some(pattern) = best_pattern(signature, &lines) {
             report.candidates.push(Match {
-                id: &entry.id, symptom: &entry.symptom, hypotheses: &entry.hypotheses,
-                verification: &entry.verification, confusable: &entry.confusable,
-                source: &entry.source, source_status: &entry.source_status,
-                review_state: &entry.review_state, matched_pattern: pattern, lexical_score: pattern.len(),
+                id: &entry.id,
+                symptom: &entry.symptom,
+                hypotheses: &entry.hypotheses,
+                verification: &entry.verification,
+                confusable: &entry.confusable,
+                source: &entry.source,
+                source_status: &entry.source_status,
+                review_state: &entry.review_state,
+                matched_pattern: pattern,
+                lexical_score: pattern.len(),
             });
         }
     }
-    report.candidates.sort_by(|a, b| b.lexical_score.cmp(&a.lexical_score).then_with(|| a.id.cmp(b.id)));
+    report.candidates.sort_by(|a, b| {
+        b.lexical_score
+            .cmp(&a.lexical_score)
+            .then_with(|| a.id.cmp(b.id))
+    });
     report.candidate_count = report.candidates.len();
     report.outcome = match report.candidate_count {
-        0 => "unknown", 1 => "draft_candidate", _ => "conflicting_draft_candidates",
+        0 => "unknown",
+        1 => "draft_candidate",
+        _ => "conflicting_draft_candidates",
     };
     report.candidates.truncate(5);
     Ok(report)
@@ -287,21 +406,44 @@ mod tests {
     }
     #[test]
     fn program_scope_negation_and_confusable_rules() {
-        assert!(retrieve("cat", 1, "error[E0308]: mismatched types", true).unwrap().candidates.is_empty());
-        assert!(retrieve("git", 1, "not experiencing authentication failed", true).unwrap().candidates.is_empty());
-        let result = retrieve("python3", 1, "ImportError: cannot import name x from partially initialized module y", true).unwrap();
+        assert!(retrieve("cat", 1, "error[E0308]: mismatched types", true)
+            .unwrap()
+            .candidates
+            .is_empty());
+        assert!(
+            retrieve("git", 1, "not experiencing authentication failed", true)
+                .unwrap()
+                .candidates
+                .is_empty()
+        );
+        let result = retrieve(
+            "python3",
+            1,
+            "ImportError: cannot import name x from partially initialized module y",
+            true,
+        )
+        .unwrap();
         assert_eq!(result.candidate_count, 1);
         assert_eq!(result.candidates[0].id, "python.circular_import");
     }
     #[test]
     fn no_candidate_for_success_or_incomplete_or_signal_status() {
         for (status, complete) in [(0, true), (1, false), (130, true)] {
-            assert!(retrieve("git", status, "fatal: not a git repository", complete).unwrap().candidates.is_empty());
+            assert!(
+                retrieve("git", status, "fatal: not a git repository", complete)
+                    .unwrap()
+                    .candidates
+                    .is_empty()
+            );
         }
     }
     #[test]
     fn invalid_review_state_is_rejected() {
-        let changed = DRAFT.replacen("\"review_state\": \"draft\"", "\"review_state\": \"approved\"", 1);
+        let changed = DRAFT.replacen(
+            "\"review_state\": \"draft\"",
+            "\"review_state\": \"approved\"",
+            1,
+        );
         assert!(parse_catalog(&changed, TAXONOMY, SIGNATURES).is_err());
     }
 }

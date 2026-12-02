@@ -35,8 +35,26 @@ termsense_enable() {
     PROMPT_COMMAND=('_termsense_prompt' "${_termsense_previous_prompt[@]}")
 }
 
+termsense_run() {
+    if [[ ! -x ${_termsense_binary:-} || $# == 0 ]]; then
+        printf '%s\n' 'TermSense: enable integration and supply an external command.' >&2
+        return 2
+    fi
+    "$_termsense_binary" run -- "$@"
+}
+
 _termsense_prompt() {
-    local rc=$?
+    local -a result=( "$?" "${PIPESTATUS[@]}" )
+    local rc=${result[0]} stage code
+    if [[ ${TERMSENSE_PIPELINE_NOTICE:-never} == always ]] && (( ${#result[@]} > 2 )); then
+        for ((stage=1; stage<${#result[@]}; stage++)); do
+            code=${result[stage]}
+            if (( code >= 2 && code <= 128 )); then
+                printf 'TermSense: pipeline stage %d exited %d; stderr unavailable, cause undetermined.\n' "$stage" "$code" >&2
+            fi
+        done
+        return "$rc"
+    fi
     # Generic status notices are opt-in: a prompt cannot reliably determine
     # whether a nested command already rendered a diagnosis.
     # Status alone cannot identify the failed command or its cause.
@@ -78,7 +96,34 @@ termsense_disable() {
     termsense_unwatch_missing
     termsense_unwatch_files
     termsense_unwatch_cat
+    termsense_unwatch_cd
     unset _termsense_active _termsense_binary _termsense_previous_prompt _termsense_previous_kind
+}
+
+termsense_watch_cd() {
+    [[ ${_termsense_active:-0} == 1 ]] || return 2
+    if alias cd >/dev/null 2>&1 || declare -F cd >/dev/null; then return 0; fi
+    function cd {
+        local rc
+        if builtin cd "$@"; then
+            return 0
+        else
+            rc=$?
+        fi
+        if [[ $# == 1 && $1 == /* && ! -e $1 && ! -L $1 ]]; then
+            printf '%s\n' 'TermSense: possible issue: filesystem.path_missing (not confirmed).' \
+                '  Check the directory and its parent components.' >&2
+        fi
+        return "$rc"
+    }
+    _termsense_cd_definition=$(declare -f cd)
+}
+
+termsense_unwatch_cd() {
+    if [[ -n ${_termsense_cd_definition:-} && $(declare -f cd) == "$_termsense_cd_definition" ]]; then
+        unset -f cd
+    fi
+    unset _termsense_cd_definition
 }
 
 # Optional narrow capture: one ordinary file operand, no options, no stdin.
@@ -137,7 +182,7 @@ termsense_watch_files() {
     if [[ ${_termsense_files_active:-0} == 1 ]]; then return 0; fi
     declare -gA _termsense_file_defs=()
     local name
-    for name in head tail stat wc; do
+    for name in head tail stat wc ls du df; do
         if alias "$name" >/dev/null 2>&1 || declare -F "$name" >/dev/null ||
            ! type -P "$name" >/dev/null; then
             continue
@@ -147,6 +192,9 @@ termsense_watch_files() {
             tail) function tail { _termsense_read_file tail "$@"; } ;;
             stat) function stat { _termsense_read_file stat "$@"; } ;;
             wc) function wc { _termsense_read_file wc "$@"; } ;;
+            ls) function ls { _termsense_read_file ls "$@"; } ;;
+            du) function du { _termsense_read_file du "$@"; } ;;
+            df) function df { _termsense_read_file df "$@"; } ;;
         esac
         _termsense_file_defs[$name]=$(declare -f "$name")
     done

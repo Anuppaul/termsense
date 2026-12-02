@@ -42,6 +42,30 @@ Next step: Present a repair proposal for user approval
 
 This illustrates the intended experience, not functionality available in a released build.
 
+### Diagnostic development CLI
+
+`analyze` and `troubleshoot` read stderr from stdin and report possible symptoms, evidence line numbers, and ordered manual checks. `investigate` can also inspect local metadata when you pass the original arguments after `--`.
+
+```sh
+printf '%s\n' 'No space left on device' | termsense analyze cp --status 1
+printf '%s\n' 'fatal: unexpected error' | termsense troubleshoot git --status 1
+```
+
+`troubleshoot` can preview a fixed public query for recognized symptoms and some unclassified errors from known tools. Sending it requires approval of that exact query. Stack Exchange results include source links, extracted diagnostic checks, and any matching checks found in separate threads from different authors.
+
+`research-assess` ranks saved results for the supplied Linux distribution. For saved evidence with a `software_requirement` object, pass `--software` and `--software-version` to compare the installed numeric release against the candidate's `minimum` and `maximum_exclusive` bounds. The report can offer an ordered manual plan when it finds a relevant diagnostic check.
+
+Record a failed attempt using `memory-record ISSUE SOURCE --store FILE --reviewed --failed`. Subsequent `research-assess --memory FILE --issue ISSUE` and `troubleshoot --local --memory FILE` exclude that source from new plans for the same issue.
+
+### Reviewed solution memory
+
+Use a private directory for the store. `memory-record ISSUE SOURCE --store FILE --reviewed --solution-stdin` accepts a JSON object with `summary`, ordered `steps`, and `verification`. It also accepts an optional sanitized `symptom_example` and an `environment` object with `distribution`, `program`, and optional `distribution_version` and `program_version`.
+
+- `memory-lookup` returns saved solutions, source links, revisions, and recorded outcomes. Add `--environment-stdin` to flag changes against a supplied environment. Pass the saved revision to `memory-record --expect-solution-sha256` when updating notes concurrently.
+- Use `memory-record --reviewed --failed` or `--reviewed --succeeded` to count outcomes you observed. The latest failed attempt withholds that source from subsequent plans.
+- `memory-search` ranks reviewed examples for the same tool using an explicit expanded model and SHA-256 digest. Use `troubleshoot --local --memory FILE --memory-model MODEL --memory-model-sha256 DIGEST` to include these experimental matches with a diagnosis.
+- `memory-compact --store FILE` repacks the validated store. `memory-backup --store FILE --output BACKUP` creates a private backup. `memory-restore --backup BACKUP --store RECOVERED` writes a fresh store so the original remains available for inspection.
+
 ## Architecture
 
 ```text
@@ -74,7 +98,7 @@ TermSense is designed around a hybrid Rust intelligence engine rather than a man
 | System probes | Collect evidence from the actual environment |
 | Safety policy | Validate repair proposals and require explicit approval |
 
-MiniLM INT8, BGE-small and fastText are research candidates, to be evaluated against a lexical baseline on held-out Linux error cases. No model has been selected or benchmarked yet. A model prediction alone must never establish a confirmed root cause or authorize execution.
+Native CPU V1 and expanded V2 have experimental inference and synthetic benchmarks. Expanded V2 supports an explicitly supplied, digest-pinned OOD calibration report. Independent field validation and production model approval remain pending.
 
 The target is an installed diagnostic package of at most 100 MB, including required inference runtime and assets. This is an engineering goal, not a measured result or a RAM limit. Core diagnostics must remain useful offline without a GPU, Python runtime, API key or mandatory generative LLM.
 
@@ -102,18 +126,9 @@ The target is an installed diagnostic package of at most 100 MB, including requi
 
 ## Development status
 
-The new product is not released yet.
+The diagnostic product is at release-candidate stage. The documented Linux binary and Debian package include opt-in shell adapters. Field-accuracy claims and stable publication require the reviewed validation evidence described in the release process.
 
-- [x] Product direction and engineering design documented.
-- [x] Experimental deterministic classifier and manual diagnostic CLI committed on the development branch; compilation and tests remain unverified.
-- [ ] Verify baseline and expand regression fixtures.
-- [ ] Implement reliable command lifecycle and output capture.
-- [ ] Build Linux error knowledge and semantic retrieval.
-- [ ] Benchmark compact AI candidates and integrate the selected approach.
-- [ ] Implement evidence-based system investigation.
-- [ ] Implement safe repair planning and verification.
-- [ ] Remove autocomplete code, renderer, keybindings, commands and obsolete configuration; migrate existing installations safely.
-- [ ] Complete security, performance, shell compatibility and release checks.
+See [compatibility](docs/COMPATIBILITY.md) for supported paths and [release process](docs/RELEASE_PROCESS.md) for the verification and packaging commands.
 
 ## Engineering documents
 

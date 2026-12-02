@@ -9,12 +9,21 @@ fn normalize(provider: &str, input: &[u8]) -> Output {
         .stderr(Stdio::piped())
         .spawn()
         .expect("spawn fixture normalizer");
-    child.stdin.take().expect("stdin").write_all(input).expect("write");
+    child
+        .stdin
+        .take()
+        .expect("stdin")
+        .write_all(input)
+        .expect("write");
     child.wait_with_output().expect("wait")
 }
 
 fn json(output: Output) -> serde_json::Value {
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     serde_json::from_slice(&output.stdout).expect("JSON")
 }
 
@@ -23,15 +32,24 @@ fn github_evidence_is_attributed_and_unverified() {
     let result = json(normalize("github", br#"{"items":[{"html_url":"https://github.com/example/project/issues/1","title":"DNS failure","body":"Resolver configuration example"}],"incomplete_results":false}"#));
     assert_eq!(result["network_used"], false);
     assert_eq!(result["confirmed_cause"], false);
-    assert_eq!(result["results"][0]["url"], "https://github.com/example/project/issues/1");
+    assert_eq!(
+        result["results"][0]["url"],
+        "https://github.com/example/project/issues/1"
+    );
     assert_eq!(result["results"][0]["title"], "DNS failure");
-    assert_eq!(result["results"][0]["evidence"], "Resolver configuration example");
+    assert_eq!(
+        result["results"][0]["evidence"],
+        "Resolver configuration example"
+    );
 }
 
 #[test]
 fn stack_exchange_evidence_is_attributed() {
     let result = json(normalize("ask-ubuntu", br#"{"items":[{"link":"https://askubuntu.com/questions/123/example","title":"APT issue","body_markdown":"Example explanation"}],"quota_remaining":20,"has_more":false}"#));
-    assert_eq!(result["results"][0]["url"], "https://askubuntu.com/questions/123/example");
+    assert_eq!(
+        result["results"][0]["url"],
+        "https://askubuntu.com/questions/123/example"
+    );
     assert_eq!(result["results"][0]["evidence"], "Example explanation");
 }
 
@@ -50,7 +68,10 @@ fn provider_errors_are_not_evidence() {
 
 #[test]
 fn stack_exchange_backoff_is_preserved() {
-    let result = json(normalize("stack-overflow", br#"{"items":[],"backoff":30,"quota_remaining":0}"#));
+    let result = json(normalize(
+        "stack-overflow",
+        br#"{"items":[],"backoff":30,"quota_remaining":0}"#,
+    ));
     assert_eq!(result["backoff_seconds"], 30);
     assert_eq!(result["quota_remaining"], 0);
 }
@@ -58,8 +79,14 @@ fn stack_exchange_backoff_is_preserved() {
 #[test]
 fn terminal_control_characters_are_removed() {
     let result = json(normalize("github", br#"{"items":[{"html_url":"https://github.com/example/project/issues/1","title":"bad\u001b[31m","body":"text\u0007"}]}"#));
-    assert!(!result["results"][0]["title"].as_str().expect("title").contains('\u{1b}'));
-    assert!(!result["results"][0]["evidence"].as_str().expect("body").contains('\u{7}'));
+    assert!(!result["results"][0]["title"]
+        .as_str()
+        .expect("title")
+        .contains('\u{1b}'));
+    assert!(!result["results"][0]["evidence"]
+        .as_str()
+        .expect("body")
+        .contains('\u{7}'));
 }
 
 #[test]
