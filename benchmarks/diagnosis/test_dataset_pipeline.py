@@ -6,6 +6,9 @@ from pathlib import Path
 import json
 import independent_dataset as dataset
 import train_expanded as train
+import calibrate_ood as ood
+import mine_hard_negatives as mining
+import numpy as np
 
 class DatasetTests(unittest.TestCase):
     def row(self,text,group="fixture-1"):
@@ -44,6 +47,39 @@ class DatasetTests(unittest.TestCase):
             path.write_text(json.dumps(rows))
             with self.assertRaisesRegex(ValueError,"Feature-identical"):
                 train.reviewed(path,entries)
+
+class CalibrationTests(unittest.TestCase):
+    def test_zero_vector_and_missing_gate_abstain(self):
+        self.assertIsNone(ood.unit(np.zeros(32)))
+        self.assertFalse(ood.accepted(("x","x",.99,.99,.99,.99,True),None))
+
+    def test_insufficient_class_evidence_abstains(self):
+        self.assertEqual(ood.calibrate([("x","x",.99,.99,.99,.99,True)]*19),{})
+
+    def test_distance_rejects_high_confidence_unknown(self):
+        positive=("x","x",.99,.98,.99,.98,True)
+        negative=("__unknown__","x",.99,.98,.99,.40,True)
+        gates=ood.calibrate([positive]*20+[negative]*60)
+        self.assertIn("x",gates)
+        self.assertTrue(ood.accepted(positive,gates["x"]))
+        self.assertFalse(ood.accepted(negative,gates["x"]))
+        report=ood.measure([positive,negative],gates)
+        self.assertEqual(report["known_accuracy"],1)
+        self.assertEqual(report["unknown_false_acceptance"],0)
+
+    def test_indistinguishable_negatives_withhold_gate(self):
+        self.assertEqual(ood.calibrate([("x","x",.99,.98,.99,.98,True)]*20+
+            [("__unknown__","x",.99,.98,.99,.98,True)]*60),{})
+
+    def test_mining_never_accepts_validation(self):
+        with self.assertRaises(ValueError):
+            mining.mine([dict(id="a",split="validation",expected="__unknown__")],
+                        [("__unknown__","x",.99,.98,.99,True)],10)
+
+    def test_mining_ranks_highest_confidence_first(self):
+        rows=[dict(id=i,split="train",expected="__unknown__") for i in ("a","b")]
+        pred=[("__unknown__","x",.7,.4,.8,True),("__unknown__","y",.99,.9,.9,True)]
+        self.assertEqual(mining.mine(rows,pred,1)[0]["id"],"b")
 
 if __name__=="__main__":
     unittest.main()
