@@ -54,6 +54,9 @@ enum Command {
         /// Authorize a fixed system binary version probe, never arbitrary commands.
         #[arg(long, requires = "local")]
         approve_probes: bool,
+        /// Explicit local reviewed-reference store to read.
+        #[arg(long, requires = "local")]
+        memory: Option<std::path::PathBuf>,
         #[arg(long)]
         model: Option<std::path::PathBuf>,
         #[arg(long, value_enum, default_value = "ask-ubuntu")]
@@ -106,6 +109,23 @@ enum Command {
         model: Option<std::path::PathBuf>,
         #[arg(long)]
         incomplete: bool,
+    },
+    /// Store a manually reviewed or rejected public reference (no automatic approval).
+    MemoryRecord {
+        issue: String,
+        source: String,
+        #[arg(long)]
+        store: std::path::PathBuf,
+        #[arg(long, required = true)]
+        reviewed: bool,
+        #[arg(long)]
+        reject: bool,
+    },
+    /// Retrieve reviewed references from a local store.
+    MemoryLookup {
+        issue: String,
+        #[arg(long)]
+        store: std::path::PathBuf,
     },
     /// Compare explicitly supplied before and after observations as JSON on stdin.
     VerifyOutcome,
@@ -249,13 +269,13 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             );
             println!("{}", serde_json::to_string(&report).map_err(|e| e.to_string())?);
         }
-        Command::Troubleshoot { program, status, incomplete, local, approve_probes, model, provider, approve_query, arguments } => {
+        Command::Troubleshoot { program, status, incomplete, local, approve_probes, memory, model, provider, approve_query, arguments } => {
             if !(0..=255).contains(&status) {
                 return Err("shell exit status must be between 0 and 255".into());
             }
             let output = read_diagnostic_input()?;
             let report = diagnosis::troubleshoot::run(&program, status, &output, !incomplete, &arguments,
-                diagnosis::troubleshoot::Options { model: model.as_deref(), local, approve_probes, provider, approved_query: approve_query.as_deref() });
+                diagnosis::troubleshoot::Options { model: model.as_deref(), local, approve_probes, memory: memory.as_deref(), provider, approved_query: approve_query.as_deref() });
             println!("{}", serde_json::to_string(&report).map_err(|e| e.to_string())?);
         }
         Command::NeuralExpanded { program, status, model, sha256, incomplete } => {
@@ -290,6 +310,15 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             }
             let output = read_diagnostic_input()?;
             let report = diagnosis::hybrid::analyze(&program, status, &output, !incomplete, model.as_deref())?;
+            println!("{}", serde_json::to_string(&report).map_err(|e| e.to_string())?);
+        }
+        Command::MemoryRecord { issue, source, store, reviewed, reject } => {
+            if !reviewed { return Err("Explicit review required".into()); }
+            let report = diagnosis::memory::record(&store, &issue, &source, reject)?;
+            println!("{}", serde_json::to_string(&report).map_err(|e| e.to_string())?);
+        }
+        Command::MemoryLookup { issue, store } => {
+            let report = diagnosis::memory::lookup(&store, &issue)?;
             println!("{}", serde_json::to_string(&report).map_err(|e| e.to_string())?);
         }
         Command::VerifyOutcome => {
