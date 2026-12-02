@@ -36,7 +36,36 @@ The 30-epoch run was chosen after inspecting synthetic misses. The synthetic gat
 
 The [field-source candidates](data/field-source-candidates.md) identify upstream incidents for human review. Ingest sanitized observations with `independent_dataset.py prepare`, record explicit decisions and source-group partitions, and run `independent_dataset.py split` and `audit`. Keep the held-out validation partition frozen before model selection. Once it exists, pass the exact reviewed split to `train_expanded.py` and `calibrate_ood.py`. Use `mine_hard_negatives.py` on reviewed training negatives.
 
-The [public field seed](data/public-field-seed.json) and [multi-tool expansion seed](data/public-field-expansion.json) contain short sanitized command diagnostics, links to their reports, and the basis for their exit statuses. Prepare the expansion as a separate pending queue until a reviewer assigns incidents to partitions. `prepare` preserves and fingerprints provenance. The source report must stay within one partition even if multiple source-group identifiers refer to it. Review the proposed label, Linux context, reuse basis and exit status before approving each row. Keep the candidate records and their fingerprints intact when entering review decisions.
+The [public field seed](data/public-field-seed.json), [first expansion](data/public-field-expansion.json), and [diversification batch](data/public-field-diversification.json) contain short sanitized command diagnostics, links to the original reports, and the basis for their exit statuses. The field seed has a [frozen partition proposal](data/public-field-split-proposal.json). Both expansion batches await partition decisions.
+
+The diversification batch adds 43 non-curl observations from 43 public reports. Its proposed labels span all 12 review domains. The three batches contain 288 candidates, including 224 curl observations, and carry zero human approval decisions. Collection used the source reports and gaps in domain coverage. Each new excerpt is a short command diagnostic with any identifying paths, hostnames, or IDs replaced where applicable.
+
+Run this command from the repository root to regenerate one pending review queue for all three batches. The original candidates retain their proposed partitions. The two expansions remain unassigned.
+
+```sh
+queue_dir=$(mktemp -d -t termsense-field-review.XXXXXXXX)
+PYTHONPATH=benchmarks/diagnosis python3 - "$queue_dir/pending.json" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+from independent_dataset import ROOT, load, prepare, write_new
+
+data = ROOT / "data"
+parts = json.loads((data / "public-field-split-proposal.json").read_text())
+proposed = {group: part for part, groups in parts.items() for group in groups}
+observations = []
+for batch in ("seed", "expansion", "diversification"):
+    observations.extend(load(data / f"public-field-{batch}.json"))
+queue = prepare(observations)
+for item in queue:
+    item["partition"] = proposed.get(item["record"]["source_group"])
+write_new(Path(sys.argv[1]), queue)
+PY
+printf 'Pending review queue is at %s/pending.json\n' "$queue_dir"
+```
+
+Open the issue URL for each item and verify the diagnostic, program and exit-status attribution, Linux context, reuse basis, taxonomy label, and independence from other items. Edit the decision fields in a copy of the pending queue. Keep `record` and `fingerprint` intact. Keep each source incident within one partition, including reports with different URLs that describe the same incident. Run `split` on the combined review queue so the duplicate and source-group checks apply across batches. A null proposed label still requires an explicit review decision.
 
 Known observations inherit the domain of their reviewed taxonomy label. For an approved unknown observation, set `reviewed_domain` on the review queue item to one of the domains reported under `coverage.per_domain`, excluding `unassigned`. Use the command and observed failure context for this decision. Legacy unknown rows without a domain remain visible under `unassigned`.
 
