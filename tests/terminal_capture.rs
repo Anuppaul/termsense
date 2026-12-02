@@ -329,7 +329,6 @@ fn investigation_recommends_manual_commands_without_running_them() {
     std::fs::remove_dir_all(path).expect("remove fixture");
 }
 
-
 // A real regular stderr sink exercises the experimental event path on
 // kernels with pidfd support. A pipe intentionally uses the legacy fallback.
 fn run_with_sink(engine: &str, script: &str) -> (std::process::ExitStatus, Vec<u8>, Vec<u8>) {
@@ -400,7 +399,6 @@ fn experimental_event_capture_preserves_pipe_fallback() {
     assert_eq!(output.stderr.len(), 70000);
     assert!(output.stderr.iter().all(|&byte| byte == b'0'));
 }
-
 
 #[test]
 fn experimental_event_capture_avoids_reader_thread_when_pidfd_supported() {

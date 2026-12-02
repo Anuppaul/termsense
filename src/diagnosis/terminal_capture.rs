@@ -457,9 +457,8 @@ impl EventCapture {
         // end is changed, not the child's write end.
         let flags = unsafe { libc::fcntl(stderr.as_raw_fd(), libc::F_GETFL) };
         if flags < 0
-            || unsafe {
-                libc::fcntl(stderr.as_raw_fd(), libc::F_SETFL, flags | libc::O_NONBLOCK)
-            } < 0
+            || unsafe { libc::fcntl(stderr.as_raw_fd(), libc::F_SETFL, flags | libc::O_NONBLOCK) }
+                < 0
         {
             return None;
         }
@@ -498,7 +497,11 @@ impl EventCapture {
                     revents: 0,
                 },
                 libc::pollfd {
-                    fd: if exited.is_some() { -1 } else { self.pidfd.as_raw_fd() },
+                    fd: if exited.is_some() {
+                        -1
+                    } else {
+                        self.pidfd.as_raw_fd()
+                    },
                     events: libc::POLLIN,
                     revents: 0,
                 },
@@ -542,7 +545,11 @@ impl EventCapture {
                         capture.complete = false;
                     }
                 }
-                Err(error) if matches!(error.kind(), io::ErrorKind::Interrupted | io::ErrorKind::WouldBlock) => {}
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        io::ErrorKind::Interrupted | io::ErrorKind::WouldBlock
+                    ) => {}
                 Err(_) => {
                     capture.complete = false;
                     drop(stderr);
