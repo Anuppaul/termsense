@@ -22,6 +22,6 @@ The Debian package uses the binary's GLIBC requirement and packages Bash, Zsh, a
 
 ## Publish after final verification
 
-Reconcile `main`, verify the intended commit and documentation, and create an annotated tag matching Cargo metadata. The workflow checks that the tagged commit is reachable from `main`, runs release verification and the distro matrix, then publishes matching artifacts. Tags containing a prerelease suffix are published as GitHub prereleases.
+Reconcile `main`, verify the intended commit and documentation, and create an annotated tag matching Cargo metadata. The read-only verification job checks that the tagged commit is reachable from `main`, runs the Rust, shell, and Python verification suites, and tests the portable binary on the four Linux distributions. It uploads the packages and checksum manifest. A separate publishing job checks the downloaded packages against the manifest before creating the GitHub release. Tags containing a prerelease suffix are published as GitHub prereleases.
 
 After publication verify tag identity, release status, filenames and checksums. Use a new tag for any correction to an already published release.
