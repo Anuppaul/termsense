@@ -214,6 +214,8 @@ enum Command {
         #[arg(long)]
         fixture_stdin: bool,
     },
+    /// List registered model identities and experimental eligibility.
+    ModelRegistry,
     /// Report the diagnostic engine's current capabilities.
     Status,
     /// Check whether the diagnostic engine can run.
@@ -467,6 +469,9 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                 "{}",
                 serde_json::to_string(&report).map_err(|e| e.to_string())?
             );
+        }
+        Command::ModelRegistry => {
+            println!("{}", serde_json::to_string(&diagnosis::model_registry::inventory()).map_err(|e| e.to_string())?);
         }
         Command::Status => {
             println!("TermSense {}", env!("CARGO_PKG_VERSION"));
