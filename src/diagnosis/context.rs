@@ -220,6 +220,41 @@ fn mentions_distribution(text: &str, words: &BTreeSet<String>, os: &str) -> bool
     }
 }
 
+fn restricted_releases(text: &str, os: &str) -> Vec<[u32; 4]> {
+    fn token(word: &str) -> &str {
+        word.trim_matches(|c: char| !c.is_ascii_alphanumeric())
+    }
+
+    let words: Vec<_> = text.split_ascii_whitespace().collect();
+    words
+        .windows(2)
+        .enumerate()
+        .filter_map(|(index, pair)| {
+            let version = token(pair[1]);
+            if !token(pair[0]).eq_ignore_ascii_case(os) || !version.contains('.') {
+                return None;
+            }
+            let only = |word: &str| word.eq_ignore_ascii_case("only");
+            let before = &words[..index];
+            let explicit = match before {
+                [.., qualifier] if only(qualifier) => true,
+                [.., qualifier, preposition] => {
+                    only(qualifier)
+                        && ["in", "on", "for", "to", "with"]
+                            .iter()
+                            .any(|word| preposition.eq_ignore_ascii_case(word))
+                }
+                _ => false,
+            } || words.get(index + 2).is_some_and(|word| only(token(word)));
+            if explicit {
+                release(version)
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
 fn compatibility(
     os: &str,
     version: Option<&str>,
@@ -265,29 +300,20 @@ fn compatibility(
             false,
         );
     }
-    let parts: Vec<_> = text.split_whitespace().collect();
-    for pair in parts.windows(2) {
-        let candidate = pair[1]
-            .trim_matches(|c: char| !c.is_ascii_digit() && c != '.')
-            .trim_end_matches('.');
-        if pair[0] == os
-            && version_valid(candidate)
-            && candidate.contains('.')
-            && text.contains("only")
-        {
-            match version {
-                None => return ("uncertain", "distribution_version_unavailable", false),
-                Some(version)
-                    if candidate != version && !text.contains(&format!("{os} {version}")) =>
-                {
-                    return (
-                        "incompatible",
-                        "explicit_version_restriction_requires_review",
-                        false,
-                    );
-                }
-                Some(_) => {}
-            }
+    let mut restricted = restricted_releases(body, os);
+    if restricted.is_empty() {
+        restricted = restricted_releases(title, os);
+    }
+    if !restricted.is_empty() {
+        let Some(installed) = version.and_then(release) else {
+            return ("uncertain", "distribution_version_unavailable", false);
+        };
+        if !restricted.contains(&installed) {
+            return (
+                "incompatible",
+                "explicit_version_restriction_requires_review",
+                false,
+            );
         }
     }
     if foreign {
@@ -541,13 +567,7 @@ pub fn assess_with_version(
 impl Report {
     fn rebuild_plan(&mut self) {
         self.solution_steps = contextual_plan(&self.assessments);
-        self.abstained = self.solution_steps.is_empty()
-            && !self.assessments.iter().any(|item| {
-                !item.previously_failed
-                    && item.compatibility == "candidate"
-                    && item.risk == "read_only_candidate"
-                    && item.relevance > 0
-            });
+        self.abstained = self.solution_steps.is_empty();
     }
 
     pub fn apply_failed_sources(&mut self, sources: &[String]) {

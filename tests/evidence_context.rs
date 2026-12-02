@@ -82,6 +82,47 @@ fn obsolete_version_specific_solution_is_not_applicable() {
 }
 
 #[test]
+fn question_release_does_not_override_an_answer_restricted_to_an_older_release() {
+    for (restriction, compatible) in [
+        ("This applies only to Ubuntu 24.04.", false),
+        ("Ubuntu 26.041 only.", false),
+        ("Available only in Ubuntu 26.04.0.", true),
+        ("For reference only. Ubuntu 24.04 was also tested.", true),
+    ] {
+        let result = assess(serde_json::json!({"solutions":[candidate(
+            "Ubuntu 26.04 apt unable to locate package",
+            &format!("{restriction}\napt-cache policy example"),
+        )]}));
+        assert_eq!(
+            result["assessments"][0]["compatibility"],
+            if compatible {
+                "candidate"
+            } else {
+                "incompatible"
+            },
+            "{restriction}"
+        );
+        assert_eq!(result["abstained"], !compatible, "{restriction}");
+        assert_eq!(
+            result["solution_steps"][0]["command"].as_str(),
+            compatible.then_some("apt-cache policy example"),
+            "{restriction}"
+        );
+    }
+}
+
+#[test]
+fn an_irrelevant_read_only_command_leaves_the_assessment_abstained() {
+    let result = assess(serde_json::json!({"solutions":[candidate(
+        "Ubuntu apt unable to locate package",
+        "df -h"
+    )]}));
+    assert_eq!(result["assessments"][0]["risk"], "read_only_candidate");
+    assert_eq!(result["solution_steps"], serde_json::json!([]));
+    assert_eq!(result["abstained"], true);
+}
+
+#[test]
 fn mixed_platform_answer_is_not_rejected_solely_for_mac_reference() {
     let result = assess(serde_json::json!({"solutions":[candidate(
         "Package installation on Ubuntu and macOS",
