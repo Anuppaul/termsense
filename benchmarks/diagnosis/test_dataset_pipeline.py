@@ -9,6 +9,7 @@ import train_expanded as train
 import calibrate_ood as ood
 import mine_hard_negatives as mining
 import numpy as np
+import manage_field_review as field
 
 class DatasetTests(unittest.TestCase):
     def test_public_source_is_fingerprinted_and_preserved_in_review(self):
@@ -89,6 +90,38 @@ class DatasetTests(unittest.TestCase):
             path.write_text(json.dumps(rows))
             with self.assertRaisesRegex(ValueError,"Feature-identical"):
                 train.reviewed(path,entries)
+
+class FieldReviewTests(unittest.TestCase):
+    def row(self,text,group):
+        return dict(program="git",text=text,exit_status=1,proposed_label=None,source_group=group)
+
+    def test_merge_preserves_decisions_and_leaves_new_items_pending(self):
+        a=self.row("unfamiliar failure alpha","incident-a")
+        b=self.row("unfamiliar failure beta","incident-b")
+        old=field.merge([a])
+        old[0].update(decision="approve",reviewed_label=dataset.UNKNOWN,
+                      reviewed_domain="git",partition="validation")
+        merged=field.merge([a,b],old)
+        self.assertEqual(merged[0],old[0])
+        self.assertEqual(merged[1]["decision"],"pending")
+        self.assertIsNone(merged[1]["partition"])
+        report=field.summarize(merged)
+        self.assertEqual(report["decisions"],dict(pending=1,approve=1,reject=0))
+        self.assertEqual(report["per_domain"]["git"]["approved_shortfall"],99)
+        self.assertEqual(report["per_domain"]["unassigned"]["pending"],1)
+
+    def test_missing_previous_observation_is_not_silently_discarded(self):
+        a=self.row("unfamiliar failure alpha","incident-a")
+        b=self.row("unfamiliar failure beta","incident-b")
+        with self.assertRaisesRegex(ValueError,"refusing to discard"):
+            field.merge([b],field.merge([a]))
+
+    def test_duplicate_reviewed_observation_rejected_even_in_one_partition(self):
+        items=field.merge([self.row("unfamiliar failure alpha","incident-a")])
+        items[0].update(decision="approve",reviewed_label=dataset.UNKNOWN,partition="train")
+        rows=dataset.split(items)
+        with self.assertRaisesRegex(ValueError,"Duplicate reviewed observation"):
+            dataset.audit(rows+rows)
 
 class TrainingCoverageTests(unittest.TestCase):
     def test_every_catalog_class_has_a_positive_training_example(self):
