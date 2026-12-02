@@ -56,6 +56,7 @@ def reviewed(path, entries):
     rows = {p: [] for p in SPLITS}
     groups = {}
     seen = set()
+    feature_partitions = {}
     scopes = {e["id"]: set(e["programs"]) for e in entries}
     if path is None:
         return rows
@@ -68,7 +69,8 @@ def reviewed(path, entries):
                 or len(text) > 65536 or len(p) > 255
                 or not isinstance(r["group"], str) or not r["group"]):
             raise ValueError("Invalid reviewed row")
-        label = label or UNKNOWN
+        if not isinstance(label, str) or not label:
+            raise ValueError("Explicit reviewed label required")
         if label != UNKNOWN and (label not in scopes or p not in scopes[label]):
             raise ValueError("Reviewed row outside model taxonomy or program scope")
         k = key(p, text)
@@ -77,6 +79,11 @@ def reviewed(path, entries):
         seen.add(k)
         if groups.setdefault(r["group"], split) != split:
             raise ValueError("Group leakage across splits")
+        feature_key = tuple(int(i) for i in core.features(p, text))
+        if not feature_key:
+            raise ValueError("Empty feature vector")
+        if feature_partitions.setdefault(feature_key, split) != split:
+            raise ValueError("Feature-identical observations cross partitions")
         rows[split].append((p, text, label, 1 if label != UNKNOWN else None))
     return rows
 
@@ -146,10 +153,15 @@ def main():
     splits = reviewed(args.reviewed_split, entries)
     synthetic = build(entries, sigs)
     holdout = {key(p,t) for split in ("calibration","validation") for p,t,_,_ in splits[split]}
-    train = {k:r for k,r in synthetic.items() if k not in holdout}
+    held_features = {tuple(int(i) for i in core.features(p,t))
+                     for split in ("calibration","validation") for p,t,_,_ in splits[split]}
+    train = {k:r for k,r in synthetic.items() if k not in holdout
+             and tuple(int(i) for i in core.features(*r[:2])) not in held_features}
     for row in splits["train"]:
         train[key(*row[:2])] = row
     rows = list(train.values())
+    if not rows:
+        raise ValueError("No training rows after leakage filtering")
     start = time.monotonic()
     params = core.train(rows, labels, args.epochs)
     elapsed = time.monotonic()-start
@@ -169,7 +181,9 @@ def main():
                     sha256=hashlib.sha256(artifact.read_bytes()).hexdigest(),
                     catalog_sha256=hashlib.sha256(catalog.read_bytes()).hexdigest(),
                     parameter_count=sum(p.size for p in params), bytes=artifact.stat().st_size,
-                    training_rows=len(rows), training_seconds=elapsed, trained_labels=len(coverage),
+                    training_rows=len(rows), training_seconds=elapsed,
+                    reviewed_split_sha256=hashlib.sha256(args.reviewed_split.read_bytes()).hexdigest() if args.reviewed_split else None,
+                    synthetic_rows_excluded=len(synthetic)-sum(k in train for k in synthetic), trained_labels=len(coverage),
                     unsupported_labels=sorted(set(labels[1:])-set(coverage)),
                     gate=gate, calibration=measure(cal,gate), validation=measure(val,gate),
                     production_approved=False, independent_validation_claimed=False,
