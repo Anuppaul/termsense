@@ -185,6 +185,14 @@ fn catalog() -> Result<&'static Catalog, String> {
         .map_err(Clone::clone)
 }
 
+pub(super) fn model_entries(
+) -> Result<impl ExactSizeIterator<Item = (&'static str, &'static [String])>, String> {
+    Ok(catalog()?
+        .entries
+        .values()
+        .map(|entry| (entry.id.as_str(), entry.programs.as_slice())))
+}
+
 pub fn audit() -> Result<Audit, String> {
     let catalog = catalog()?;
     let signed: BTreeSet<_> = catalog.signatures.iter().map(|s| s.id.as_str()).collect();

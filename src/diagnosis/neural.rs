@@ -197,19 +197,22 @@ impl Model {
         if weights.iter().any(|w| !w.is_finite() || w.abs() > 100.0) {
             return Err("Invalid V2 weights".into());
         }
-        let mut corpus: Corpus = serde_json::from_str(include_str!(
-            "../../benchmarks/diagnosis/data/knowledge-draft-v2.json"
-        ))
-        .map_err(|_| "Invalid V2 label catalog")?;
-        corpus.entries.sort_by(|a, b| a.id.cmp(&b.id));
-        if corpus.entries.len() != N - 1 || corpus.entries.windows(2).any(|w| w[0].id == w[1].id) {
+        // V2 class indices use the same sorted catalog as the consensus gate.
+        let labels = super::draft_knowledge::model_entries()?;
+        if labels.len() != N - 1 {
             return Err("Incompatible V2 label catalog".into());
         }
+        let entries = labels
+            .map(|(id, programs)| Entry {
+                id: id.to_owned(),
+                programs: programs.to_vec(),
+            })
+            .collect();
         // A digest identifies bytes; it does not establish diagnostic accuracy.
         // Until a reviewed calibration/validation gate is admitted, scores only.
         Ok(Self {
             weights,
-            entries: corpus.entries,
+            entries,
             gate: None,
         })
     }

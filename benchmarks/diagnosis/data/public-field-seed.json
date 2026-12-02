@@ -98,5 +98,75 @@
     "program":"apt-get","text":"E: Package 'libasound2' has no installation candidate","exit_status":100,
     "proposed_label":"apt.package_unavailable","source_group":"setup-chrome-618",
     "source_evidence":{"url":"https://github.com/browser-actions/setup-chrome/issues/618","platform":"Ubuntu 24.04 GitHub Actions runner","exit_status_basis":"reported_exit_status","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"apt-get","text":"E: Unable to fetch some archives","exit_status":100,
+    "proposed_label":null,"source_group":"runner-images-15296",
+    "source_evidence":{"url":"https://github.com/actions/runner-images/issues/15296","platform":"Ubuntu 26.04 runner","exit_status_basis":"reported_exit_status","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"apt-get","text":"E: Conflicting values set for option Signed-By regarding source https://example.invalid/ubuntu/ noble: /etc/apt/keyrings/docker.gpg != /etc/apt/keyrings/docker.asc","exit_status":100,
+    "proposed_label":"apt.repository_metadata","source_group":"ddev-8232",
+    "source_evidence":{"url":"https://github.com/ddev/ddev/issues/8232","platform":"Ubuntu 24.04 WSL2","exit_status_basis":"reported_exit_status","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"apt-get","text":"Hash Sum mismatch","exit_status":100,
+    "proposed_label":"apt.hash_mismatch","source_group":"runner-images-7067",
+    "source_evidence":{"url":"https://github.com/actions/runner-images/issues/7067","platform":"Ubuntu 20.04 runner","exit_status_basis":"reported_exit_status","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"git","text":"fatal: not in a git directory","exit_status":128,
+    "proposed_label":"git.repository_missing","source_group":"claude-code-action-1591",
+    "source_evidence":{"url":"https://github.com/anthropics/claude-code-action/issues/1591","platform":"Ubuntu GitHub Actions runner","exit_status_basis":"reported_exit_status","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"git","text":"fatal: not a git repository: '/example/openbmc/.git'","exit_status":128,
+    "proposed_label":"git.repository_missing","source_group":"openbmc-123",
+    "source_evidence":{"url":"https://github.com/Intel-BMC/openbmc/issues/123","platform":"Ubuntu 20.04","exit_status_basis":"reported_exit_status","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl","text":"curl: (35) error:0A00010B:SSL routines::wrong version number","exit_status":35,
+    "proposed_label":"network.tls_handshake","source_group":"curl-9931",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/9931","platform":"Ubuntu 20.04.5 x86_64","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl","text":"curl: (92) HTTP/2 stream 1 was not closed cleanly: PROTOCOL_ERROR (err 1)","exit_status":92,
+    "proposed_label":null,"source_group":"curl-12172",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/12172","platform":"Alpine 3.18.4 x86_64","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl","text":"curl: (56) Recv failure: Connection reset by peer","exit_status":56,
+    "proposed_label":"network.connection_reset","source_group":"curl-5611",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/5611","platform":"Ubuntu Linux x86_64","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl","text":"curl: (52) Empty reply from server","exit_status":52,
+    "proposed_label":null,"source_group":"lean4-15442",
+    "source_evidence":{"url":"https://github.com/leanprover/lean4/issues/15442","platform":"Ubuntu 24.04 aarch64 container","exit_status_basis":"reported_exit_status","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl","text":"curl: (35) SSL version range is not valid.","exit_status":35,
+    "proposed_label":null,"source_group":"curl-3261",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/3261","platform":"CentOS 7.5 x86_64","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"cargo","text":"error: failed to select a version for the requirement `quinn = \"^0.11.1\"`","exit_status":101,
+    "proposed_label":"rust.dependency_conflict","source_group":"tauri-11503",
+    "source_evidence":{"url":"https://github.com/tauri-apps/tauri/issues/11503","platform":"Arch Linux x86_64","exit_status_basis":"reported_exit_status","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"npm","text":"npm ERR! gyp ERR! build error","exit_status":1,
+    "proposed_label":null,"source_group":"n8n-1946",
+    "source_evidence":{"url":"https://github.com/n8n-io/n8n/issues/1946","platform":"Linux 5.11","exit_status_basis":"reported_exit_status","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"podman","text":"Error: short-name resolution enforced but cannot prompt without a TTY","exit_status":125,
+    "proposed_label":null,"source_group":"podman-11530",
+    "source_evidence":{"url":"https://github.com/podman-container-tools/podman/issues/11530","platform":"Fedora 34 amd64","exit_status_basis":"reported_exit_status","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"dd","text":"dd: error writing '/tmp/whitespace': No space left on device","exit_status":1,
+    "proposed_label":"storage.allocation_failed","source_group":"packer-plugin-vultr-77",
+    "source_evidence":{"url":"https://github.com/vultr/packer-plugin-vultr/issues/77","platform":"Ubuntu Linux virtual machine","exit_status_basis":"reported_exit_status","reuse_basis":"program_generated_excerpt"}
   }
 ]
