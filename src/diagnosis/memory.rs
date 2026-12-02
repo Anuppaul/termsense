@@ -2,7 +2,7 @@
 //! output, executable actions, credentials, or automatic knowledge promotion.
 use serde::{Deserialize, Serialize};
 use std::io::{Read, Write};
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt, MetadataExt};
 use std::path::Path;
 
 const MAX_BYTES: u64 = 256 * 1024;
@@ -32,22 +32,30 @@ pub struct Report {
     network_used: bool,
 }
 
+fn effective_uid() -> u32 {
+    // SAFETY: geteuid has no pointer arguments and no preconditions.
+    unsafe { libc::geteuid() }
+}
+
+pub(super) fn configured_path() -> Option<std::path::PathBuf> {
+    let path = std::path::PathBuf::from(std::env::var_os("TERMSENSE_MEMORY")?);
+    path.is_absolute().then_some(path)
+}
+
 fn valid_source(source: &str) -> bool {
     // Only canonical numeric Stack Exchange answer links. No query string,
     // fragments, private paths or arbitrary source hosts.
     ["https://askubuntu.com/a/", "https://stackoverflow.com/a/"]
         .iter().any(|prefix| source.strip_prefix(prefix).is_some_and(|id| {
-            !id.is_empty() && id.len() <= 20 && id.bytes().all(|b| b.is_ascii_digit())
+            !id.is_empty() && !id.starts_with('0') && id.len() <= 20 && id.bytes().all(|b| b.is_ascii_digit())
                 && id.parse::<u64>().is_ok_and(|n| n > 0)
         }))
 }
 
 fn valid_issue(issue: &str) -> bool {
-    let catalog: serde_json::Value = match serde_json::from_str(
-        include_str!("../../benchmarks/diagnosis/data/knowledge-draft-v2.json")) {
-        Ok(v) => v,
-        Err(_) => return false,
-    };
+    static CATALOG: std::sync::OnceLock<Option<serde_json::Value>> = std::sync::OnceLock::new();
+    let Some(catalog) = CATALOG.get_or_init(|| serde_json::from_str(
+        include_str!("../../benchmarks/diagnosis/data/knowledge-draft-v2.json")).ok()).as_ref() else { return false; };
     catalog["entries"].as_array().is_some_and(|entries| entries.iter().any(|e| e["id"].as_str() == Some(issue)))
 }
 
@@ -64,7 +72,7 @@ fn read(path: &Path) -> Result<Store,String> {
         Err(_) => return Err("Cannot open memory store".into()),
     };
     let meta = file.metadata().map_err(|_| "Cannot inspect memory store")?;
-    if !meta.is_file() || meta.len() > MAX_BYTES || meta.permissions().mode() & 0o077 != 0 {
+    if !meta.is_file() || meta.len() > MAX_BYTES || meta.permissions().mode() & 0o077 != 0 || meta.uid() != effective_uid() {
         return Err("Memory store must be a private bounded regular file".into());
     }
     let mut bytes = Vec::new();
@@ -101,7 +109,7 @@ pub fn record(path: &Path, issue: &str, source: &str, reject: bool) -> Result<Re
     if !valid(&entry) { return Err("Invalid issue or canonical source link".into()); }
     let parent = path.parent().filter(|p| !p.as_os_str().is_empty()).ok_or("Use a path with a private parent directory")?;
     let metadata = std::fs::symlink_metadata(parent).map_err(|_| "Create a private memory directory first")?;
-    if !metadata.is_dir() || metadata.permissions().mode() & 0o077 != 0 {
+    if !metadata.is_dir() || metadata.permissions().mode() & 0o077 != 0 || metadata.uid() != effective_uid() {
         return Err("Memory directory must be private (0700)".into());
     }
     // Serialize writers with an exclusive sibling lock. A stale lock after a
