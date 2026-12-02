@@ -10,6 +10,7 @@ pub mod context;
 pub mod draft_knowledge;
 mod feature_hash;
 mod model_discovery;
+pub mod model_registry;
 pub mod hybrid;
 pub mod local_snapshot;
 pub mod troubleshoot;
