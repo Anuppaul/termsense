@@ -110,6 +110,10 @@ def main():
         # alter the native scores-only runtime or approve any class.
         candidate = label if (label in scopes and case["program"] in scopes[label]
                               and all(x>=y for x,y in zip(actual,(.60,.15,.70)))) else None
+        consensus = native["consensus"]
+        accepted = consensus["experimental_candidate"]
+        if consensus["production_approved"] is not False or (accepted is not None and accepted != candidate):
+            raise ValueError("Consensus isolation invariant violated")
         counts["cases"] += 1
         for counter in (counts,families[case["family"]]):
             counter["known" if expected else "unknown"] += 1
@@ -118,14 +122,19 @@ def main():
                 counter["gated_correct"] += candidate == expected
                 counter["wrong_known"] += candidate is not None and candidate != expected
                 counter["known_abstain"] += candidate is None
+                counter["consensus_correct"] += accepted == expected
+                counter["consensus_wrong"] += accepted is not None and accepted != expected
+                counter["consensus_abstain"] += accepted is None
             else:
                 counter["false_accept"] += candidate is not None
+                counter["consensus_false_accept"] += accepted is not None
         if expected:
             categories[expected]["known"] += 1
             categories[expected]["raw_top1_correct"] += label == expected
             categories[expected]["gated_correct"] += candidate == expected
-        if candidate != expected:
-            failures.append(dict(id=case["id"],expected=expected,returned=candidate,top_label=label))
+            categories[expected]["consensus_correct"] += accepted == expected
+        if candidate != expected or accepted != expected:
+            failures.append(dict(id=case["id"],expected=expected,returned=candidate,consensus=accepted,consensus_reason=consensus["reason"],top_label=label))
     times.sort()
     report = dict(schema_version=1,dataset="signature_derived_and_authored_not_independent",
                   model_sha256=digest,model_bytes=model.stat().st_size,
@@ -133,6 +142,8 @@ def main():
                   raw_known_accuracy=counts["raw_top1_correct"]/counts["known"],
                   simulated_known_accuracy=counts["gated_correct"]/counts["known"],
                   simulated_unknown_false_acceptance=counts["false_accept"]/counts["unknown"],
+                  consensus_known_accuracy=counts["consensus_correct"]/counts["known"],
+                  consensus_unknown_false_acceptance=counts["consensus_false_accept"]/counts["unknown"],
                   max_score_delta=max_delta,parity_failures=parity,
                   cold_cli_p50_ms=statistics.median(times),cold_cli_p95_ms=times[math.ceil(.95*len(times))-1],
                   per_family={k:dict(v) for k,v in families.items()},
