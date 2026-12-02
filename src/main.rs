@@ -285,7 +285,10 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             let output = read_diagnostic_input()?;
             let model = diagnosis::neural::Model::load_expanded(&model, &sha256)?;
             let report = model.predict(&program, status, &output, !incomplete);
-            println!("{}", serde_json::to_string(&report).map_err(|e| e.to_string())?);
+            let decision = diagnosis::expanded_gate::assess(&program, status, &output, !incomplete, &report)?;
+            let mut value = serde_json::to_value(&report).map_err(|e| e.to_string())?;
+            value["consensus"] = serde_json::to_value(decision).map_err(|e| e.to_string())?;
+            println!("{}", serde_json::to_string(&value).map_err(|e| e.to_string())?);
         }
         Command::NeuralPredict { program, status, model, incomplete } => {
             if !(0..=255).contains(&status) {
