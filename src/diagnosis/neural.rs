@@ -50,28 +50,51 @@ fn feature_ids(program: &str, text: &str) -> Vec<usize> {
         return Vec::new();
     }
     let mut seen = [false; BUCKETS];
-    let mut add = |key: &str| {
-        seen[super::feature_hash::hash(key.as_bytes()) as usize % BUCKETS] = true;
+    let mut add = |key: &[u8]| {
+        seen[super::feature_hash::hash(key) as usize % BUCKETS] = true;
     };
-    add(&format!("p:{}", program.to_ascii_lowercase()));
+    add(format!("p:{}", program.to_ascii_lowercase()).as_bytes());
+    let mut marked = [0; 130];
+    marked[0] = b'^';
+    let mut feature = *b"c:     ";
     for word in &words {
-        add(&format!("w:{word}"));
-        let word = format!("^{}$", &word[..word.len().min(128)]);
+        add(format!("w:{word}").as_bytes());
+        let prefix = &word.as_bytes()[..word.len().min(128)];
+        let end = prefix.len() + 1;
+        marked[1..end].copy_from_slice(prefix);
+        marked[end] = b'$';
         for n in [3, 4, 5] {
-            if word.len() >= n {
-                for i in 0..=word.len() - n {
-                    add(&format!("c:{}", &word[i..i + n]));
-                }
+            for part in marked[..=end].windows(n) {
+                feature[2..n + 2].copy_from_slice(part);
+                add(&feature[..n + 2]);
             }
         }
     }
     for pair in words.windows(2) {
-        add(&format!("b:{}_{}", pair[0], pair[1]));
+        add(format!("b:{}_{}", pair[0], pair[1]).as_bytes());
     }
     seen.iter()
         .enumerate()
         .filter_map(|(i, yes)| yes.then_some(i))
         .collect()
+}
+
+// Every model has an unknown class and at least one known class. Iterate in
+// class order so equal scores retain the lower class index.
+fn top_two(scores: &[f64]) -> (usize, usize) {
+    let (mut best, mut second) = (0, 1);
+    if scores[second].total_cmp(&scores[best]).is_gt() {
+        std::mem::swap(&mut best, &mut second);
+    }
+    for (index, score) in scores.iter().enumerate().skip(2) {
+        if score.total_cmp(&scores[best]).is_gt() {
+            second = best;
+            best = index;
+        } else if score.total_cmp(&scores[second]).is_gt() {
+            second = index;
+        }
+    }
+    (best, second)
 }
 
 fn inference_input<'a>(
@@ -293,9 +316,7 @@ impl Model {
         for score in &mut scores {
             *score /= sum;
         }
-        let mut order: Vec<usize> = (0..classes).collect();
-        order.sort_by(|a, b| scores[*b].total_cmp(&scores[*a]).then_with(|| a.cmp(b)));
-        let best = order[0];
+        let (best, second) = top_two(&scores);
         let logit = f64::from(self.weights[assertion + WIDTH])
             + hidden
                 .iter()
@@ -303,7 +324,7 @@ impl Model {
                 .map(|(j, h)| h * f64::from(self.weights[assertion + j]))
                 .sum::<f64>();
         result.class_score = scores[best];
-        result.margin = scores[best] - scores[order[1]];
+        result.margin = scores[best] - scores[second];
         result.assertion_score = 1.0 / (1.0 + (-logit.clamp(-30.0, 30.0)).exp());
         result.top_label = Some(if best == 0 {
             "__unknown__".into()
@@ -378,5 +399,30 @@ mod tests {
             feature_ids("cat", "Permission denied"),
             feature_ids("CAT", "permission denied")
         );
+    }
+
+    #[test]
+    fn window_features_match_python_at_token_length_and_count_limits() {
+        let text = format!("{}BZZ {}", "A".repeat(127), "xy ".repeat(520));
+        let ids = feature_ids("Git", &text);
+        assert_eq!(ids.len(), 20);
+        let bytes: Vec<_> = ids
+            .into_iter()
+            .flat_map(|i| (i as u32).to_le_bytes())
+            .collect();
+        let digest = ring::digest::digest(&ring::digest::SHA256, &bytes);
+        let digest: String = digest.as_ref().iter().map(|b| format!("{b:02x}")).collect();
+        assert_eq!(
+            digest,
+            "794467ebd462b5eb723cec8a61bdfd86290db78ec16aee50140537f0cc504865"
+        );
+    }
+
+    #[test]
+    fn top_two_keeps_lower_indices_for_equal_scores() {
+        assert_eq!(top_two(&[0.0, 0.0, 0.0]), (0, 1));
+        assert_eq!(top_two(&[0.1, 0.4, 0.1, 0.4, 0.0]), (1, 3));
+        assert_eq!(top_two(&[0.1, 0.1, 0.3, 0.2]), (2, 3));
+        assert_eq!(top_two(&[0.1, 0.3, 0.1, 0.1]), (1, 0));
     }
 }
