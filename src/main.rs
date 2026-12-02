@@ -74,6 +74,18 @@ enum Command {
         #[arg(long)]
         incomplete: bool,
     },
+    /// Evaluate expanded V2 scores with an explicitly supplied artifact digest.
+    NeuralExpanded {
+        program: String,
+        #[arg(long)]
+        status: i32,
+        #[arg(long)]
+        model: std::path::PathBuf,
+        #[arg(long)]
+        sha256: String,
+        #[arg(long)]
+        incomplete: bool,
+    },
     /// Collect a local diagnostic snapshot without running probes or repairs.
     Investigate {
         program: String,
@@ -244,6 +256,15 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             let output = read_diagnostic_input()?;
             let report = diagnosis::troubleshoot::run(&program, status, &output, !incomplete, &arguments,
                 diagnosis::troubleshoot::Options { model: model.as_deref(), local, approve_probes, provider, approved_query: approve_query.as_deref() });
+            println!("{}", serde_json::to_string(&report).map_err(|e| e.to_string())?);
+        }
+        Command::NeuralExpanded { program, status, model, sha256, incomplete } => {
+            if !(0..=255).contains(&status) {
+                return Err("shell exit status must be between 0 and 255".into());
+            }
+            let output = read_diagnostic_input()?;
+            let model = diagnosis::neural::Model::load_expanded(&model, &sha256)?;
+            let report = model.predict(&program, status, &output, !incomplete);
             println!("{}", serde_json::to_string(&report).map_err(|e| e.to_string())?);
         }
         Command::NeuralPredict { program, status, model, incomplete } => {
