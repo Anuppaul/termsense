@@ -334,9 +334,8 @@ fn try_parse_hot(args: impl IntoIterator<Item = OsString>) -> Option<Cli> {
             Command::NeuralExpanded(NeuralExpandedArgs::from_arg_matches_mut(&mut matches).ok()?)
         }
         "analyze" => {
-            let parser = AnalyzeArgs::augment_args(
-                clap::Command::new("analyze").no_binary_name(true),
-            );
+            let parser =
+                AnalyzeArgs::augment_args(clap::Command::new("analyze").no_binary_name(true));
             let mut matches = parser.try_get_matches_from(args).ok()?;
             Command::Analyze(AnalyzeArgs::from_arg_matches_mut(&mut matches).ok()?)
         }
@@ -987,10 +986,10 @@ mod cli_tests {
         assert_eq!(full, fast);
 
         for argument in ["--help", "--version", "--unexpected"] {
-            assert!(try_parse_hot(
-                ["termsense", "neural-expanded", argument].map(OsString::from)
-            )
-            .is_none());
+            assert!(
+                try_parse_hot(["termsense", "neural-expanded", argument].map(OsString::from))
+                    .is_none()
+            );
         }
     }
 }
