@@ -328,3 +328,75 @@ fn investigation_recommends_manual_commands_without_running_them() {
     assert_eq!(text.matches("ModuleNotFoundError").count(), 1);
     std::fs::remove_dir_all(path).expect("remove fixture");
 }
+
+
+// A real regular stderr sink exercises the experimental event path on
+// kernels with pidfd support. A pipe intentionally uses the legacy fallback.
+fn run_with_sink(engine: &str, script: &str) -> (std::process::ExitStatus, Vec<u8>, Vec<u8>) {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let path = std::env::temp_dir().join(format!(
+        "termsense-capture-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    let file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)
+        .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_termsense"))
+        .env("TERMSENSE_CAPTURE_ENGINE", engine)
+        .env("TERMSENSE_COLOR", "never")
+        .env_remove("TERMSENSE_OUTPUT")
+        .env_remove("TERMSENSE_EXPERIMENTAL")
+        .args(["run", "--", "/bin/sh", "-c", script])
+        .stderr(file)
+        .output()
+        .unwrap();
+    let bytes = std::fs::read(&path).unwrap();
+    std::fs::remove_file(path).unwrap();
+    (output.status, output.stdout, bytes)
+}
+
+#[test]
+fn experimental_event_capture_matches_threaded_regular_sink() {
+    for script in [
+        "printf hello; printf 'warning\\n' >&2",
+        "printf 'Permission denied\\n' >&2; exit 42",
+        "printf '%070000d' 0 >&2; exit 1",
+        "printf 'Permission denied\\n' >&2; kill -TERM $$",
+        "exec 2>&-; sleep 0.05; exit 7",
+        "printf '\\033[2K' >&2; exit 1",
+    ] {
+        assert_eq!(
+            run_with_sink("pidfd", script),
+            run_with_sink("threaded", script),
+            "{script}"
+        );
+    }
+}
+
+#[test]
+fn experimental_event_capture_bounds_descendant_drain() {
+    use std::time::{Duration, Instant};
+    let start = Instant::now();
+    let (status, stdout, stderr) = run_with_sink("pidfd", "sleep 3 >/dev/null & exit 7");
+    assert_eq!(status.code(), Some(7));
+    assert!(stdout.is_empty());
+    assert!(stderr.is_empty());
+    assert!(start.elapsed() < Duration::from_millis(2500));
+}
+
+#[test]
+fn experimental_event_capture_preserves_pipe_fallback() {
+    let output = Command::new(env!("CARGO_BIN_EXE_termsense"))
+        .env("TERMSENSE_CAPTURE_ENGINE", "pidfd")
+        .env_remove("TERMSENSE_OUTPUT")
+        .args(["run", "--", "/bin/sh", "-c", "printf '%070000d' 0 >&2"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    assert_eq!(output.stderr.len(), 70000);
+    assert!(output.stderr.iter().all(|&byte| byte == b'0'));
+}
