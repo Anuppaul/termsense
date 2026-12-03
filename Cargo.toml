@@ -22,6 +22,7 @@ ring = "0.17.14"
 libc = "0.2"
 
 [build-dependencies]
+libc = "0.2"
 ring = "0.17.14"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

@@ -119,9 +119,11 @@ fn production_catalog(out_dir: &std::path::Path) {
 
 fn embedded_model(out_dir: &std::path::Path) {
     use std::io::Read;
+    use std::os::unix::fs::OpenOptionsExt;
 
     println!("cargo:rerun-if-env-changed=TERMSENSE_EMBEDDED_MODEL");
     println!("cargo:rerun-if-env-changed=TERMSENSE_EMBEDDED_SHA256");
+    println!("cargo:rerun-if-env-changed=TERMSENSE_EMBEDDED_CATALOG_SHA256");
     if std::env::var_os("CARGO_FEATURE_EMBEDDED_MODEL").is_none() {
         return;
     }
@@ -136,8 +138,21 @@ fn embedded_model(out_dir: &std::path::Path) {
         expected.len() == 64 && expected.bytes().all(|b| b.is_ascii_hexdigit()),
         "invalid embedded model SHA-256"
     );
+    let catalog_digest = sha256(draft_catalog::DRAFT.as_bytes());
+    let taxonomy_digest = sha256(draft_catalog::TAXONOMY.as_bytes());
+    let signature_digest = sha256(draft_catalog::SIGNATURES.as_bytes());
+    let expected_catalog = std::env::var("TERMSENSE_EMBEDDED_CATALOG_SHA256")
+        .expect("explicit model training catalog digest");
+    assert!(
+        catalog_digest.eq_ignore_ascii_case(&expected_catalog),
+        "embedded model catalog digest mismatch"
+    );
     const SIZE: usize = 8 + (4096 * 32 + 32 * 123 + 123 + 32 + 1) * 4;
-    let file = std::fs::File::open(&path).expect("open embedded model");
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(&path)
+        .expect("open embedded model");
     let metadata = file.metadata().expect("inspect embedded model");
     assert!(
         metadata.is_file() && metadata.len() == SIZE as u64,
@@ -169,4 +184,15 @@ fn embedded_model(out_dir: &std::path::Path) {
     std::fs::write(out_dir.join("embedded-v2.tsmodel"), bytes)
         .expect("write validated embedded model");
     println!("cargo:rustc-env=TERMSENSE_COMPILED_MODEL_SHA256={actual}");
+    println!("cargo:rustc-env=TERMSENSE_COMPILED_CATALOG_SHA256={catalog_digest}");
+    println!("cargo:rustc-env=TERMSENSE_COMPILED_TAXONOMY_SHA256={taxonomy_digest}");
+    println!("cargo:rustc-env=TERMSENSE_COMPILED_SIGNATURES_SHA256={signature_digest}");
+}
+
+fn sha256(bytes: &[u8]) -> String {
+    ring::digest::digest(&ring::digest::SHA256, bytes)
+        .as_ref()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }

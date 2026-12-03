@@ -68,3 +68,38 @@ mod tests {
         assert_eq!(actual, V2.catalog_sha256);
     }
 }
+
+#[derive(Serialize)]
+pub struct EmbeddedIdentity {
+    schema_version: u32,
+    enabled: bool,
+    model_sha256: Option<&'static str>,
+    catalog_sha256: Option<&'static str>,
+    taxonomy_sha256: Option<&'static str>,
+    signatures_sha256: Option<&'static str>,
+    format: &'static str,
+    bytes: usize,
+    classes: usize,
+    automatic_experimental: bool,
+    production_approved: bool,
+}
+
+pub fn embedded_identity() -> EmbeddedIdentity {
+    EmbeddedIdentity {
+        schema_version: 1,
+        enabled: cfg!(feature = "embedded-model"),
+        model_sha256: option_env!("TERMSENSE_COMPILED_MODEL_SHA256")
+            .filter(|_| cfg!(feature = "embedded-model")),
+        catalog_sha256: option_env!("TERMSENSE_COMPILED_CATALOG_SHA256")
+            .filter(|_| cfg!(feature = "embedded-model")),
+        taxonomy_sha256: option_env!("TERMSENSE_COMPILED_TAXONOMY_SHA256")
+            .filter(|_| cfg!(feature = "embedded-model")),
+        signatures_sha256: option_env!("TERMSENSE_COMPILED_SIGNATURES_SHA256")
+            .filter(|_| cfg!(feature = "embedded-model")),
+        format: V2.format,
+        bytes: V2.bytes,
+        classes: V2.classes,
+        automatic_experimental: false,
+        production_approved: false,
+    }
+}

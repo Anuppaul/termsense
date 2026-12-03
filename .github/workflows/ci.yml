@@ -39,6 +39,8 @@ jobs:
           bash scripts/release-readiness.sh
       - name: Verify field review and native validation tooling
         run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s benchmarks/diagnosis
+      - name: Verify embedded model build and identity
+        run: bash tests/embedded_model.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: termsense-linux

@@ -270,6 +270,8 @@ enum Command {
     },
     /// List registered model identities and experimental eligibility.
     ModelRegistry,
+    /// Report compiled model identity without loading or evaluating it.
+    EmbeddedModelIdentity,
     /// Report the diagnostic engine's current capabilities.
     Status,
     /// Check whether the diagnostic engine can run.
@@ -873,6 +875,13 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             println!(
                 "{}",
                 serde_json::to_string(&report).map_err(|e| e.to_string())?
+            );
+        }
+        Command::EmbeddedModelIdentity => {
+            println!(
+                "{}",
+                serde_json::to_string(&diagnosis::model_registry::embedded_identity())
+                    .map_err(|e| e.to_string())?
             );
         }
         Command::ModelRegistry => {
