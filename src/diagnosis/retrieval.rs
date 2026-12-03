@@ -21,10 +21,6 @@ include!(concat!(env!("OUT_DIR"), "/production_catalog.rs"));
 #[derive(Serialize)]
 pub struct Candidate {
     pub(super) id: String,
-    #[serde(skip)]
-    pub(super) evidence_lines: Vec<usize>,
-    #[serde(skip)]
-    pub(super) program_scoped: bool,
     version: u32,
     category: String,
     pub(super) lexical_score: usize,
@@ -56,12 +52,15 @@ pub(super) fn retrieve_all(program: &str, output: &str) -> Result<Retrieval, Str
         .into_iter()
         .map(|matched| Candidate {
             id: matched.entry.id.to_owned(),
-            evidence_lines: matched.evidence_lines,
-            program_scoped: !matched.entry.programs.is_empty(),
             version: matched.entry.version,
             category: matched.entry.category.to_owned(),
             lexical_score: matched.lexical_score,
-            hypotheses: matched.entry.hypotheses.iter().map(|h| (*h).to_owned()).collect(),
+            hypotheses: matched
+                .entry
+                .hypotheses
+                .iter()
+                .map(|h| (*h).to_owned())
+                .collect(),
             source: matched.entry.source.to_owned(),
             license: matched.entry.license.to_owned(),
         })
@@ -173,12 +172,18 @@ mod tests {
         assert_eq!(ENTRIES.len(), entries.len());
         for (compiled, original) in ENTRIES.iter().zip(entries) {
             assert_eq!(compiled.id, original["id"].as_str().unwrap());
-            assert_eq!(u64::from(compiled.version), original["version"].as_u64().unwrap());
+            assert_eq!(
+                u64::from(compiled.version),
+                original["version"].as_u64().unwrap()
+            );
             assert_eq!(compiled.category, original["category"].as_str().unwrap());
             assert_eq!(compiled.source, original["source"].as_str().unwrap());
             assert_eq!(compiled.license, original["license"].as_str().unwrap());
             assert_eq!(serde_json::json!(compiled.programs), original["programs"]);
-            assert_eq!(serde_json::json!(compiled.hypotheses), original["hypotheses"]);
+            assert_eq!(
+                serde_json::json!(compiled.hypotheses),
+                original["hypotheses"]
+            );
             let patterns: Vec<Vec<String>> = original["patterns"]
                 .as_array()
                 .unwrap()
@@ -191,7 +196,10 @@ mod tests {
                 })
                 .filter(|pattern| !pattern.is_empty())
                 .collect();
-            assert_eq!(serde_json::json!(compiled.patterns), serde_json::json!(patterns));
+            assert_eq!(
+                serde_json::json!(compiled.patterns),
+                serde_json::json!(patterns)
+            );
         }
     }
 
@@ -207,18 +215,33 @@ mod tests {
         ] {
             let mut evidence = evidence_matches(program, text);
             evidence.sort_unstable_by(|a, b| {
-                b.lexical_score.cmp(&a.lexical_score).then_with(|| a.id.cmp(b.id))
+                b.lexical_score
+                    .cmp(&a.lexical_score)
+                    .then_with(|| a.id.cmp(b.id))
             });
             let full = retrieve_all(program, text).unwrap();
             assert_eq!(evidence.len(), full.candidates.len());
             for (a, b) in evidence.iter().zip(full.candidates) {
                 assert_eq!(a.id, b.id);
                 assert_eq!(a.lexical_score, b.lexical_score);
-                assert_eq!(a.evidence_lines, b.evidence_lines);
-                assert_eq!(a.program_scoped, b.program_scoped);
             }
         }
-        assert!(retrieve_all("cat", "PERMISSION--Denied").unwrap().candidates.iter().any(|c| c.id == "system.permission_denied"));
-        assert!(!retrieve_all("cat", "permission\ndenied").unwrap().candidates.iter().any(|c| c.id == "system.permission_denied"));
+        let evidence = evidence_matches("git", "has no upstream branch\nno upstream configured");
+        let repository = evidence
+            .iter()
+            .find(|matched| matched.id == "git.upstream_missing")
+            .unwrap();
+        assert_eq!(repository.evidence_lines, [1, 2]);
+        assert!(repository.program_scoped);
+        assert!(retrieve_all("cat", "PERMISSION--Denied")
+            .unwrap()
+            .candidates
+            .iter()
+            .any(|c| c.id == "system.permission_denied"));
+        assert!(!retrieve_all("cat", "permission\ndenied")
+            .unwrap()
+            .candidates
+            .iter()
+            .any(|c| c.id == "system.permission_denied"));
     }
 }
