@@ -130,7 +130,8 @@ fn embedded_model(out_dir: &std::path::Path) {
     );
     assert!(path.is_absolute(), "embedded model path must be absolute");
     println!("cargo:rerun-if-changed={}", path.display());
-    let expected = std::env::var("TERMSENSE_EMBEDDED_SHA256").expect("explicit embedded model digest");
+    let expected =
+        std::env::var("TERMSENSE_EMBEDDED_SHA256").expect("explicit embedded model digest");
     assert!(
         expected.len() == 64 && expected.bytes().all(|b| b.is_ascii_hexdigit()),
         "invalid embedded model SHA-256"
@@ -138,18 +139,27 @@ fn embedded_model(out_dir: &std::path::Path) {
     const SIZE: usize = 8 + (4096 * 32 + 32 * 123 + 123 + 32 + 1) * 4;
     let file = std::fs::File::open(&path).expect("open embedded model");
     let metadata = file.metadata().expect("inspect embedded model");
-    assert!(metadata.is_file() && metadata.len() == SIZE as u64, "invalid embedded model size or type");
+    assert!(
+        metadata.is_file() && metadata.len() == SIZE as u64,
+        "invalid embedded model size or type"
+    );
     let mut bytes = Vec::with_capacity(SIZE + 1);
     file.take((SIZE + 1) as u64)
         .read_to_end(&mut bytes)
         .expect("read embedded model");
-    assert!(bytes.len() == SIZE && bytes.starts_with(b"TSNV2F32"), "invalid embedded model format");
+    assert!(
+        bytes.len() == SIZE && bytes.starts_with(b"TSNV2F32"),
+        "invalid embedded model format"
+    );
     let digest = ring::digest::digest(&ring::digest::SHA256, &bytes);
     let actual: String = digest.as_ref().iter().map(|b| format!("{b:02x}")).collect();
-    assert!(actual.eq_ignore_ascii_case(&expected), "embedded model digest mismatch");
     assert!(
-        bytes[8..].chunks_exact(4).all(|raw| {
-            let value = f32::from_le_bytes(raw.try_into().expect("four bytes"));
+        actual.eq_ignore_ascii_case(&expected),
+        "embedded model digest mismatch"
+    );
+    assert!(
+        bytes[8..].as_chunks::<4>().0.iter().all(|raw| {
+            let value = f32::from_le_bytes(*raw);
             value.is_finite() && value.abs() <= 100.0
         }),
         "invalid embedded model weights"

@@ -293,7 +293,11 @@ struct NeuralExpandedArgs {
     program: String,
     #[arg(long)]
     status: i32,
-    #[arg(long, required_unless_present = "embedded", conflicts_with = "embedded")]
+    #[arg(
+        long,
+        required_unless_present = "embedded",
+        conflicts_with = "embedded"
+    )]
     model: Option<std::path::PathBuf>,
     /// Use the explicitly compiled experimental model, not an external file.
     #[arg(long, conflicts_with = "model")]
@@ -994,11 +998,22 @@ mod cli_tests {
 
     #[test]
     fn embedded_and_external_model_sources_are_exclusive() {
-        let args = ["termsense", "neural-expanded", "git", "--status", "128", "--sha256", "pin"];
+        let args = [
+            "termsense",
+            "neural-expanded",
+            "git",
+            "--status",
+            "128",
+            "--sha256",
+            "pin",
+        ];
         assert!(Cli::try_parse_from(args).is_err());
         assert!(Cli::try_parse_from(args.into_iter().chain(["--embedded"])).is_ok());
         assert!(Cli::try_parse_from(args.into_iter().chain(["--model", "fixture"])).is_ok());
-        assert!(Cli::try_parse_from(args.into_iter().chain(["--embedded", "--model", "fixture"])).is_err());
+        assert!(
+            Cli::try_parse_from(args.into_iter().chain(["--embedded", "--model", "fixture"]))
+                .is_err()
+        );
     }
 
     #[test]

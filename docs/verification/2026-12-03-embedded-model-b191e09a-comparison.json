@@ -1,0 +1,56 @@
+{
+  "scenarios": [
+    {
+      "name": "full",
+      "baseline_p95_ms": [
+        3.295,
+        3.379
+      ],
+      "candidate_p95_ms": [
+        2.022,
+        1.865
+      ],
+      "improvement_percent": [
+        38.634294385432476,
+        44.8061556673572
+      ],
+      "repeatable_improvement": true
+    },
+    {
+      "name": "half",
+      "baseline_p95_ms": [
+        51.921,
+        3.572
+      ],
+      "candidate_p95_ms": [
+        1.912,
+        2.252
+      ],
+      "improvement_percent": [
+        96.3174823289228,
+        36.95408734602464
+      ],
+      "repeatable_improvement": true
+    },
+    {
+      "name": "short",
+      "baseline_p95_ms": [
+        7.699,
+        6.422
+      ],
+      "candidate_p95_ms": [
+        4.403,
+        3.997
+      ],
+      "improvement_percent": [
+        42.81075464346019,
+        37.76082217377763
+      ],
+      "repeatable_improvement": true
+    }
+  ],
+  "candidate_performance_accepted": true,
+  "minimum_improvement_percent": 5.0,
+  "release_gate_evaluated": false,
+  "note": "Repeat P95 is not a confidence interval; safety, parity and release gates remain separate."
+}
