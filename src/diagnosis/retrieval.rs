@@ -1,64 +1,22 @@
 //! Read-only lexical retrieval over a bundled, versioned knowledge corpus.
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use std::path::Path;
-use std::sync::OnceLock;
 
-const CORPUS: &str = include_str!("../../knowledge/linux-errors-v1.json");
 const MAX_CANDIDATES: usize = 3;
 pub(super) const MAX_EVIDENCE_LINES: usize = 8;
 
-#[derive(Deserialize)]
-struct Corpus {
-    schema_version: u32,
-    entries: Vec<Entry>,
-}
-
-#[derive(Deserialize)]
 struct Entry {
-    id: String,
+    id: &'static str,
     version: u32,
-    category: String,
-    programs: Vec<String>,
-    patterns: Vec<String>,
-    hypotheses: Vec<String>,
-    source: String,
-    license: String,
+    category: &'static str,
+    programs: &'static [&'static str],
+    patterns: &'static [&'static [&'static str]],
+    hypotheses: &'static [&'static str],
+    source: &'static str,
+    license: &'static str,
 }
 
-struct IndexedEntry {
-    definition: Entry,
-    patterns: Vec<Vec<String>>,
-}
-
-fn index() -> Result<&'static [IndexedEntry], String> {
-    static INDEX: OnceLock<Result<Vec<IndexedEntry>, &'static str>> = OnceLock::new();
-    INDEX
-        .get_or_init(|| {
-            let corpus: Corpus =
-                serde_json::from_str(CORPUS).map_err(|_| "Invalid bundled knowledge corpus")?;
-            if corpus.schema_version != 1 {
-                return Err("Unsupported knowledge corpus schema");
-            }
-            Ok(corpus
-                .entries
-                .into_iter()
-                .map(|mut definition| {
-                    let patterns = std::mem::take(&mut definition.patterns)
-                        .into_iter()
-                        .map(|pattern| tokenize(&pattern))
-                        .filter(|pattern| !pattern.is_empty())
-                        .collect();
-                    IndexedEntry {
-                        definition,
-                        patterns,
-                    }
-                })
-                .collect())
-        })
-        .as_ref()
-        .map(Vec::as_slice)
-        .map_err(|message| (*message).to_owned())
-}
+include!(concat!(env!("OUT_DIR"), "/production_catalog.rs"));
 
 #[derive(Serialize)]
 pub struct Candidate {
@@ -81,10 +39,9 @@ pub struct Retrieval {
     pub(super) candidates: Vec<Candidate>,
 }
 
-fn tokenize(text: &str) -> Vec<String> {
+fn tokenize(text: &str) -> Vec<&str> {
     text.split(|ch: char| !ch.is_ascii_alphanumeric())
         .filter(|token| !token.is_empty())
-        .map(str::to_ascii_lowercase)
         .collect()
 }
 
@@ -95,7 +52,39 @@ pub fn retrieve(program: &str, output: &str) -> Result<Retrieval, String> {
 }
 
 pub(super) fn retrieve_all(program: &str, output: &str) -> Result<Retrieval, String> {
-    let entries = index()?;
+    let mut candidates: Vec<_> = lexical_matches(program, output)
+        .into_iter()
+        .map(|matched| Candidate {
+            id: matched.entry.id.to_owned(),
+            evidence_lines: matched.evidence_lines,
+            program_scoped: !matched.entry.programs.is_empty(),
+            version: matched.entry.version,
+            category: matched.entry.category.to_owned(),
+            lexical_score: matched.lexical_score,
+            hypotheses: matched.entry.hypotheses.iter().map(|h| (*h).to_owned()).collect(),
+            source: matched.entry.source.to_owned(),
+            license: matched.entry.license.to_owned(),
+        })
+        .collect();
+
+    candidates.sort_unstable_by(|a, b| {
+        b.lexical_score
+            .cmp(&a.lexical_score)
+            .then_with(|| a.id.cmp(&b.id))
+    });
+    Ok(Retrieval {
+        confirmed_cause: false,
+        candidates,
+    })
+}
+
+struct LexicalMatch {
+    entry: &'static Entry,
+    evidence_lines: Vec<usize>,
+    lexical_score: usize,
+}
+
+fn lexical_matches(program: &str, output: &str) -> Vec<LexicalMatch> {
     let program = Path::new(program)
         .file_name()
         .and_then(|name| name.to_str())
@@ -106,23 +95,27 @@ pub(super) fn retrieve_all(program: &str, output: &str) -> Result<Retrieval, Str
         .filter(|(_, line)| super::assertion::eligible(line))
         .map(|(index, line)| (index + 1, line.trim(), tokenize(line)))
         .collect();
-    let mut candidates = Vec::new();
+    let mut matches = Vec::new();
 
-    for IndexedEntry {
-        definition: entry,
-        patterns,
-    } in entries
-    {
-        if !entry.programs.is_empty() && !entry.programs.iter().any(|name| name == program) {
+    for entry in ENTRIES {
+        if !entry.programs.is_empty() && !entry.programs.contains(&program) {
             continue;
         }
         let mut score = 0;
         let mut evidence_lines = Vec::new();
         for (number, line, tokens) in &lines {
-            let lexical_score = patterns
+            let lexical_score = entry
+                .patterns
                 .iter()
-                .filter(|words| tokens.windows(words.len()).any(|window| window == *words))
-                .map(Vec::len)
+                .filter(|words| {
+                    tokens.windows(words.len()).any(|window| {
+                        window
+                            .iter()
+                            .zip(words.iter())
+                            .all(|(actual, expected)| actual.eq_ignore_ascii_case(expected))
+                    })
+                })
+                .map(|words| words.len())
                 .max()
                 .unwrap_or(0);
             // Runtime alias for newer APT versions.
@@ -139,26 +132,93 @@ pub(super) fn retrieve_all(program: &str, output: &str) -> Result<Retrieval, Str
         if score == 0 {
             continue;
         }
-        candidates.push(Candidate {
-            id: entry.id.clone(),
+        matches.push(LexicalMatch {
+            entry,
             evidence_lines,
-            program_scoped: !entry.programs.is_empty(),
-            version: entry.version,
-            category: entry.category.clone(),
             lexical_score: score,
-            hypotheses: entry.hypotheses.clone(),
-            source: entry.source.clone(),
-            license: entry.license.clone(),
         });
     }
 
-    candidates.sort_unstable_by(|a, b| {
-        b.lexical_score
-            .cmp(&a.lexical_score)
-            .then_with(|| a.id.cmp(&b.id))
-    });
-    Ok(Retrieval {
-        confirmed_cause: false,
-        candidates,
-    })
+    matches
+}
+
+pub(super) struct EvidenceMatch {
+    pub(super) id: &'static str,
+    pub(super) evidence_lines: Vec<usize>,
+    pub(super) program_scoped: bool,
+    pub(super) lexical_score: usize,
+}
+
+pub(super) fn evidence_matches(program: &str, output: &str) -> Vec<EvidenceMatch> {
+    lexical_matches(program, output)
+        .into_iter()
+        .map(|matched| EvidenceMatch {
+            id: matched.entry.id,
+            evidence_lines: matched.evidence_lines,
+            program_scoped: !matched.entry.programs.is_empty(),
+            lexical_score: matched.lexical_score,
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn compiled_catalog_preserves_source_metadata_and_tokenization() {
+        let source: serde_json::Value =
+            serde_json::from_str(include_str!("../../knowledge/linux-errors-v1.json")).unwrap();
+        let entries = source["entries"].as_array().unwrap();
+        assert_eq!(ENTRIES.len(), entries.len());
+        for (compiled, original) in ENTRIES.iter().zip(entries) {
+            assert_eq!(compiled.id, original["id"].as_str().unwrap());
+            assert_eq!(u64::from(compiled.version), original["version"].as_u64().unwrap());
+            assert_eq!(compiled.category, original["category"].as_str().unwrap());
+            assert_eq!(compiled.source, original["source"].as_str().unwrap());
+            assert_eq!(compiled.license, original["license"].as_str().unwrap());
+            assert_eq!(serde_json::json!(compiled.programs), original["programs"]);
+            assert_eq!(serde_json::json!(compiled.hypotheses), original["hypotheses"]);
+            let patterns: Vec<Vec<String>> = original["patterns"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|pattern| {
+                    tokenize(pattern.as_str().unwrap())
+                        .into_iter()
+                        .map(str::to_ascii_lowercase)
+                        .collect::<Vec<_>>()
+                })
+                .filter(|pattern| !pattern.is_empty())
+                .collect();
+            assert_eq!(serde_json::json!(compiled.patterns), serde_json::json!(patterns));
+        }
+    }
+
+    #[test]
+    fn borrowed_matching_and_evidence_path_preserve_retrieval() {
+        for (program, text) in [
+            ("cat", "PERMISSION--Denied"),
+            ("cat", "permission\ndenied"),
+            ("apt", "E: No packages found"),
+            ("git", "fatal: not a git repository\npermission denied"),
+            ("cat", "permission denied\npermission denied"),
+            ("python3", "example: permission denied"),
+        ] {
+            let mut evidence = evidence_matches(program, text);
+            evidence.sort_unstable_by(|a, b| {
+                b.lexical_score.cmp(&a.lexical_score).then_with(|| a.id.cmp(b.id))
+            });
+            let full = retrieve_all(program, text).unwrap();
+            assert_eq!(evidence.len(), full.candidates.len());
+            for (a, b) in evidence.iter().zip(full.candidates) {
+                assert_eq!(a.id, b.id);
+                assert_eq!(a.lexical_score, b.lexical_score);
+                assert_eq!(a.evidence_lines, b.evidence_lines);
+                assert_eq!(a.program_scoped, b.program_scoped);
+            }
+        }
+        assert!(retrieve_all("cat", "PERMISSION--Denied").unwrap().candidates.iter().any(|c| c.id == "system.permission_denied"));
+        assert!(!retrieve_all("cat", "permission\ndenied").unwrap().candidates.iter().any(|c| c.id == "system.permission_denied"));
+    }
 }

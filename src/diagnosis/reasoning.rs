@@ -16,6 +16,7 @@ pub enum Outcome {
     ConflictingEvidence,
     Unknown,
     PossibleIssue,
+    #[allow(dead_code)] // Retain the report schema; bundled corpus is validated at build time.
     KnowledgeUnavailable,
 }
 
@@ -179,12 +180,8 @@ pub(super) fn evidence_report(
             evidence.lines.insert(line);
         }
     }
-    let Ok(retrieved) = retrieval::retrieve_all(program, text) else {
-        report.outcome = Outcome::KnowledgeUnavailable;
-        return report;
-    };
-    for candidate in retrieved.candidates {
-        let evidence = candidates.entry(candidate.id).or_default();
+    for candidate in retrieval::evidence_matches(program, text) {
+        let evidence = candidates.entry(candidate.id.to_owned()).or_default();
         evidence.sources.push("lexical_knowledge");
         evidence.lines.extend(candidate.evidence_lines);
         if candidate.program_scoped {
