@@ -76,4 +76,19 @@ cmp "$work/dist/model-identity.json" "$work/extracted/usr/share/termsense/model-
 tar -xzf "$work/package-a/"*.tar.gz -C "$work"
 cmp "$binary" "$work/termsense-embedded/termsense"
 bash scripts/embedded-runtime-smoke.sh "$work/extracted/usr/bin/termsense"
-printf 'Embedded security, parity and deterministic package checks: PASS\n'
+# Test signing and verification with an ephemeral test key only.
+openssl genpkey -algorithm ED25519 -out "$work/test-private.pem"
+openssl pkey -in "$work/test-private.pem" -pubout -out "$work/test-public.pem"
+openssl pkeyutl -sign -inkey "$work/test-private.pem" -rawin \
+    -in "$work/package-a/SHA256SUMS" -out "$work/test.sig"
+bash scripts/verify-embedded-packages.sh "$work/package-a" "$work/test-public.pem" "$work/test.sig"
+printf '\n' >> "$work/package-b/SHA256SUMS"
+if bash scripts/verify-embedded-packages.sh "$work/package-b" "$work/test-public.pem" "$work/test.sig"; then
+    echo "Tampered manifest accepted" >&2
+    exit 1
+fi
+if [[ -n "${TERMSENSE_TEST_PACKAGE_OUTPUT:-}" ]]; then
+    mkdir -- "$TERMSENSE_TEST_PACKAGE_OUTPUT"
+    cp "$work/package-a/"*.deb "$TERMSENSE_TEST_PACKAGE_OUTPUT/"
+fi
+printf 'Embedded security, parity, packaging and signature checks: PASS\n'
