@@ -13,21 +13,41 @@ pub(super) fn terminal_candidate(
     status: i32,
     text: &str,
 ) -> Result<Option<String>, String> {
-    let Some(model_path) = std::env::var_os("TERMSENSE_EXPANDED_MODEL") else {
+    let external = std::env::var_os("TERMSENSE_EXPANDED_MODEL");
+    let embedded = std::env::var("TERMSENSE_EXPANDED_EMBEDDED").as_deref() == Ok("1");
+    if embedded && external.is_some() {
+        return Err("Conflicting expanded model sources".into());
+    }
+    if !embedded && external.is_none() {
         return Ok(None);
-    };
+    }
     let calibration_path = std::env::var_os("TERMSENSE_EXPANDED_CALIBRATION")
         .ok_or("Missing expanded calibration path")?;
     let model_pin = std::env::var("TERMSENSE_EXPANDED_MODEL_SHA256")
         .map_err(|_| "Missing expanded model digest")?;
     let calibration_pin = std::env::var("TERMSENSE_EXPANDED_CALIBRATION_SHA256")
         .map_err(|_| "Missing expanded calibration digest")?;
-    let model_path = Path::new(&model_path);
     let calibration_path = Path::new(&calibration_path);
-    if !model_path.is_absolute() || !calibration_path.is_absolute() {
+    if !calibration_path.is_absolute() {
         return Err("Expanded model and calibration require absolute paths".into());
     }
-    let model = Model::load_expanded(model_path, &model_pin)?;
+    let model = if embedded {
+        #[cfg(feature = "embedded-model")]
+        {
+            Model::load_embedded(&model_pin)?
+        }
+        #[cfg(not(feature = "embedded-model"))]
+        {
+            return Err("Embedded model is not enabled in this build".into());
+        }
+    } else {
+        let path = external.as_deref().ok_or("Missing expanded model path")?;
+        let path = Path::new(path);
+        if !path.is_absolute() {
+            return Err("Expanded model and calibration require absolute paths".into());
+        }
+        Model::load_expanded(path, &model_pin)?
+    };
     let calibration = Calibration::load(calibration_path, &calibration_pin, &model_pin, &model)?;
     let (prediction, embedding) = model.predict_with_embedding(program, status, text, true);
     let mut decision = super::expanded_gate::assess(program, status, text, true, &prediction)?;

@@ -42,4 +42,38 @@ if "$binary" neural-expanded git --status 128 --embedded --sha256 "$(printf '%06
     echo "Wrong embedded digest accepted" >&2
     exit 1
 fi
-printf 'Embedded security and parity checks: PASS\n'
+# Terminal selection remains calibrated, explicitly experimental and fail-closed.
+python3 - "$work" "$pin" <<'PY'
+import json, sys
+from pathlib import Path
+root = Path(sys.argv[1])
+(root / "calibration.json").write_text(json.dumps(dict(
+    schema_version=1, model_sha256=sys.argv[2], dataset_sha256="a"*64,
+    production_approved=False, gates={}, centroids={})))
+PY
+calpin=$(sha256sum "$work/calibration.json" | cut -d' ' -f1)
+export TERMSENSE_EXPERIMENTAL=1 TERMSENSE_EXPANDED_EMBEDDED=1
+export TERMSENSE_EXPANDED_MODEL_SHA256="$pin"
+export TERMSENSE_EXPANDED_CALIBRATION="$work/calibration.json"
+export TERMSENSE_EXPANDED_CALIBRATION_SHA256="$calpin"
+unset TERMSENSE_EXPANDED_MODEL TERMSENSE_OUTPUT
+status=0
+"$binary" run -- /bin/sh -c 'printf "Permission denied\n" >&2; exit 42' 2>"$work/terminal" || status=$?
+[[ "$status" == 42 ]]
+! grep -Fq 'Calibrated V2 experimental inference unavailable' "$work/terminal"
+! grep -Fq 'Calibrated V2 experimental candidate:' "$work/terminal"
+status=0
+TERMSENSE_EXPANDED_MODEL="$work/missing" "$binary" run -- /bin/sh -c 'printf "Permission denied\n" >&2; exit 42' 2>"$work/conflict" || status=$?
+[[ "$status" == 42 ]]
+grep -Fq 'Calibrated V2 experimental inference unavailable' "$work/conflict"
+unset TERMSENSE_EXPERIMENTAL TERMSENSE_EXPANDED_EMBEDDED TERMSENSE_EXPANDED_MODEL_SHA256 TERMSENSE_EXPANDED_CALIBRATION TERMSENSE_EXPANDED_CALIBRATION_SHA256
+bash scripts/package-embedded.sh "$work/dist" "$work/package-a"
+bash scripts/package-embedded.sh "$work/dist" "$work/package-b"
+cmp "$work/package-a/SHA256SUMS" "$work/package-b/SHA256SUMS"
+dpkg-deb --extract "$work/package-a/"*.deb "$work/extracted"
+cmp "$binary" "$work/extracted/usr/bin/termsense"
+cmp "$work/dist/model-identity.json" "$work/extracted/usr/share/termsense/model-identity.json"
+tar -xzf "$work/package-a/"*.tar.gz -C "$work"
+cmp "$binary" "$work/termsense-embedded/termsense"
+bash scripts/embedded-runtime-smoke.sh "$work/extracted/usr/bin/termsense"
+printf 'Embedded security, parity and deterministic package checks: PASS\n'

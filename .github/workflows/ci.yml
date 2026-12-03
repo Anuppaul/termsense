@@ -46,6 +46,11 @@ jobs:
           name: termsense-linux
           path: target/release/termsense
           if-no-files-found: error
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: termsense-embedded-fixture
+          path: target/embedded/release/termsense
+          if-no-files-found: error
   runtime:
     needs: build
     runs-on: ubuntu-latest
@@ -71,4 +76,19 @@ jobs:
           docker run --rm --network none \
             -v "$PWD/artifact/termsense:/termsense:ro" \
             -v "$PWD/scripts/runtime-smoke.sh:/runtime-smoke.sh:ro" \
+            --entrypoint /bin/bash "$IMAGE" /runtime-smoke.sh /termsense
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: termsense-embedded-fixture
+          path: embedded-artifact
+      - name: Check embedded fixture offline
+        shell: bash
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          chmod +x embedded-artifact/termsense
+          docker run --rm --network none \
+            -v "$PWD/embedded-artifact/termsense:/termsense:ro" \
+            -v "$PWD/scripts/embedded-runtime-smoke.sh:/runtime-smoke.sh:ro" \
             --entrypoint /bin/bash "$IMAGE" /runtime-smoke.sh /termsense
