@@ -32,7 +32,7 @@ pub fn assess(
     {
         return Ok(decision);
     }
-    let production = reasoning::analyze(program, status, text, complete, &[], false);
+    let production = reasoning::evidence_report(program, status, text, complete, false);
     if !matches!(
         production.outcome,
         reasoning::Outcome::Unknown | reasoning::Outcome::PossibleIssue

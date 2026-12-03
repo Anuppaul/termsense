@@ -94,6 +94,26 @@ pub fn analyze(
     arguments: &[OsString],
     local_context: bool,
 ) -> Report {
+    let mut report = evidence_report(program, status, text, complete, local_context);
+    let Some(id) = report.selected_issue.as_deref() else {
+        return report;
+    };
+    let program = Path::new(program)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("");
+    report
+}
+
+// Consensus needs evidence and the selected issue, not investigation steps.
+// Both callers share the exact same classification and abstention logic.
+pub(super) fn evidence_report(
+    program: &str,
+    status: i32,
+    text: &str,
+    complete: bool,
+    local_context: bool,
+) -> Report {
     let mut report = Report::new(status, local_context);
     if !complete || text.len() > 64 * 1024 {
         report.outcome = Outcome::Incomplete;
@@ -211,9 +231,8 @@ pub fn analyze(
     {
         return report;
     }
-    let id = hypothesis.id.clone();
     report.confidence = hypothesis.support;
-    report.selected_issue = Some(id.clone());
+    report.selected_issue = Some(hypothesis.id.clone());
     report.outcome = Outcome::PossibleIssue;
     let investigation =
         super::investigation::inspect_with_context(&id, program, arguments, text, local_context);
@@ -236,6 +255,33 @@ pub fn analyze(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn consensus_evidence_matches_full_report_without_investigation() {
+        for (program, status, text, complete) in [
+            ("git", 128, "fatal: not a git repository", true),
+            ("cat", 1, "Permission denied", true),
+            ("cat", 1, "Permission denied\nNo space left on device", true),
+            ("git", 1, "unfamiliar failure", true),
+            ("grep", 1, "", true),
+            ("git", 0, "Permission denied", true),
+            ("git", 130, "Permission denied", true),
+            ("git", 1, "Permission denied", false),
+        ] {
+            let evidence = evidence_report(program, status, text, complete, false);
+            let full = analyze(program, status, text, complete, &[], false);
+            assert_eq!(evidence.outcome, full.outcome);
+            assert_eq!(evidence.selected_issue, full.selected_issue);
+            assert_eq!(evidence.confidence, full.confidence);
+            assert_eq!(
+                serde_json::to_value(&evidence.hypotheses).unwrap(),
+                serde_json::to_value(&full.hypotheses).unwrap()
+            );
+            assert!(evidence.diagnostic_steps.is_empty());
+            assert!(evidence.diagnostic_commands.is_empty());
+            assert!(evidence.prerequisites.is_empty());
+        }
+    }
 
     #[test]
     fn success_and_expected_nonmatch_have_no_hypotheses() {
