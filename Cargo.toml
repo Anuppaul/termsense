@@ -9,6 +9,10 @@ repository = "https://github.com/Anuppaul/termsense"
 keywords = ["linux", "terminal", "shell", "diagnostics", "bash"]
 categories = ["command-line-utilities"]
 
+[features]
+default = []
+embedded-model = []
+
 [dependencies]
 clap = { version = "4.5", features = ["derive"] }
 serde = { version = "1", features = ["derive"] }
@@ -18,5 +22,6 @@ ring = "0.17.14"
 libc = "0.2"
 
 [build-dependencies]
+ring = "0.17.14"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

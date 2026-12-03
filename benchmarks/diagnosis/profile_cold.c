@@ -119,6 +119,10 @@ int main(int argc, char *argv[]) {
     }
     char *inference[] = {argv[1], "neural-expanded", "git", "--status", "128",
                          "--model", argv[2], "--sha256", argv[3], NULL};
+    char *embedded_inference[] = {argv[1], "neural-expanded", "git", "--status", "128",
+                                  "--embedded", "--sha256", argv[3], NULL};
+    char **inference_command = strcmp(argv[2], "--embedded") == 0
+        ? embedded_inference : inference;
     char *deterministic[] = {argv[1], "analyze", "git", "--status", "128", NULL};
     char *control[] = {"/bin/true", NULL};
     char *capture[] = {argv[1], "run", "--", "/bin/true", NULL};
@@ -144,7 +148,7 @@ int main(int argc, char *argv[]) {
             sample(deterministic, detailed, input, sink, "deterministic", detailed, resources);
         }
         rewind_input(input);
-        sample(inference, true, input, sink, "inference", detailed, resources);
+        sample(inference_command, true, input, sink, "inference", detailed, resources);
         if (mixed) {
             sample(control, detailed, input, sink, "launch_control", detailed, resources);
             sample(capture, detailed, input, sink, "successful_capture", detailed, resources);

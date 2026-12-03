@@ -293,8 +293,11 @@ struct NeuralExpandedArgs {
     program: String,
     #[arg(long)]
     status: i32,
-    #[arg(long)]
-    model: std::path::PathBuf,
+    #[arg(long, required_unless_present = "embedded", conflicts_with = "embedded")]
+    model: Option<std::path::PathBuf>,
+    /// Use the explicitly compiled experimental model, not an external file.
+    #[arg(long, conflicts_with = "model")]
+    embedded: bool,
     #[arg(long)]
     sha256: String,
     /// Apply an experimental OOD calibration report bound to this model.
@@ -476,6 +479,7 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             program,
             status,
             model,
+            embedded,
             sha256,
             calibration,
             calibration_sha256,
@@ -485,7 +489,19 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                 return Err("shell exit status must be between 0 and 255".into());
             }
             let output = read_diagnostic_input()?;
-            let model = diagnosis::neural::Model::load_expanded(&model, &sha256)?;
+            let model = if embedded {
+                #[cfg(feature = "embedded-model")]
+                {
+                    diagnosis::neural::Model::load_embedded(&sha256)?
+                }
+                #[cfg(not(feature = "embedded-model"))]
+                {
+                    return Err("Embedded model is not enabled in this build".into());
+                }
+            } else {
+                let path = model.as_deref().ok_or("Missing external model path")?;
+                diagnosis::neural::Model::load_expanded(path, &sha256)?
+            };
             let (report, embedding) =
                 model.predict_with_embedding(&program, status, &output, !incomplete);
             let mut decision =
@@ -974,6 +990,15 @@ mod cli_tests {
         ] {
             assert!(try_parse_run(args.into_iter().map(OsString::from)).is_none());
         }
+    }
+
+    #[test]
+    fn embedded_and_external_model_sources_are_exclusive() {
+        let args = ["termsense", "neural-expanded", "git", "--status", "128", "--sha256", "pin"];
+        assert!(Cli::try_parse_from(args).is_err());
+        assert!(Cli::try_parse_from(args.into_iter().chain(["--embedded"])).is_ok());
+        assert!(Cli::try_parse_from(args.into_iter().chain(["--model", "fixture"])).is_ok());
+        assert!(Cli::try_parse_from(args.into_iter().chain(["--embedded", "--model", "fixture"])).is_err());
     }
 
     #[test]

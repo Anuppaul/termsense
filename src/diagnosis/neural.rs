@@ -22,7 +22,7 @@ struct Entry {
     programs: Vec<String>,
 }
 pub struct Model {
-    artifact: Vec<u8>,
+    artifact: std::borrow::Cow<'static, [u8]>,
     labels: Labels,
 }
 
@@ -223,7 +223,7 @@ impl Model {
             return Err("Incompatible model label count".into());
         }
         Ok(Self {
-            artifact: bytes,
+            artifact: bytes.into(),
             labels: Labels::Legacy(corpus.entries),
         })
     }
@@ -281,7 +281,26 @@ impl Model {
         // A digest identifies bytes; it does not establish diagnostic accuracy.
         // Until a reviewed calibration/validation gate is admitted, scores only.
         Ok(Self {
-            artifact: bytes,
+            artifact: bytes.into(),
+            labels: Labels::Expanded,
+        })
+    }
+
+    /// This path trusts the authenticated executable and its build inputs.
+    /// It never admits an external file or enables automatic inference.
+    #[cfg(feature = "embedded-model")]
+    pub fn load_embedded(expected: &str) -> Result<Self, String> {
+        if !expected.eq_ignore_ascii_case(env!("TERMSENSE_COMPILED_MODEL_SHA256")) {
+            return Err("Embedded V2 digest mismatch".into());
+        }
+        if super::draft_knowledge::model_class_count() != EXPANDED_CLASSES {
+            return Err("Incompatible V2 label catalog".into());
+        }
+        Ok(Self {
+            artifact: std::borrow::Cow::Borrowed(include_bytes!(concat!(
+                env!("OUT_DIR"),
+                "/embedded-v2.tsmodel"
+            ))),
             labels: Labels::Expanded,
         })
     }
