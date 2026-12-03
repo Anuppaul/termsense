@@ -102,6 +102,21 @@ pub fn analyze(
         .file_name()
         .and_then(|name| name.to_str())
         .unwrap_or("");
+    let investigation =
+        super::investigation::inspect_with_context(id, program, arguments, text, local_context);
+    report.diagnostic_steps = investigation.steps(id, program);
+    report.observations = investigation.observations;
+    if let Some(command) = investigation.command {
+        report.diagnostic_commands.push(command);
+    }
+    report.prerequisites.push(
+        "Verify that the reported symptom belongs to the failed command and current environment.",
+    );
+    report.prerequisites.push(
+        "Review diagnostic commands before executing them; no command is automatically authorized.",
+    );
+    report.conditional_advice = investigation.advice;
+    report.risk = investigation.risk;
     report
 }
 
@@ -234,21 +249,6 @@ pub(super) fn evidence_report(
     report.confidence = hypothesis.support;
     report.selected_issue = Some(hypothesis.id.clone());
     report.outcome = Outcome::PossibleIssue;
-    let investigation =
-        super::investigation::inspect_with_context(&id, program, arguments, text, local_context);
-    report.diagnostic_steps = investigation.steps(&id, program);
-    report.observations = investigation.observations;
-    if let Some(command) = investigation.command {
-        report.diagnostic_commands.push(command);
-    }
-    report.prerequisites.push(
-        "Verify that the reported symptom belongs to the failed command and current environment.",
-    );
-    report.prerequisites.push(
-        "Review diagnostic commands before executing them; no command is automatically authorized.",
-    );
-    report.conditional_advice = investigation.advice;
-    report.risk = investigation.risk;
     report
 }
 
