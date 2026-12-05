@@ -6,15 +6,57 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 
 import calibrate_ood as ood
 import independent_dataset as dataset
 import validate_reviewed as validation
+from test_dataset_pipeline import controlled_row
 
 
 class NativeValidationTests(unittest.TestCase):
+    def test_controlled_run_reports_actual_abstention_even_with_no_gates(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            label = "git.repository_missing"
+            split = root / "controlled.json"
+            split.write_text(json.dumps([
+                controlled_row(),
+                controlled_row(id="unknown-002", text="unknown option requires a value",
+                               group="unknown-option", expected=dataset.UNKNOWN),
+            ]))
+            dataset_pin = validation.sha256(split)
+            binary = root / "native"
+            binary.write_bytes(b"fixture binary")
+            model_digest = "1" * 64
+            (root / "report.json").write_text(json.dumps({
+                "reviewed_split_sha256": dataset_pin, "evidence_class": "controlled-execution"}))
+            calibration = root / "calibration.json"
+            calibration.write_text(json.dumps({
+                "dataset_sha256": dataset_pin, "model_sha256": model_digest,
+                "calibration_binary_sha256": validation.sha256(binary), "model_mode": "embedded",
+                "evidence_class": "controlled-execution", "gates": {}, "production_approved": False,
+            }))
+            output = root / "validation.json"
+            with patch.object(validation, "load_model", return_value=(root, model_digest, None, None, {label: {"git"}})), \
+                 patch.object(validation, "candidate", return_value=(None, label, "agrees", "class_calibration_unavailable")) as native:
+                result = validation.main([
+                    "--reviewed-split", str(split), "--dataset-sha256", dataset_pin,
+                    "--evidence-class", "controlled-execution", "--embedded", "--binary", str(binary),
+                    "--model-dir", str(root), "--calibration", str(calibration), "--output", str(output),
+                ])
+                self.assertEqual(native.call_count, 2)
+                self.assertTrue(all(call.kwargs["embedded"] for call in native.call_args_list))
+            report = json.loads(output.read_text())
+            self.assertEqual(result, 2)
+            self.assertEqual(report["metrics"]["known_accuracy"], 0)
+            self.assertEqual(report["metrics"]["unknown_false_acceptance"], 0)
+            self.assertEqual(report["metrics"]["abstention_rate"], 1)
+            self.assertFalse(report["validation_gate_met"])
+            self.assertIn("no_calibrated_classes", report["blockers"])
+
     def test_calibration_observes_native_consensus_and_matches_cosine(self):
         label = "git.repository_missing"
         labels = [validation.UNKNOWN] + sorted(dataset.scopes())
@@ -107,6 +149,10 @@ class NativeValidationTests(unittest.TestCase):
         self.assertEqual(metrics["unknown_false_acceptance"], 1 / 2)
         self.assertEqual(metrics["counts"]["known_abstained"], 1)
         self.assertEqual(metrics["counts"]["known_wrong"], 1)
+        self.assertEqual(metrics["known_incorrect_classification_rate"], 1 / 3)
+        self.assertEqual(metrics["incorrect_classification_rate"], 2 / 5)
+        self.assertEqual(metrics["known_abstention_rate"], 1 / 3)
+        self.assertEqual(metrics["abstention_rate"], 2 / 5)
         self.assertFalse(metrics["accuracy_targets_met"])
 
     def test_domain_rates_use_the_reviewed_domain_of_unknown_inputs(self):

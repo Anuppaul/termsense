@@ -3,6 +3,7 @@
 No command execution, automatic labels, network, or claim of independence.
 """
 import argparse
+import hashlib
 import json
 import re
 from collections import Counter
@@ -15,6 +16,10 @@ SPLITS = ("train", "calibration", "validation")
 MAX_INPUT = 16 * 1024 * 1024
 MAX_ROWS = 10000
 PUBLIC_PROVENANCE = "public_report_sanitized_observation"
+FIELD = "field"
+CONTROLLED = "controlled-execution"
+CONTROLLED_PROVENANCE = "controlled_execution"
+EVIDENCE_CLASSES = (FIELD, CONTROLLED)
 OBSERVATION_FIELDS = {"program", "text", "exit_status", "proposed_label", "source_group"}
 DOMAIN_TARGET = 100
 REVIEW_DOMAINS = {
@@ -92,15 +97,38 @@ def domain_coverage(rows):
                 insufficient_validation_domains=missing,
                 engine_scope_gate_met=not missing and not stats["unassigned"]["validation"])
 
-def load(path):
+def read_bounded(path):
     with path.open("rb") as f:
         raw = f.read(MAX_INPUT + 1)
     if len(raw) > MAX_INPUT:
         raise ValueError("Input too large")
+    return raw
+
+
+def parse_rows(raw):
     rows = json.loads(raw)
     if not isinstance(rows, list) or len(rows) > MAX_ROWS:
         raise ValueError("Expected bounded JSON array")
     return rows
+
+
+def load(path):
+    return parse_rows(read_bounded(path))
+
+
+def load_for_evaluation(path, evidence_class, expected_digest=None):
+    if evidence_class == CONTROLLED and expected_digest is None:
+        raise ValueError("Controlled execution requires a frozen --dataset-sha256")
+    raw = read_bounded(path)
+    digest = hashlib.sha256(raw).hexdigest()
+    if expected_digest is not None and expected_digest != digest:
+        raise ValueError("Dataset SHA-256 differs from the frozen pin")
+    return parse_rows(raw), digest
+
+
+def add_evaluation_options(parser):
+    parser.add_argument("--evidence-class", choices=EVIDENCE_CLASSES, default=FIELD)
+    parser.add_argument("--dataset-sha256", help="SHA-256 recorded before training the controlled split")
 
 def scopes():
     return {e["id"]:set(e["programs"]) for e in json.loads(
@@ -108,6 +136,17 @@ def scopes():
 
 def normalize(text):
     return " ".join(re.findall(r"[a-z0-9]+", text.lower()))
+
+
+def record_feature_partition(partitions, program, text, partition):
+    # Import lazily so the field-review utilities continue to run without NumPy.
+    from train_termsense import features
+
+    key = tuple(int(index) for index in features(program, text))
+    if not key:
+        raise ValueError("Empty feature vector")
+    if partitions.setdefault(key, partition) != partition:
+        raise ValueError("Feature-identical observations cross partitions")
 
 def validate_text(p,t):
     if (not isinstance(p,str) or not re.fullmatch(r"[a-zA-Z0-9._+-]{1,255}",p)
@@ -153,6 +192,43 @@ def record_source_group(sources, record, partition):
     url = validate_source_evidence(evidence, record["program"], record["text"], record["exit_status"])
     if sources.setdefault(url.lower(), partition) != partition:
         raise ValueError("Source report leakage across partitions")
+
+
+def require_field_row(row):
+    if row.get("provenance") == CONTROLLED_PROVENANCE or "execution_evidence" in row:
+        raise ValueError("Controlled execution cannot enter the field review dataset")
+
+
+def validate_execution_evidence(row):
+    evidence = row.get("execution_evidence")
+    if (row.get("provenance") != CONTROLLED_PROVENANCE
+            or row.get("review_state") != "fixture_verified"
+            or row.get("confirmed_cause") is not True
+            or not row.get("id") or not row.get("domain")
+            or "source_evidence" in row or not isinstance(evidence, dict)):
+        raise ValueError("Invalid controlled execution row")
+    required_text = (evidence.get("executable"), evidence.get("executable_version"),
+                     evidence.get("justification"))
+    environment = evidence.get("environment")
+    distribution = evidence.get("distribution")
+    preconditions = evidence.get("preconditions")
+    arguments = evidence.get("arguments")
+    if (not all(isinstance(value, str) and value.strip() for value in required_text)
+            or not evidence["executable"].startswith("/")
+            or not isinstance(arguments, list) or not all(isinstance(value, str) for value in arguments)
+            or not isinstance(preconditions, list) or not preconditions
+            or not all(isinstance(value, str) and value.strip() for value in preconditions)
+            or not isinstance(distribution, dict)
+            or not all(isinstance(distribution.get(key), str) and distribution[key].strip()
+                       for key in ("id", "version_id", "pretty_name"))
+            or not isinstance(environment, dict)
+            or environment.get("isolation") != "docker" or environment.get("network") != "none"
+            or not isinstance(environment.get("image_id"), str)
+            or not re.fullmatch(r"sha256:[0-9a-f]{64}", environment["image_id"])):
+        raise ValueError("Invalid controlled execution evidence")
+    unsigned = dict(row, execution_evidence={key: value for key, value in evidence.items() if key != "sha256"})
+    if evidence.get("sha256") != fingerprint(unsigned):
+        raise ValueError("Controlled execution evidence checksum differs")
 
 def prepare(rows):
     catalog = scopes()
@@ -228,20 +304,28 @@ def split(items):
         rows.append(row)
     return rows
 
-def audit(rows):
+def audit(rows, *, evidence_class=FIELD):
+    if evidence_class not in EVIDENCE_CLASSES:
+        raise ValueError("Invalid evidence class")
     groups={}
     sources={}
     texts={}
     observations=set()
     identifiers=set()
+    feature_partitions={}
     stats={s:Counter() for s in SPLITS}
     coverage={s:set() for s in SPLITS}
     catalog=scopes()
     for r in rows:
         p,t,label,part=(r[k] for k in ("program","text","expected","split"))
         validate_text(p,t)
-        if (part not in SPLITS or r["review_state"]!="reviewed"
-                or r["confirmed_cause"] is not False or type(r["exit_status"]) is not int
+        if evidence_class == CONTROLLED:
+            validate_execution_evidence(r)
+        else:
+            require_field_row(r)
+            if r["review_state"] != "reviewed" or r["confirmed_cause"] is not False:
+                raise ValueError("Invalid reviewed row")
+        if (part not in SPLITS or type(r["exit_status"]) is not int
                 or not 1<=r["exit_status"]<=128 or not r["group"]
                 or (label!=UNKNOWN and (label not in catalog or p not in catalog[label]))):
             raise ValueError("Invalid reviewed row")
@@ -261,6 +345,8 @@ def audit(rows):
             identifiers.add(identifier)
         if texts.setdefault(k,part)!=part:
             raise ValueError("Cross-partition text leakage")
+        if evidence_class == CONTROLLED:
+            record_feature_partition(feature_partitions, p, t, part)
         stats[part]["unknown" if label==UNKNOWN else "known"]+=1
         if label!=UNKNOWN: coverage[part].add(label)
     blockers=[]
@@ -272,6 +358,7 @@ def audit(rows):
                 missing_validation_labels=sorted(set(catalog)-coverage["validation"]),
                 blockers=blockers,minimum_sample_gate_met=not blockers,
                 coverage=domain_coverage(rows),
+                evidence_class=evidence_class,
                 independent_validation_claimed=False,production_approved=False)
 
 def main():
@@ -279,11 +366,18 @@ def main():
     p.add_argument("mode",choices=("prepare","split","audit"))
     p.add_argument("--input",type=Path,required=True)
     p.add_argument("--output",type=Path)
+    p.add_argument("--evidence-class", choices=EVIDENCE_CLASSES, default=FIELD)
     args=p.parse_args()
-    rows=load(args.input)
+    raw=read_bounded(args.input)
+    rows=parse_rows(raw)
     if args.mode=="audit":
-        print(json.dumps(audit(rows),indent=2))
+        report=audit(rows, evidence_class=args.evidence_class)
+        if args.evidence_class == CONTROLLED:
+            report["dataset_sha256"] = hashlib.sha256(raw).hexdigest()
+        print(json.dumps(report,indent=2))
         return
+    if args.evidence_class != FIELD:
+        p.error("Controlled execution goes directly to audit, never to the field review workflow")
     if args.output is None: p.error("--output required")
     result=prepare(rows) if args.mode=="prepare" else split(rows)
     if args.mode=="split": print(json.dumps(audit(result),indent=2))

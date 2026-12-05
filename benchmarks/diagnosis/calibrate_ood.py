@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 import train_termsense as core
 from train_expanded import reviewed, UNKNOWN
-from independent_dataset import audit, load
+from independent_dataset import CONTROLLED, FIELD, add_evaluation_options, audit, load_for_evaluation
 from evaluate_expanded import load_model
 from review_dataset import write_new
 
@@ -40,15 +40,16 @@ def centroids(params, rows):
         if v is not None: result[label]=v
     return result
 
-def observations(params, centers, rows, binary, model, digest):
+def observations(params, centers, rows, binary, model, digest, *, embedded=False):
     result = []
+    model_args = ["--embedded"] if embedded else ["--model", str(model)]
     for row in rows:
         if row["split"] != "calibration":
             raise ValueError("Only calibration observations may be scored")
         program, text = row["program"], row["text"]
         command = [
             str(binary), "neural-expanded", program, "--status", str(row["exit_status"]),
-            "--model", str(model), "--sha256", digest,
+            *model_args, "--sha256", digest,
         ]
         process = subprocess.run(command, input=text, text=True, capture_output=True, timeout=10)
         if process.returncode:
@@ -118,41 +119,59 @@ def measure(rows,gates):
                 unknown_false_acceptance=counts["false_accept"]/counts["unknown"] if counts["unknown"] else None,
                 per_category={k:dict(v) for k,v in per.items()})
 
+
+def controlled_calibration_evidence(rows, centers):
+    expected = Counter(row[0] for row in rows)
+    eligible_positive = Counter(row[1] for row in rows if row[0] == row[1] and row[6])
+    eligible_negative = Counter(row[1] for row in rows if row[0] != row[1] and row[6])
+    labels = (set(expected) | set(eligible_positive) | set(eligible_negative)) - {UNKNOWN}
+    return {label: dict(
+        positive_observations=expected[label], negative_observations=len(rows)-expected[label],
+        eligible_positives=eligible_positive[label], eligible_challenging_negatives=eligible_negative[label],
+        training_centroid_available=label in centers,
+    ) for label in sorted(labels)}
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--model-dir",type=Path,required=True)
     p.add_argument("--reviewed-split",type=Path,required=True)
     p.add_argument("--binary", type=Path, default=core.ROOT / "target/release/termsense")
+    p.add_argument("--embedded", action="store_true", help="Run calibration with the embedded model")
     p.add_argument("--output",type=Path,required=True)
+    add_evaluation_options(p)
     a=p.parse_args()
+    if a.evidence_class == CONTROLLED and not a.embedded:
+        p.error("Controlled execution requires --embedded and the trained embedded --binary")
+    raw,dataset_digest=load_for_evaluation(a.reviewed_split,a.evidence_class,a.dataset_sha256)
+    readiness=audit(raw,evidence_class=a.evidence_class)
     model,digest,params,_,scopes=load_model(a.model_dir)
-    dataset_digest=sha256(a.reviewed_split)
-    raw=load(a.reviewed_split)
-    readiness=audit(raw)
-    splits=reviewed(a.reviewed_split,[dict(id=k,programs=list(v)) for k,v in scopes.items()])
-    if sha256(a.reviewed_split) != dataset_digest:
-        raise ValueError("Reviewed split changed while loading")
+    splits=reviewed(a.reviewed_split,[dict(id=k,programs=list(v)) for k,v in scopes.items()],
+                    evidence_class=a.evidence_class,raw_rows=raw)
     metadata=json.loads((a.model_dir/"report.json").read_text())
     # Require a training report bound to the exact reviewed split. The existing
     # synthetic model is intentionally not eligible for this evaluation.
-    if metadata.get("reviewed_split_sha256")!=dataset_digest:
+    if (metadata.get("reviewed_split_sha256")!=dataset_digest
+            or metadata.get("evidence_class", FIELD) != a.evidence_class):
         raise ValueError("Retrain using this exact reviewed split before calibration")
     centers=centroids(params,splits["train"])
     calibration_rows = [row for row in raw if row["split"] == "calibration"]
     binary = a.binary.resolve(strict=True) if calibration_rows else None
     binary_digest = sha256(binary) if binary is not None else None
-    cal = observations(params, centers, calibration_rows, binary, model, digest)
+    cal = observations(params, centers, calibration_rows, binary, model, digest, embedded=a.embedded)
     if binary is not None and sha256(binary) != binary_digest:
         raise ValueError("Native binary changed during calibration")
     gates=calibrate(cal) if readiness["minimum_sample_gate_met"] else {}
     report=dict(schema_version=1,model_sha256=digest,dataset_sha256=dataset_digest,
                 calibration_binary_sha256=binary_digest,
+                evidence_class=a.evidence_class,model_mode="embedded" if a.embedded else "external",
                 readiness=readiness,centroid_count=len(centers),calibrated_classes=len(gates),
                 gates={k:list(v) for k,v in gates.items()},
                 centroids={k:v.tolist() for k,v in centers.items()},
                 calibration=measure(cal,gates),validation=None,
                 validation_deferred_to_native_runner=True,
                 production_approved=False,independent_validation_claimed=False)
+    if a.evidence_class == CONTROLLED:
+        report["class_evidence"] = controlled_calibration_evidence(cal, centers)
     write_new(a.output,report)
     print(json.dumps({k:v for k,v in report.items() if k not in ("centroids","gates")},indent=2))
 if __name__=="__main__": main()

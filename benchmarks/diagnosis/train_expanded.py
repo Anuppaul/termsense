@@ -11,7 +11,10 @@ from pathlib import Path
 
 import numpy as np
 import train_termsense as core
-from independent_dataset import record_source_group
+from independent_dataset import (
+    CONTROLLED, FIELD, add_evaluation_options, audit, load_for_evaluation, normalize,
+    record_feature_partition, record_source_group, require_field_row,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 UNKNOWN = "__unknown__"
@@ -64,20 +67,26 @@ def build(entries, signatures, examples=()):
     return {k: r for k, r in rows.items() if k not in conflicts}
 
 
-def reviewed(path, entries):
+def reviewed(path, entries, *, evidence_class=FIELD, raw_rows=None):
     rows = {p: [] for p in SPLITS}
     groups = {}
     sources = {}
     seen = set()
     feature_partitions = {}
     scopes = {e["id"]: set(e["programs"]) for e in entries}
-    if path is None:
+    if path is None and raw_rows is None:
         return rows
-    for r in read_json(path):
+    if raw_rows is None:
+        raw_rows = read_json(path)
+    if evidence_class == CONTROLLED:
+        audit(raw_rows, evidence_class=evidence_class)
+    for r in raw_rows:
         p, text, label, split = (r[k] for k in ("program", "text", "expected", "split"))
-        if (r["review_state"] != "reviewed" or split not in SPLITS
-                or r["confirmed_cause"] is not False
-                or type(r["exit_status"]) is not int or not 1 <= r["exit_status"] <= 128
+        if evidence_class == FIELD:
+            require_field_row(r)
+            if r["review_state"] != "reviewed" or r["confirmed_cause"] is not False:
+                raise ValueError("Invalid reviewed row")
+        if (split not in SPLITS or type(r["exit_status"]) is not int or not 1 <= r["exit_status"] <= 128
                 or not p.isascii() or not text.isascii() or not text.strip()
                 or len(text) > 65536 or len(p) > 255
                 or not isinstance(r["group"], str) or not r["group"]):
@@ -93,11 +102,8 @@ def reviewed(path, entries):
         if groups.setdefault(r["group"], split) != split:
             raise ValueError("Group leakage across splits")
         record_source_group(sources, r, split)
-        feature_key = tuple(int(i) for i in core.features(p, text))
-        if not feature_key:
-            raise ValueError("Empty feature vector")
-        if feature_partitions.setdefault(feature_key, split) != split:
-            raise ValueError("Feature-identical observations cross partitions")
+        if evidence_class == FIELD:
+            record_feature_partition(feature_partitions, p, text, split)
         rows[split].append((p, text, label, 1 if label != UNKNOWN else None))
     return rows
 
@@ -154,6 +160,7 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--reviewed-split", type=Path)
     parser.add_argument("--epochs", type=int, default=20)
+    add_evaluation_options(parser)
     args = parser.parse_args()
     if not 1 <= args.epochs <= 100:
         parser.error("epochs must be 1..100")
@@ -165,15 +172,27 @@ def main():
     if len(labels) != 123 or len(set(labels)) != 123:
         raise ValueError("Expected 122 unique taxonomy labels")
     scopes = {e["id"]: set(e["programs"]) for e in entries}
-    splits = reviewed(args.reviewed_split, entries)
+    if args.reviewed_split is None and (args.evidence_class == CONTROLLED or args.dataset_sha256 is not None):
+        parser.error("Controlled execution and dataset pins require --reviewed-split")
+    dataset_digest = None
+    raw_rows = None
+    if args.reviewed_split is not None:
+        raw_rows, dataset_digest = load_for_evaluation(
+            args.reviewed_split, args.evidence_class, args.dataset_sha256)
+    splits = reviewed(args.reviewed_split, entries, evidence_class=args.evidence_class, raw_rows=raw_rows)
+    if args.evidence_class == CONTROLLED and not splits["train"]:
+        raise ValueError("Controlled execution requires an eligible training partition")
     example_path = catalog.with_name("expanded-training-examples.json")
     examples = read_json(example_path)
     synthetic = build(entries, sigs, examples)
     holdout = {key(p,t) for split in ("calibration","validation") for p,t,_,_ in splits[split]}
+    held_text = {normalize(t) for split in ("calibration", "validation") for _, t, _, _ in splits[split]}
     held_features = {tuple(int(i) for i in core.features(p,t))
                      for split in ("calibration","validation") for p,t,_,_ in splits[split]}
     train = {k:r for k,r in synthetic.items() if k not in holdout
+             and (args.evidence_class != CONTROLLED or normalize(r[1]) not in held_text)
              and tuple(int(i) for i in core.features(*r[:2])) not in held_features}
+    excluded_synthetic = len(synthetic) - len(train)
     for row in splits["train"]:
         train[key(*row[:2])] = row
     rows = list(train.values())
@@ -182,8 +201,8 @@ def main():
     start = time.monotonic()
     params = core.train(rows, labels, args.epochs)
     elapsed = time.monotonic()-start
-    cal = scores(params, labels, scopes, splits["calibration"])
-    gate = calibrate(cal)
+    cal = scores(params, labels, scopes, splits["calibration"]) if args.evidence_class == FIELD else None
+    gate = calibrate(cal) if cal is not None else None
     coverage = sorted({r[2] for r in rows if r[2] != UNKNOWN})
     args.output.mkdir(mode=0o700, parents=True, exist_ok=False)
     artifact = args.output / "expanded-v2.tsmodel"
@@ -200,13 +219,17 @@ def main():
                     synthetic_examples_sha256=hashlib.sha256(example_path.read_bytes()).hexdigest(),
                     parameter_count=sum(p.size for p in params), bytes=artifact.stat().st_size,
                     training_rows=len(rows), training_seconds=elapsed, epochs=args.epochs,
-                    reviewed_split_sha256=hashlib.sha256(args.reviewed_split.read_bytes()).hexdigest() if args.reviewed_split else None,
-                    synthetic_rows_excluded=len(synthetic)-sum(k in train for k in synthetic), trained_labels=len(coverage),
+                    reviewed_split_sha256=dataset_digest, evidence_class=args.evidence_class,
+                    controlled_training_rows=len(splits["train"]) if args.evidence_class == CONTROLLED else 0,
+                    synthetic_rows_excluded=excluded_synthetic,
+                    synthetic_training_rows=len(rows)-len(splits["train"]), trained_labels=len(coverage),
                     unsupported_labels=sorted(set(labels[1:])-set(coverage)),
-                    gate=gate, calibration=measure(cal,gate), validation=None,
+                    gate=gate, calibration=measure(cal,gate) if cal is not None else None, validation=None,
                     validation_deferred_to_native_runner=True,
                     production_approved=False, independent_validation_claimed=False,
-                    limitation="Draft signatures and authored synthetic examples; no runtime promotion or independent accuracy claim.")
+                    limitation=("Controlled failures and Class A training examples establish no field accuracy claim."
+                                if args.evidence_class == CONTROLLED else
+                                "Draft signatures and authored synthetic examples; no runtime promotion or independent accuracy claim."))
     with os.fdopen(os.open(args.output/"report.json", os.O_CREAT|os.O_EXCL|os.O_WRONLY, 0o600),"w") as f:
         json.dump(metadata,f,indent=2)
     print(json.dumps(metadata,indent=2))

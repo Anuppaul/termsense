@@ -7,6 +7,61 @@ import json
 import independent_dataset as dataset
 import train_expanded as train
 import calibrate_ood as ood
+
+
+def controlled_row(**changes):
+    row = dict(id="fixture-001", program="git", text="fatal: not a git repository: /fixture",
+               expected="git.repository_missing", split="validation", group="outside-repository",
+               domain="git", exit_status=128, provenance="controlled_execution",
+               review_state="fixture_verified", confirmed_cause=True,
+               execution_evidence=dict(executable="/usr/bin/git", arguments=["status"],
+                                       environment=dict(image_id="sha256:" + "a" * 64, network="none",
+                                                        isolation="docker"),
+                                       distribution=dict(id="debian", version_id="12", pretty_name="Debian 12"),
+                                       executable_version="git version 2.39",
+                                       preconditions=["workdir has no Git metadata"],
+                                       justification="Git status requires an existing repository"))
+    row.update(changes)
+    row["execution_evidence"]["sha256"] = dataset.fingerprint(row)
+    return row
+
+
+class ControlledExecutionTests(unittest.TestCase):
+    def test_controlled_dataset_requires_exact_frozen_digest(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "controlled.json"
+            path.write_text(json.dumps([controlled_row()]))
+            with self.assertRaisesRegex(ValueError, "frozen"):
+                dataset.load_for_evaluation(path, "controlled-execution")
+            with self.assertRaisesRegex(ValueError, "differs"):
+                dataset.load_for_evaluation(path, "controlled-execution", "a" * 64)
+
+    def test_controlled_feature_identical_observations_cannot_cross_partitions(self):
+        text = "git: unusual failure " + "same " * 512
+        row = controlled_row(text=text + " first suffix")
+        variant = controlled_row(id="fixture-002", split="train", group="independent-family",
+                                 text=text + " second suffix")
+        entries = [{"id": row["expected"], "programs": [row["program"]]}]
+        with self.assertRaisesRegex(ValueError, "Feature-identical"):
+            train.reviewed(None, entries, evidence_class="controlled-execution", raw_rows=[row, variant])
+
+    def test_controlled_evidence_cannot_masquerade_as_field_review(self):
+        row = controlled_row()
+        self.assertFalse(dataset.audit([row], evidence_class="controlled-execution")["production_approved"])
+        with self.assertRaisesRegex(ValueError, "field"):
+            dataset.audit([dict(row, review_state="reviewed", confirmed_cause=False)])
+
+    def test_controlled_evidence_binds_partition_and_stderr(self):
+        row = controlled_row()
+        for key, value in (("split", "train"), ("text", "different error")):
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "checksum"):
+                dataset.audit([dict(row, **{key: value})], evidence_class="controlled-execution")
+
+    def test_controlled_fixture_family_is_reserved_to_one_partition(self):
+        held = controlled_row()
+        train = controlled_row(id="fixture-002", split="train", text="Git failure outside a repository")
+        with self.assertRaisesRegex(ValueError, "Group leakage"):
+            dataset.audit([held, train], evidence_class="controlled-execution")
 import mine_hard_negatives as mining
 import numpy as np
 import manage_field_review as field

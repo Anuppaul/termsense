@@ -32,6 +32,39 @@ python3 benchmarks/diagnosis/compare_models.py --v1 "$native_v1" --v2-dir "$mode
 
 The 30-epoch run was chosen after inspecting synthetic misses. The synthetic gate measures repeatable behavior on those fixtures. The distilled V3 comparison uses its recorded thresholds and measures warm Python inference. V1 and expanded V2 timings include cold Rust CLI startup.
 
+## Controlled Linux execution
+
+Keep authored regression fixtures, controlled Linux execution, and human-reviewed field observations as separate evidence classes. Controlled execution runs fixed commands in disposable, offline containers and captures actual stderr and status. Each fixture family belongs to one partition. The lab records its command, executable version, operating system, checked condition, taxonomy expectation, and evidence SHA-256. The field review queue and its human approval requirements continue to apply to field accuracy claims.
+
+Build the Bookworm lab image and collect the fixed suite. The image build fetches system packages. Fixture execution runs with a read-only root, an unprivileged UID, no external network, and no host service mounts.
+
+```sh
+set -eu
+work=$(mktemp -d -t termsense-controlled.XXXXXXXX)
+data=benchmarks/diagnosis
+docker build -t termsense-controlled-lab:bookworm - < "$data/controlled-lab.Dockerfile"
+python3 "$data/controlled_lab.py" --output "$work/dataset.json" --report "$work/collection.json"
+python3 "$data/independent_dataset.py" audit --evidence-class controlled-execution \
+  --input "$work/dataset.json" > "$work/audit.json"
+dataset_pin=$(sha256sum "$work/dataset.json" | cut -d' ' -f1)
+
+python3 "$data/train_expanded.py" --evidence-class controlled-execution \
+  --dataset-sha256 "$dataset_pin" --reviewed-split "$work/dataset.json" --output "$work/model"
+model_pin=$(sha256sum "$work/model/expanded-v2.tsmodel" | cut -d' ' -f1)
+bash scripts/build-embedded.sh "$work/model/expanded-v2.tsmodel" \
+  "$work/model/report.json" "$model_pin" "$work/embedded"
+
+python3 "$data/calibrate_ood.py" --evidence-class controlled-execution --embedded \
+  --dataset-sha256 "$dataset_pin" --reviewed-split "$work/dataset.json" \
+  --model-dir "$work/model" --binary "$work/embedded/termsense" --output "$work/calibration.json"
+python3 "$data/validate_reviewed.py" --evidence-class controlled-execution --embedded \
+  --dataset-sha256 "$dataset_pin" --reviewed-split "$work/dataset.json" \
+  --model-dir "$work/model" --binary "$work/embedded/termsense" \
+  --calibration "$work/calibration.json" --output "$work/validation.json"
+```
+
+Record the dataset digest before training. The existing trainer filters authored examples that duplicate held-out text or features and adds only the controlled training partition. For this evidence class, calibration derives centroids from training and scores only calibration with the exact embedded executable subsequently used for validation. Class admission still requires the existing positive and challenging negative evidence. Exit 2 indicates an unmet evidence or calibration gate; inspect the generated report for actual validation metrics, including abstentions. Exit 1 indicates a measured numerical target failure. Use a separate, untouched fixture-family holdout for any subsequent model iteration guided by these results.
+
 ## Reviewed field observations
 
 The [field-source candidates](data/field-source-candidates.md) identify upstream incidents for human review. Ingest sanitized observations with `independent_dataset.py prepare`, record explicit decisions and source-group partitions, and run `independent_dataset.py split` and `audit`. Keep the held-out validation partition frozen before model selection. Once it exists, pass the exact reviewed split to `train_expanded.py` and `calibrate_ood.py`. Use `mine_hard_negatives.py` on reviewed training negatives.
