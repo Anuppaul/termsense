@@ -1,0 +1,717 @@
+[
+  {
+    "program": "wget",
+    "text": "Resolving snapshot.debian.org (snapshot.debian.org)... failed: Temporary failure in name resolution.",
+    "exit_status": 4,
+    "proposed_label": "network.dns_resolution",
+    "source_group": "ddev-ddev-6419",
+    "source_evidence": {
+      "url": "https://github.com/ddev/ddev/issues/6419",
+      "platform": "Linux build container",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "git",
+    "text": "fatal: reference is not a tree: <commit>",
+    "exit_status": 128,
+    "proposed_label": "git.reference_missing",
+    "source_group": "mozillasecurity-orion-128",
+    "source_evidence": {
+      "url": "https://github.com/MozillaSecurity/orion/issues/128",
+      "platform": "Ubuntu Linux x86_64",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "git",
+    "text": "fatal: empty ident name ... not allowed",
+    "exit_status": 128,
+    "proposed_label": null,
+    "source_group": "near-cargo-near-491",
+    "source_evidence": {
+      "url": "https://github.com/near/cargo-near/issues/491",
+      "platform": "Ubuntu GitHub Actions runner",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "git",
+    "text": "fatal: failed to copy file to '/example/.git/objects/pack/example.pack': No such file or directory",
+    "exit_status": 128,
+    "proposed_label": null,
+    "source_group": "astral-sh-uv-22829",
+    "source_evidence": {
+      "url": "https://github.com/astral-sh/uv/issues/22829",
+      "platform": "Ubuntu GitHub Actions runner",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "git",
+    "text": "fatal: Authentication failed for '<repo url>/'",
+    "exit_status": 128,
+    "proposed_label": "git.authentication_failure",
+    "source_group": "argoproj-argo-cd-31446",
+    "source_evidence": {
+      "url": "https://github.com/argoproj/argo-cd/issues/31446",
+      "platform": "Ubuntu 26.04 based Linux container",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "git",
+    "text": "fatal: unrecognized argument: --no-stat",
+    "exit_status": 128,
+    "proposed_label": null,
+    "source_group": "anthropics-claude-code-13071",
+    "source_evidence": {
+      "url": "https://github.com/anthropics/claude-code/issues/13071",
+      "platform": "Linux",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "node",
+    "text": "Error [ERR_MODULE_NOT_FOUND]: Cannot find package '@shopify/cli-kit' imported from /example/node_modules/@shopify/oxygen-cli/dist/index.js",
+    "exit_status": 1,
+    "proposed_label": "node.module_missing",
+    "source_group": "shopify-oxygenctl-action-88",
+    "source_evidence": {
+      "url": "https://github.com/Shopify/oxygenctl-action/issues/88",
+      "platform": "Linux GitHub Actions runner",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "apt-get",
+    "text": "E: Unable to locate package libc6-dbg",
+    "exit_status": 100,
+    "proposed_label": "apt.package_unavailable",
+    "source_group": "wazuh-wazuh-41834",
+    "source_evidence": {
+      "url": "https://github.com/wazuh/wazuh/issues/41834",
+      "platform": "Ubuntu 24.04 GitHub Actions runner",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "apt-get",
+    "text": "E: Package 'libgl1-mesa-glx' has no installation candidate",
+    "exit_status": 100,
+    "proposed_label": "apt.package_unavailable",
+    "source_group": "atlas0fd00m-vivisection-17",
+    "source_evidence": {
+      "url": "https://github.com/atlas0fd00m/VivisectION/issues/17",
+      "platform": "Ubuntu 24.04",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "apt-get",
+    "text": "E: Could not get lock /var/lib/apt/lists/lock. It is held by process 1234 (apt-get)",
+    "exit_status": 100,
+    "proposed_label": "apt.lock_busy",
+    "source_group": "shader-slang-slang-14504",
+    "source_evidence": {
+      "url": "https://github.com/shader-slang/slang/issues/14504",
+      "platform": "Linux self-hosted GitHub Actions runner",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "apt-get",
+    "text": "E: Packages were downgraded and -y was used without --allow-downgrades.",
+    "exit_status": 100,
+    "proposed_label": null,
+    "source_group": "nulang-org-nulang-2658",
+    "source_evidence": {
+      "url": "https://github.com/nulang-org/nulang/issues/2658",
+      "platform": "Ubuntu GitHub Actions runner",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "apt-get",
+    "text": "E: The repository 'http://apt.postgresql.org/pub/repos/apt bullseye-pgdg Release' does not have a Release file.",
+    "exit_status": 100,
+    "proposed_label": "apt.repository_metadata",
+    "source_group": "alltomatos-watink-672",
+    "source_evidence": {
+      "url": "https://github.com/alltomatos/watink/issues/672",
+      "platform": "Debian Bullseye based Linux container",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "apt-get",
+    "text": "E: Release file for http://deb.debian.org/debian-security/dists/bullseye-security/InRelease is expired",
+    "exit_status": 100,
+    "proposed_label": "apt.repository_metadata",
+    "source_group": "iotaledger-gas-station-180",
+    "source_evidence": {
+      "url": "https://github.com/iotaledger/gas-station/issues/180",
+      "platform": "Debian 11 container",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "podman",
+    "text": "Error: Apparmor profile \"unconfined\" specified, but Apparmor is not enabled on this system",
+    "exit_status": 125,
+    "proposed_label": null,
+    "source_group": "kubernetes-sigs-kind-1783",
+    "source_evidence": {
+      "url": "https://github.com/kubernetes-sigs/kind/issues/1783",
+      "platform": "Fedora Linux",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "bash",
+    "text": "/bin/bash: line 1: : command not found",
+    "exit_status": 127,
+    "proposed_label": "shell.command_not_found",
+    "source_group": "elonmallin-vscode-phpunit-118",
+    "source_evidence": {
+      "url": "https://github.com/elonmallin/vscode-phpunit/issues/118",
+      "platform": "Ubuntu 22.04.5 WSL",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "bash",
+    "text": "/bin/bash: yarn: command not found",
+    "exit_status": 127,
+    "proposed_label": "shell.command_not_found",
+    "source_group": "microsoft-vscode-remote-release-5024",
+    "source_evidence": {
+      "url": "https://github.com/microsoft/vscode-remote-release/issues/5024",
+      "platform": "Ubuntu 20.04 WSL container workflow",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "python3",
+    "text": "ImportError: cannot import name 'EventRulesMixin' from 'netbox.models.features'",
+    "exit_status": 1,
+    "proposed_label": "python.import_symbol_missing",
+    "source_group": "netbox-community-netbox-15117",
+    "source_evidence": {
+      "url": "https://github.com/netbox-community/netbox/discussions/15117",
+      "platform": "Ubuntu 22.04",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "cargo",
+    "text": "error[E0308]: mismatched types",
+    "exit_status": 101,
+    "proposed_label": "rust.type_mismatch",
+    "source_group": "firecrawl-firecrawl-1164",
+    "source_evidence": {
+      "url": "https://github.com/firecrawl/firecrawl/issues/1164",
+      "platform": "Linux Docker build container",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "cmake",
+    "text": "CMake Error at /usr/share/cmake-3.13/Modules/FindPackageHandleStandardArgs.cmake:137 (message):\nCould NOT find Arrow (missing: ARROW_INCLUDE_DIR ARROW_LIB_DIR ARROW_FULL_SO_VERSION ARROW_SO_VERSION)",
+    "exit_status": 1,
+    "proposed_label": "build.configuration_failure",
+    "source_group": "apache-arrow-25837",
+    "source_evidence": {
+      "url": "https://github.com/apache/arrow/issues/25837",
+      "platform": "Debian Buster aarch64 container",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "podman",
+    "text": "Error: mounting an overlay over build context directory: creating overlay scaffolding for build context directory: mount overlay:/example/overlay/merge: invalid argument",
+    "exit_status": 125,
+    "proposed_label": "podman.storage_failure",
+    "source_group": "containers-crun-1999",
+    "source_evidence": {
+      "url": "https://github.com/containers/crun/issues/1999",
+      "platform": "Linux container CI",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "make",
+    "text": "make: *** No rule to make target '/usr/lib64/R/share/make/vars.mk'.  Stop.",
+    "exit_status": 2,
+    "proposed_label": "build.target_missing",
+    "source_group": "pkgload-287",
+    "source_evidence": {
+      "url": "https://github.com/r-lib/pkgload/issues/287",
+      "platform": "Fedora Linux 40",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "bash",
+    "text": "/example/workflow.sh: line 1: nx: command not found",
+    "exit_status": 127,
+    "proposed_label": "shell.command_not_found",
+    "source_group": "nx-5157",
+    "source_evidence": {
+      "url": "https://github.com/nrwl/nx/discussions/5157",
+      "platform": "Ubuntu GitHub Actions runner",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "systemctl",
+    "text": "Job for snap.keepalived.daemon.service failed because the control process exited with error code.",
+    "exit_status": 1,
+    "proposed_label": "systemd.service_failed",
+    "source_group": "keepalived-2588",
+    "source_evidence": {
+      "url": "https://github.com/acassen/keepalived/issues/2588",
+      "platform": "Debian 12",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "systemctl",
+    "text": "Job for snap.microk8s.daemon-containerd.service failed because the control process exited with error code.",
+    "exit_status": 1,
+    "proposed_label": "systemd.service_failed",
+    "source_group": "microk8s-5280",
+    "source_evidence": {
+      "url": "https://github.com/canonical/microk8s/issues/5280",
+      "platform": "Ubuntu 25.10",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "mkdir",
+    "text": "mkdir: cannot create directory '/example/mkosi.cache/debian~bookworm': Permission denied",
+    "exit_status": 1,
+    "proposed_label": null,
+    "source_group": "mkosi-1502",
+    "source_evidence": {
+      "url": "https://github.com/systemd/mkosi/issues/1502",
+      "platform": "Linux mkosi build host",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "mount",
+    "text": "mount: /tmp: wrong fs type, bad option, bad superblock on none, missing codepage or helper program, or other error.",
+    "exit_status": 32,
+    "proposed_label": "filesystem.mount_failure",
+    "source_group": "apptainer-1914",
+    "source_evidence": {
+      "url": "https://github.com/apptainer/apptainer/issues/1914",
+      "platform": "Enterprise Linux 9.3",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "mount",
+    "text": "mount: /mnt: /dev/sdd1 already mounted or mount point busy.",
+    "exit_status": 32,
+    "proposed_label": "filesystem.file_busy",
+    "source_group": "systemd-23208",
+    "source_evidence": {
+      "url": "https://github.com/systemd/systemd/issues/23208",
+      "platform": "openSUSE Tumbleweed and Leap",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "modprobe",
+    "text": "modprobe: ERROR: could not insert 'vhost': Operation not permitted",
+    "exit_status": 1,
+    "proposed_label": null,
+    "source_group": "kata-containers-1131",
+    "source_evidence": {
+      "url": "https://github.com/kata-containers/kata-containers/issues/1131",
+      "platform": "Ubuntu amd64",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "modprobe",
+    "text": "modprobe: WARNING: Module ip_vs not found in directory /lib/modules/5.15.167.4-microsoft-standard-WSL2",
+    "exit_status": 1,
+    "proposed_label": "hardware.kernel_module_missing",
+    "source_group": "kubeadm-3133",
+    "source_evidence": {
+      "url": "https://github.com/kubernetes/kubeadm/issues/3133",
+      "platform": "Linux 5.15.167.4 WSL2",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "modprobe",
+    "text": "modprobe: FATAL: Module nbd not found in directory /lib/modules/6.1.41-talos",
+    "exit_status": 1,
+    "proposed_label": "hardware.kernel_module_missing",
+    "source_group": "talos-7687",
+    "source_evidence": {
+      "url": "https://github.com/siderolabs/talos/issues/7687",
+      "platform": "Talos Linux 6.1.41",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "cryptsetup",
+    "text": "Failed to open key file.",
+    "exit_status": 1,
+    "proposed_label": null,
+    "source_group": "talos-10473",
+    "source_evidence": {
+      "url": "https://github.com/siderolabs/talos/issues/10473",
+      "platform": "Talos Linux 1.9.4",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "mount",
+    "text": "mount: cannot mount tmpfs read-only",
+    "exit_status": 32,
+    "proposed_label": null,
+    "source_group": "k3s-4408",
+    "source_evidence": {
+      "url": "https://github.com/k3s-io/k3s/issues/4408",
+      "platform": "CentOS Linux 7.9.2009",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "mount",
+    "text": "mount: /example/mount: move_mount() failed: No such file or directory.",
+    "exit_status": 32,
+    "proposed_label": "filesystem.mount_failure",
+    "source_group": "util-linux-3474",
+    "source_evidence": {
+      "url": "https://github.com/util-linux/util-linux/issues/3474",
+      "platform": "Linux Kubernetes with util-linux 2.41",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "modprobe",
+    "text": "modprobe: ERROR: could not insert 'kmm_ci_a': Key was rejected by service",
+    "exit_status": 1,
+    "proposed_label": null,
+    "source_group": "kernel-module-management-1245",
+    "source_evidence": {
+      "url": "https://github.com/kubernetes-sigs/kernel-module-management/issues/1245",
+      "platform": "Enterprise Linux 9 kernel 5.14.0-570.92.1",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "sudo",
+    "text": "sudo: a password is required",
+    "exit_status": 1,
+    "proposed_label": "system.authentication_failure",
+    "source_group": "minikube-21549",
+    "source_evidence": {
+      "url": "https://github.com/kubernetes/minikube/issues/21549",
+      "platform": "Fedora Silverblue 42",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "mount",
+    "text": "mount: /example/publish: special device /example/staging does not exist.",
+    "exit_status": 32,
+    "proposed_label": "storage.device_missing",
+    "source_group": "longhorn-9426",
+    "source_evidence": {
+      "url": "https://github.com/longhorn/longhorn/issues/9426",
+      "platform": "Ubuntu 22.04",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "dd",
+    "text": "dd: failed to open '/dev/disk/by-path/example-part2': Permission denied",
+    "exit_status": 1,
+    "proposed_label": null,
+    "source_group": "microceph-175",
+    "source_evidence": {
+      "url": "https://github.com/canonical/microceph/issues/175",
+      "platform": "Linux Snap and AppArmor",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "systemctl",
+    "text": "Failed to enable unit: Unit file nextdns.service does not exist.",
+    "exit_status": 1,
+    "proposed_label": "systemd.unit_missing",
+    "source_group": "nextdns-928",
+    "source_evidence": {
+      "url": "https://github.com/nextdns/nextdns/issues/928",
+      "platform": "Debian GNU/Linux 12 on Raspberry Pi",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "mount",
+    "text": "mount: unknown filesystem type '(null)'",
+    "exit_status": 32,
+    "proposed_label": "filesystem.mount_failure",
+    "source_group": "lorax-931",
+    "source_evidence": {
+      "url": "https://github.com/weldr/lorax/issues/931",
+      "platform": "CentOS 7",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "mount",
+    "text": "mount: unknown filesystem type 'exfat'.",
+    "exit_status": 32,
+    "proposed_label": "filesystem.mount_failure",
+    "source_group": "xf86-input-wacom-15",
+    "source_evidence": {
+      "url": "https://github.com/linuxwacom/xf86-input-wacom/issues/15",
+      "platform": "CentOS 7 kernel 3.10.0-693.11.1",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "python3",
+    "text": "ImportError: cannot import name 'Feature'",
+    "exit_status": 1,
+    "proposed_label": "python.import_symbol_missing",
+    "source_group": "ckan-6427",
+    "source_evidence": {
+      "url": "https://github.com/ckan/ckan/issues/6427",
+      "platform": "CentOS 7 Linux",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "python3",
+    "text": "ImportError: cannot import name 'HookimplOpts' from 'pluggy'",
+    "exit_status": 1,
+    "proposed_label": "python.import_symbol_missing",
+    "source_group": "vscode-python-23920",
+    "source_evidence": {
+      "url": "https://github.com/microsoft/vscode-python/issues/23920",
+      "platform": "Linux x64 6.5.0-45-generic",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "python3",
+    "text": "ImportError: cannot import name 'DEFAULT_CIPHERS' from 'urllib3.util.ssl_'",
+    "exit_status": 1,
+    "proposed_label": "python.import_symbol_missing",
+    "source_group": "dietpi-7644",
+    "source_evidence": {
+      "url": "https://github.com/MichaIng/DietPi/issues/7644",
+      "platform": "DietPi Debian Trixie Linux",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "apk",
+    "text": "ERROR: unable to select packages:\n  fdk-aac-dev (no such package):",
+    "exit_status": 1,
+    "proposed_label": "apk.package_unavailable",
+    "source_group": "skaffold-5853",
+    "source_evidence": {
+      "url": "https://github.com/GoogleContainerTools/skaffold/issues/5853",
+      "platform": "Alpine Linux container",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "apk",
+    "text": "ERROR: unable to select packages:\n  mold (no such package):",
+    "exit_status": 1,
+    "proposed_label": "apk.package_unavailable",
+    "source_group": "docker-alpine-247",
+    "source_evidence": {
+      "url": "https://github.com/alpinelinux/docker-alpine/issues/247",
+      "platform": "Alpine Linux arm64 container",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "apk",
+    "text": "ERROR: unable to select packages:\n  ttf-ubuntu-font-family (no such package):",
+    "exit_status": 1,
+    "proposed_label": "apk.package_unavailable",
+    "source_group": "aws-security-viz-132",
+    "source_evidence": {
+      "url": "https://github.com/anaynayak/aws-security-viz/issues/132",
+      "platform": "Alpine Linux container",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "systemctl",
+    "text": "Job for snap.microceph.osd.service failed because the control process exited with error code.",
+    "exit_status": 1,
+    "proposed_label": "systemd.service_failed",
+    "source_group": "microceph-603",
+    "source_evidence": {
+      "url": "https://github.com/canonical/microceph/issues/603",
+      "platform": "Linux with Snap MicroCeph",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "systemctl",
+    "text": "Job for snap.microk8s.daemon-containerd.service failed because a timeout was exceeded.",
+    "exit_status": 1,
+    "proposed_label": "systemd.start_timeout",
+    "source_group": "microk8s-3859",
+    "source_evidence": {
+      "url": "https://github.com/canonical/microk8s/issues/3859",
+      "platform": "Ubuntu 20.04.5 LTS",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "systemctl",
+    "text": "Failed to disable unit: Unit file nextdns.service does not exist.",
+    "exit_status": 1,
+    "proposed_label": "systemd.unit_missing",
+    "source_group": "nextdns-605",
+    "source_evidence": {
+      "url": "https://github.com/nextdns/nextdns/issues/605",
+      "platform": "Deepin Linux",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "systemctl",
+    "text": "Job for nextdns.service failed because the control process exited with error code.",
+    "exit_status": 1,
+    "proposed_label": "systemd.service_failed",
+    "source_group": "nextdns-691",
+    "source_evidence": {
+      "url": "https://github.com/nextdns/nextdns/issues/691",
+      "platform": "UniFi Dream Machine Pro Linux",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "node",
+    "text": "Error: Cannot find module 'systeminformation'",
+    "exit_status": 1,
+    "proposed_label": "node.module_missing",
+    "source_group": "dashdot-918",
+    "source_evidence": {
+      "url": "https://github.com/MauriceNino/dashdot/issues/918",
+      "platform": "Docker on Ubuntu Linux",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "node",
+    "text": "Error: listen EADDRINUSE: address already in use :::3001",
+    "exit_status": 1,
+    "proposed_label": "node.port_in_use",
+    "source_group": "cobalt-916",
+    "source_evidence": {
+      "url": "https://github.com/imputnet/cobalt/issues/916",
+      "platform": "Ubuntu 24.04",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "ping",
+    "text": "1 packets transmitted, 0 received, 100% packet loss, time 0ms",
+    "exit_status": 1,
+    "proposed_label": null,
+    "source_group": "ddev-8567",
+    "source_evidence": {
+      "url": "https://github.com/ddev/ddev/issues/8567",
+      "platform": "WSL2 Ubuntu Linux",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "git",
+    "text": "fatal: unable to access 'https://repo.example/project.git/': SSL certificate problem: unable to get local issuer certificate",
+    "exit_status": 128,
+    "proposed_label": "network.tls_certificate",
+    "source_group": "gitpod-2014",
+    "source_evidence": {
+      "url": "https://github.com/gitpod-io/gitpod/issues/2014",
+      "platform": "Red Hat 7.8 Linux Docker host",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "make",
+    "text": "make: *** No rule to make target 'rpm'.  Stop.",
+    "exit_status": 2,
+    "proposed_label": "build.target_missing",
+    "source_group": "efs-utils-181",
+    "source_evidence": {
+      "url": "https://github.com/aws/efs-utils/issues/181",
+      "platform": "Rocky Linux 8 CI container",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  }
+]

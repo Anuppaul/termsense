@@ -36,11 +36,11 @@ The 30-epoch run was chosen after inspecting synthetic misses. The synthetic gat
 
 The [field-source candidates](data/field-source-candidates.md) identify upstream incidents for human review. Ingest sanitized observations with `independent_dataset.py prepare`, record explicit decisions and source-group partitions, and run `independent_dataset.py split` and `audit`. Keep the held-out validation partition frozen before model selection. Once it exists, pass the exact reviewed split to `train_expanded.py` and `calibrate_ood.py`. Use `mine_hard_negatives.py` on reviewed training negatives.
 
-The [public field seed](data/public-field-seed.json), [first expansion](data/public-field-expansion.json), and [diversification batch](data/public-field-diversification.json) contain short sanitized command diagnostics, links to the original reports, and the basis for their exit statuses. The field seed has a [frozen partition proposal](data/public-field-split-proposal.json). Both expansion batches await partition decisions.
+The [public field seed](data/public-field-seed.json), [first expansion](data/public-field-expansion.json), [diversification batch](data/public-field-diversification.json), and [release review batch](data/public-field-release-review.json) contain short sanitized command diagnostics, links to the original reports, and the basis for their exit statuses. The [release review notes](data/field-release-review-notes.md) give the command and exit-status evidence to check for each new entry, including suggested domains for unlabeled candidates. The field seed has a [frozen partition proposal](data/public-field-split-proposal.json). The later batches await partition decisions.
 
-The diversification batch adds 49 non-curl observations from 49 public reports. Its proposed labels span all 12 review domains. The three batches contain 294 candidates, including 224 curl observations, and carry zero human approval decisions. Collection used the source reports and gaps in domain coverage. Each new excerpt is a short command diagnostic with any identifying paths, hostnames, or IDs replaced where applicable.
+The original three batches contain 294 candidates, including 224 curl observations. The release review batch adds 55 non-curl candidates with follow-up notes across all 12 review domains, for 349 candidates total. The inputs contain zero human approval decisions. Each new excerpt is a short command diagnostic with identifying paths, hostnames, or IDs masked where applicable.
 
-Run this command from the repository root to regenerate one pending review queue for all three batches. The original candidates retain their proposed partitions. The two expansions remain unassigned.
+Run this command from the repository root to regenerate one pending review queue for all batches. The original candidates retain their proposed partitions. The later batches remain unassigned.
 
 ```sh
 queue_dir=$(mktemp -d -t termsense-field-review.XXXXXXXX)
@@ -55,7 +55,7 @@ data = ROOT / "data"
 parts = json.loads((data / "public-field-split-proposal.json").read_text())
 proposed = {group: part for part, groups in parts.items() for group in groups}
 observations = []
-for batch in ("seed", "expansion", "diversification"):
+for batch in ("seed", "expansion", "diversification", "release-review"):
     observations.extend(load(data / f"public-field-{batch}.json"))
 queue = prepare(observations)
 for item in queue:
@@ -103,7 +103,7 @@ approved observations are rejected.
 ```sh
 data=benchmarks/diagnosis/data
 python3 benchmarks/diagnosis/manage_field_review.py \
-  --inputs "$data/public-field-seed.json" "$data/public-field-expansion.json" "$data/public-field-diversification.json" \
+  --inputs "$data/public-field-seed.json" "$data/public-field-expansion.json" "$data/public-field-diversification.json" "$data/public-field-release-review.json" \
   --proposal "$data/public-field-split-proposal.json" \
   --output "$queue_path" --report "$coverage_report"
 ```

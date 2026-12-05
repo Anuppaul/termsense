@@ -82,11 +82,34 @@ openssl pkey -in "$work/test-private.pem" -pubout -out "$work/test-public.pem"
 openssl pkeyutl -sign -inkey "$work/test-private.pem" -rawin \
     -in "$work/package-a/SHA256SUMS" -out "$work/test.sig"
 bash scripts/verify-embedded-packages.sh "$work/package-a" "$work/test-public.pem" "$work/test.sig"
+openssl genpkey -algorithm ED448 -out "$work/wrong-algorithm-private.pem"
+openssl pkey -in "$work/wrong-algorithm-private.pem" -pubout -out "$work/wrong-algorithm-public.pem"
+openssl pkeyutl -sign -inkey "$work/wrong-algorithm-private.pem" -rawin \
+    -in "$work/package-a/SHA256SUMS" -out "$work/wrong-algorithm.sig"
+if bash scripts/verify-embedded-packages.sh "$work/package-a" "$work/wrong-algorithm-public.pem" "$work/wrong-algorithm.sig"; then
+    echo "Non-Ed25519 signing key accepted" >&2
+    exit 1
+fi
+cp -a "$work/package-a" "$work/tampered-package"
+packages=("$work/tampered-package/"*.deb)
+[[ ${#packages[@]} -eq 1 && -f "${packages[0]}" ]]
+printf 'x' >> "${packages[0]}"
+if bash scripts/verify-embedded-packages.sh "$work/tampered-package" "$work/test-public.pem" "$work/test.sig"; then
+    echo "Tampered package accepted" >&2
+    exit 1
+fi
 printf '\n' >> "$work/package-b/SHA256SUMS"
 if bash scripts/verify-embedded-packages.sh "$work/package-b" "$work/test-public.pem" "$work/test.sig"; then
     echo "Tampered manifest accepted" >&2
     exit 1
 fi
+mkdir "$work/oversized-manifest"
+truncate -s 4097 "$work/oversized-manifest/SHA256SUMS"
+if output=$(bash scripts/verify-embedded-packages.sh "$work/oversized-manifest" "$work/test-public.pem" "$work/test.sig" 2>&1); then
+    echo "Oversized manifest accepted" >&2
+    exit 1
+fi
+[[ "$output" == 'Oversized manifest' ]]
 if [[ -n "${TERMSENSE_TEST_PACKAGE_OUTPUT:-}" ]]; then
     mkdir -- "$TERMSENSE_TEST_PACKAGE_OUTPUT"
     cp "$work/package-a/"*.deb "$TERMSENSE_TEST_PACKAGE_OUTPUT/"
