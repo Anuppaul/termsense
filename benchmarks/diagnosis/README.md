@@ -38,6 +38,8 @@ Keep authored regression fixtures, controlled Linux execution, and human-reviewe
 
 Build the Bookworm lab image and collect the fixed suite. The image build fetches system packages. Fixture execution runs with a read-only root, an unprivileged UID, no external network, and no host service mounts.
 
+Inspect `audit.json.class_support` before training. The historical suite separates many labels across partitions and cannot admit a class through the current supervised calibration pipeline. Default controlled training now rejects this structural failure before optimization. Use newly collected independent families sharing labels for an admission run. Use `--diagnostic-only` on the training command only when intentionally reproducing an incomplete experiment; the override is recorded and prevents a passing validation gate. [Class support documentation](../../docs/evidence-analysis.md#class-support-before-training) explains the unchanged sample requirements and the structural accuracy upper bound.
+
 ```sh
 set -eu
 work=$(mktemp -d -t termsense-controlled.XXXXXXXX)
@@ -63,7 +65,7 @@ python3 "$data/validate_reviewed.py" --evidence-class controlled-execution --emb
   --calibration "$work/calibration.json" --output "$work/validation.json"
 ```
 
-Record the dataset digest before training. The existing trainer filters authored examples that duplicate held-out text or features and adds only the controlled training partition. For this evidence class, calibration derives centroids from training and scores only calibration with the exact embedded executable subsequently used for validation. Class admission still requires the existing positive and challenging negative evidence. Exit 2 indicates an unmet evidence or calibration gate; inspect the generated report for actual validation metrics, including abstentions. Exit 1 indicates a measured numerical target failure. Use a separate, untouched fixture-family holdout for any subsequent model iteration guided by these results.
+Record the dataset digest before training. The existing trainer filters authored examples that duplicate held-out text or features and adds only the controlled training partition. For this evidence class, calibration derives centroids from training and scores only calibration with the exact embedded executable subsequently used for validation. Class admission still requires the existing positive and challenging negative evidence. Exit 2 indicates an unmet evidence or calibration gate; inspect the generated report for actual validation metrics, including abstentions and separate known/unknown `stage_breakdown` counts. Exit 1 indicates a measured numerical target failure. Use a separate, untouched fixture-family holdout for any subsequent model iteration guided by these results.
 
 ## Reviewed field observations
 

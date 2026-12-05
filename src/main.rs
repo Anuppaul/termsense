@@ -37,6 +37,16 @@ enum Command {
     },
     /// Produce a structured reasoning report from bounded stderr supplied on stdin.
     Analyze(AnalyzeArgs),
+    /// Explain experimental catalog evidence and manual checks without a model.
+    EvidenceAnalyze {
+        /// Executable name or path; diagnostic text is read from stdin.
+        program: String,
+        #[arg(long)]
+        status: i32,
+        /// Mark output as incomplete; suppress diagnostic hypotheses.
+        #[arg(long)]
+        incomplete: bool,
+    },
     /// Combine diagnostic, experimental and explicitly approved research stages.
     Troubleshoot {
         program: String,
@@ -437,6 +447,22 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                 &[],
                 local_context,
             );
+            println!(
+                "{}",
+                serde_json::to_string(&report).map_err(|e| e.to_string())?
+            );
+        }
+        Command::EvidenceAnalyze {
+            program,
+            status,
+            incomplete,
+        } => {
+            if !(0..=255).contains(&status) {
+                return Err("shell exit status must be between 0 and 255".into());
+            }
+            let output = read_diagnostic_input()?;
+            let report =
+                diagnosis::evidence_analysis::analyze(&program, status, &output, !incomplete);
             println!(
                 "{}",
                 serde_json::to_string(&report).map_err(|e| e.to_string())?

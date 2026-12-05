@@ -66,6 +66,32 @@ def measure_scoped(observations):
     return metrics
 
 
+def stage_breakdown(outcomes):
+    """Account for native rejections separately for known and unknown inputs."""
+    counts = {kind: Counter(observations=0, abstained=0) for kind in ("known", "unknown")}
+    counts["known"].update(accepted_correct=0, accepted_wrong=0, raw_top_correct=0)
+    counts["unknown"]["false_accepted"] = 0
+    reasons = {kind: Counter() for kind in counts}
+    for row in outcomes:
+        kind = "unknown" if row["expected"] == UNKNOWN else "known"
+        count = counts[kind]
+        count["observations"] += 1
+        if kind == "known":
+            count["raw_top_correct"] += row["raw_top_label"] == row["expected"]
+        if row["accepted"] is None:
+            count["abstained"] += 1
+            reason = row["ood_reason"]
+            if reason == "consensus_withheld":
+                reason = row["consensus_reason"]
+            reasons[kind][reason] += 1
+        elif kind == "unknown":
+            count["false_accepted"] += 1
+        else:
+            count["accepted_correct" if row["accepted"] == row["expected"] else "accepted_wrong"] += 1
+    return {kind: dict(count, abstention_reasons=dict(sorted(reasons[kind].items())))
+            for kind, count in counts.items()}
+
+
 def candidate(binary, row, model, model_digest, calibration, calibration_digest, scopes, *, embedded=False):
     model_args = ["--embedded"] if embedded else ["--model", str(model)]
     command = [
@@ -112,8 +138,9 @@ def main(argv=None):
         "model_mode": "embedded" if args.embedded else "external",
         "runtime": "native_expanded_v2_consensus_with_ood",
         "status": "blocked",
-        "blockers": readiness["blockers"],
+        "blockers": [*readiness["blockers"], *readiness["class_support"]["blockers"]],
         "coverage": coverage,
+        "class_support": readiness["class_support"],
         "metrics": None,
         "production_approved": False,
     }
@@ -124,11 +151,21 @@ def main(argv=None):
     if readiness["minimum_sample_gate_met"] or (controlled and held_out):
         model, model_digest, _, _, scopes = load_model(args.model_dir)
         training = json.loads((args.model_dir / "report.json").read_text())
+        diagnostic_only = training.get("diagnostic_only", False)
+        if type(diagnostic_only) is not bool:
+            raise ValueError("Training diagnostic_only must be a boolean")
         with args.calibration.open("rb") as stream:
             calibration_bytes = stream.read(512 * 1024 + 1)
         if len(calibration_bytes) > 512 * 1024:
             raise ValueError("Calibration report exceeds native size limit")
         frozen = json.loads(calibration_bytes)
+        calibration_diagnostic_only = frozen.get("diagnostic_only", False)
+        if type(calibration_diagnostic_only) is not bool:
+            raise ValueError("Calibration diagnostic_only must be a boolean")
+        if calibration_diagnostic_only != diagnostic_only:
+            raise ValueError("Training and calibration diagnostic_only flags differ")
+        if diagnostic_only:
+            report["blockers"].append("diagnostic_only_training")
         if (training.get("reviewed_split_sha256") != dataset_digest
                 or training.get("evidence_class", FIELD) != args.evidence_class
                 or frozen.get("dataset_sha256") != dataset_digest
@@ -161,6 +198,7 @@ def main(argv=None):
             report.update(
                 status="evaluated", metrics=metrics, model_sha256=model_digest,
                 calibration_sha256=calibration_digest, binary_sha256=binary_digest,
+                stage_breakdown=stage_breakdown(outcomes),
             )
             if controlled:
                 report["outcomes"] = outcomes

@@ -283,6 +283,89 @@ pub fn retrieve(
     Ok(report)
 }
 
+/// A bounded explanation of actual signature matches. The original retrieval
+/// report and the neural consensus path keep their existing schema and work.
+#[derive(Serialize)]
+pub(super) struct Assertion {
+    line: usize,
+    matched_pattern: &'static str,
+}
+
+#[derive(Serialize)]
+pub(super) struct TraceCandidate {
+    pub(super) id: &'static str,
+    symptom: &'static str,
+    hypotheses: &'static [&'static str],
+    verification: &'static str,
+    confusable: &'static [&'static str],
+    source: &'static str,
+    source_status: &'static str,
+    review_state: &'static str,
+    assertions: Vec<Assertion>,
+    assertion_count: usize,
+    assertions_truncated: bool,
+}
+
+pub(super) struct Trace {
+    pub(super) candidates: Vec<TraceCandidate>,
+    pub(super) candidate_count: usize,
+}
+
+pub(super) fn trace(
+    program: &str,
+    status: i32,
+    output: &str,
+    complete: bool,
+) -> Result<Trace, String> {
+    // Reuse retrieval for eligibility, scope, candidate ordering and the full
+    // count before truncation. Tracing is never requested on the hot path.
+    let retrieved = retrieve(program, status, output, complete)?;
+    let mut trace = Trace {
+        candidates: Vec::with_capacity(retrieved.candidates.len()),
+        candidate_count: retrieved.candidate_count,
+    };
+    if retrieved.candidates.is_empty() {
+        return Ok(trace);
+    }
+    let lines: Vec<String> = output.lines().map(str::to_ascii_lowercase).collect();
+    for candidate in retrieved.candidates {
+        let signature = SIGNATURES
+            .iter()
+            .find(|signature| ENTRIES[signature.entry].id == candidate.id)
+            .ok_or("Matched draft signature is unavailable")?;
+        let mut assertions = Vec::new();
+        let mut assertion_count = 0;
+        for (index, line) in lines.iter().enumerate() {
+            // Invoke the exact matcher on one line. Each reported line is
+            // bound to its own asserted pattern, including requires/excludes.
+            if let Some(pattern) = best_pattern(signature, std::slice::from_ref(line)) {
+                assertion_count += 1;
+                if assertions.len() < super::retrieval::MAX_EVIDENCE_LINES {
+                    assertions.push(Assertion {
+                        line: index + 1,
+                        matched_pattern: pattern,
+                    });
+                }
+            }
+        }
+        let assertions_truncated = assertion_count > assertions.len();
+        trace.candidates.push(TraceCandidate {
+            id: candidate.id,
+            symptom: candidate.symptom,
+            hypotheses: candidate.hypotheses,
+            verification: candidate.verification,
+            confusable: candidate.confusable,
+            source: candidate.source,
+            source_status: candidate.source_status,
+            review_state: candidate.review_state,
+            assertions,
+            assertion_count,
+            assertions_truncated,
+        });
+    }
+    Ok(trace)
+}
+
 #[cfg(test)]
 #[path = "../../build_support/draft_catalog.rs"]
 mod build_catalog;

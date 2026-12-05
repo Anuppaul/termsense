@@ -8,6 +8,7 @@ import json
 import re
 from collections import Counter
 from pathlib import Path
+from class_support import class_support
 from review_dataset import write_new, fingerprint
 
 ROOT = Path(__file__).resolve().parent
@@ -358,6 +359,7 @@ def audit(rows, *, evidence_class=FIELD):
                 missing_validation_labels=sorted(set(catalog)-coverage["validation"]),
                 blockers=blockers,minimum_sample_gate_met=not blockers,
                 coverage=domain_coverage(rows),
+                class_support=class_support(rows),
                 evidence_class=evidence_class,
                 independent_validation_claimed=False,production_approved=False)
 

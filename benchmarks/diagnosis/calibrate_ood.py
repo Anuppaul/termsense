@@ -11,6 +11,10 @@ from collections import Counter, defaultdict
 from pathlib import Path
 import numpy as np
 import train_termsense as core
+from class_support import (
+    MIN_CALIBRATION_NEGATIVES, MIN_CALIBRATION_POSITIVES, MIN_CENTROID_TRAINING,
+    MIN_CHALLENGING_NEGATIVES,
+)
 from train_expanded import reviewed, UNKNOWN
 from independent_dataset import CONTROLLED, FIELD, add_evaluation_options, audit, load_for_evaluation
 from evaluate_expanded import load_model
@@ -35,7 +39,7 @@ def centroids(params, rows):
         if v is not None: groups[label].append(v)
     result={}
     for label,vectors in groups.items():
-        if len(vectors)<3: continue
+        if len(vectors)<MIN_CENTROID_TRAINING: continue
         v=unit(np.mean(vectors,axis=0))
         if v is not None: result[label]=v
     return result
@@ -82,11 +86,11 @@ def calibrate(rows):
     for label in sorted({r[1] for r in rows if r[1]!=UNKNOWN}):
         positives=[r for r in rows if r[0]==label]
         negatives=[r for r in rows if r[0]!=label]
-        if len(positives)<20 or len(negatives)<60:
+        if len(positives)<MIN_CALIBRATION_POSITIVES or len(negatives)<MIN_CALIBRATION_NEGATIVES:
             continue
         relevant=[r for r in rows if r[1]==label]
         # Require enough actually challenging negatives, not merely unrelated classes.
-        if sum(r[0]!=label and r[6] for r in relevant)<10:
+        if sum(r[0]!=label and r[6] for r in relevant)<MIN_CHALLENGING_NEGATIVES:
             continue
         best=None
         for score in (.60,.75,.90,.95,.99):
@@ -124,12 +128,26 @@ def controlled_calibration_evidence(rows, centers):
     expected = Counter(row[0] for row in rows)
     eligible_positive = Counter(row[1] for row in rows if row[0] == row[1] and row[6])
     eligible_negative = Counter(row[1] for row in rows if row[0] != row[1] and row[6])
-    labels = (set(expected) | set(eligible_positive) | set(eligible_negative)) - {UNKNOWN}
-    return {label: dict(
-        positive_observations=expected[label], negative_observations=len(rows)-expected[label],
-        eligible_positives=eligible_positive[label], eligible_challenging_negatives=eligible_negative[label],
-        training_centroid_available=label in centers,
-    ) for label in sorted(labels)}
+    labels = (set(expected) | set(eligible_positive) | set(eligible_negative) | set(centers)) - {UNKNOWN}
+    result = {}
+    for label in sorted(labels):
+        negatives = len(rows)-expected[label]
+        missing = []
+        if label not in centers:
+            missing.append("training_centroid_unavailable")
+        if expected[label] < MIN_CALIBRATION_POSITIVES:
+            missing.append(f"calibration_positives_below_{MIN_CALIBRATION_POSITIVES}")
+        if negatives < MIN_CALIBRATION_NEGATIVES:
+            missing.append(f"calibration_negatives_below_{MIN_CALIBRATION_NEGATIVES}")
+        if not eligible_positive[label]:
+            missing.append("no_native_eligible_positive")
+        if eligible_negative[label] < MIN_CHALLENGING_NEGATIVES:
+            missing.append(f"native_challenging_negatives_below_{MIN_CHALLENGING_NEGATIVES}")
+        result[label] = dict(positive_observations=expected[label], negative_observations=negatives,
+                             eligible_positives=eligible_positive[label],
+                             eligible_challenging_negatives=eligible_negative[label],
+                             training_centroid_available=label in centers, missing_requirements=missing)
+    return result
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
@@ -148,6 +166,9 @@ def main():
     splits=reviewed(a.reviewed_split,[dict(id=k,programs=list(v)) for k,v in scopes.items()],
                     evidence_class=a.evidence_class,raw_rows=raw)
     metadata=json.loads((a.model_dir/"report.json").read_text())
+    diagnostic_only = metadata.get("diagnostic_only", False)
+    if type(diagnostic_only) is not bool:
+        raise ValueError("Training diagnostic_only must be a boolean")
     # Require a training report bound to the exact reviewed split. The existing
     # synthetic model is intentionally not eligible for this evaluation.
     if (metadata.get("reviewed_split_sha256")!=dataset_digest
@@ -164,6 +185,7 @@ def main():
     report=dict(schema_version=1,model_sha256=digest,dataset_sha256=dataset_digest,
                 calibration_binary_sha256=binary_digest,
                 evidence_class=a.evidence_class,model_mode="embedded" if a.embedded else "external",
+                diagnostic_only=diagnostic_only,
                 readiness=readiness,centroid_count=len(centers),calibrated_classes=len(gates),
                 gates={k:list(v) for k,v in gates.items()},
                 centroids={k:v.tolist() for k,v in centers.items()},

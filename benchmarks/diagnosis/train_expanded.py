@@ -11,6 +11,7 @@ from pathlib import Path
 
 import numpy as np
 import train_termsense as core
+from class_support import class_support
 from independent_dataset import (
     CONTROLLED, FIELD, add_evaluation_options, audit, load_for_evaluation, normalize,
     record_feature_partition, record_source_group, require_field_row,
@@ -160,10 +161,14 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--reviewed-split", type=Path)
     parser.add_argument("--epochs", type=int, default=20)
+    parser.add_argument("--diagnostic-only", action="store_true",
+                        help="Allow an incomplete controlled admission dataset for diagnostics; no validation approval")
     add_evaluation_options(parser)
     args = parser.parse_args()
     if not 1 <= args.epochs <= 100:
         parser.error("epochs must be 1..100")
+    if args.diagnostic_only and args.evidence_class != CONTROLLED:
+        parser.error("--diagnostic-only requires --evidence-class controlled-execution")
     catalog = ROOT / "benchmarks/diagnosis/data/knowledge-draft-v2.json"
     entries = read_json(catalog)["entries"]
     signature_path = ROOT / "knowledge/draft-signatures-v1.json"
@@ -182,6 +187,18 @@ def main():
     splits = reviewed(args.reviewed_split, entries, evidence_class=args.evidence_class, raw_rows=raw_rows)
     if args.evidence_class == CONTROLLED and not splits["train"]:
         raise ValueError("Controlled execution requires an eligible training partition")
+    support = class_support(raw_rows or [])
+    if args.evidence_class == CONTROLLED and not args.diagnostic_only:
+        if not support["has_calibratable_class"]:
+            parser.error("No class has training and calibration support; inspect independent_dataset.py audit class_support. "
+                         "Collect independent families sharing labels before training, or use --diagnostic-only "
+                         "for an explicitly non-validating experiment.")
+        ceiling = support["max_known_accuracy_from_class_support"]
+        target = support["known_accuracy_target"]
+        if ceiling is not None and ceiling < target:
+            parser.error(f"Class support caps held-out known accuracy at {ceiling:.2%}, below the {target:.2%} target; "
+                         "inspect independent_dataset.py audit class_support before training. "
+                         "Use --diagnostic-only only for an explicitly non-validating experiment.")
     example_path = catalog.with_name("expanded-training-examples.json")
     examples = read_json(example_path)
     synthetic = build(entries, sigs, examples)
@@ -220,6 +237,7 @@ def main():
                     parameter_count=sum(p.size for p in params), bytes=artifact.stat().st_size,
                     training_rows=len(rows), training_seconds=elapsed, epochs=args.epochs,
                     reviewed_split_sha256=dataset_digest, evidence_class=args.evidence_class,
+                    class_support=support, diagnostic_only=args.diagnostic_only,
                     controlled_training_rows=len(splits["train"]) if args.evidence_class == CONTROLLED else 0,
                     synthetic_rows_excluded=excluded_synthetic,
                     synthetic_training_rows=len(rows)-len(splits["train"]), trained_labels=len(coverage),

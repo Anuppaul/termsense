@@ -5,6 +5,7 @@ mod assertion;
 pub mod context;
 pub mod draft_knowledge;
 pub mod evidence;
+pub mod evidence_analysis;
 mod evidence_text;
 pub mod expanded_gate;
 mod external_probe;

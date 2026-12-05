@@ -51,6 +51,14 @@ printf '%s\n' 'No space left on device' | termsense analyze cp --status 1
 printf '%s\n' 'fatal: unexpected error' | termsense troubleshoot git --status 1
 ```
 
+`evidence-analyze` explains experimental catalog matches without loading a model. It reports the asserted input lines, possible causes, a manual verification check, confusable issues, and agreement or conflict with the core diagnostic evidence.
+
+```sh
+printf '%s\n' 'error[E0308]: mismatched types' | termsense evidence-analyze cargo --status 101
+```
+
+The result is an unconfirmed experimental hypothesis. Conflicting evidence stays unresolved, and the command performs no probes or repairs. See [evidence analysis and class support](docs/evidence-analysis.md) for the report contract and training prerequisites.
+
 `troubleshoot` can preview a fixed public query for recognized symptoms and some unclassified errors from known tools. Sending it requires approval of that exact query. Stack Exchange results include source links, extracted diagnostic checks, and any matching checks found in separate threads from different authors.
 
 `research-assess` ranks saved results for the supplied Linux distribution. For saved evidence with a `software_requirement` object, pass `--software` and `--software-version` to compare the installed numeric release against the candidate's `minimum` and `maximum_exclusive` bounds. The report can offer an ordered manual plan when it finds a relevant diagnostic check.
