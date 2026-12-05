@@ -3,6 +3,7 @@
 
 mod assertion;
 pub mod context;
+mod diagnostic_formats;
 pub mod draft_knowledge;
 pub mod evidence;
 pub mod evidence_analysis;
@@ -11,6 +12,7 @@ pub mod expanded_gate;
 mod external_probe;
 mod feature_hash;
 pub mod hybrid;
+pub mod interpretation;
 mod investigation;
 mod knowledge;
 pub mod local_snapshot;

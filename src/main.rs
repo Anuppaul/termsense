@@ -47,6 +47,8 @@ enum Command {
         #[arg(long)]
         incomplete: bool,
     },
+    /// Interpret structured experimental evidence and suggest manual verification.
+    Interpret(InterpretArgs),
     /// Combine diagnostic, experimental and explicitly approved research stages.
     Troubleshoot {
         program: String,
@@ -300,6 +302,82 @@ struct AnalyzeArgs {
     local_context: bool,
 }
 
+#[derive(Args, Debug)]
+struct InterpretArgs {
+    program: String,
+    #[arg(long)]
+    status: i32,
+    #[arg(long)]
+    incomplete: bool,
+    /// One recorded command argument. No arguments are executed.
+    #[arg(long = "arg", allow_hyphen_values = true)]
+    arguments: Vec<String>,
+    /// Read reviewed source references from an explicitly supplied local store.
+    #[arg(long)]
+    memory: Option<std::path::PathBuf>,
+    #[arg(long, conflicts_with = "embedded", requires_all = ["sha256", "calibration", "calibration_sha256"])]
+    model: Option<std::path::PathBuf>,
+    #[arg(long, requires_all = ["sha256", "calibration", "calibration_sha256"])]
+    embedded: bool,
+    #[arg(long, requires = "calibration")]
+    sha256: Option<String>,
+    #[arg(long, requires_all = ["sha256", "calibration_sha256"])]
+    calibration: Option<std::path::PathBuf>,
+    #[arg(long, requires = "calibration")]
+    calibration_sha256: Option<String>,
+}
+
+impl InterpretArgs {
+    fn run(self) -> Result<(), String> {
+        if !(0..=255).contains(&self.status) {
+            return Err("shell exit status must be between 0 and 255".into());
+        }
+        if self.calibration.is_some() && !(self.embedded || self.model.is_some()) {
+            return Err("Select an embedded or external model with the calibration".into());
+        }
+        let text = read_diagnostic_input()?;
+        let mut report = diagnosis::interpretation::analyze(
+            &self.program,
+            self.status,
+            &text,
+            !self.incomplete,
+            &self.arguments,
+        );
+        if let (Some(path), Some(model_pin), Some(calibration_pin)) =
+            (self.calibration, self.sha256, self.calibration_sha256)
+        {
+            let model = if self.embedded {
+                #[cfg(feature = "embedded-model")]
+                {
+                    diagnosis::neural::Model::load_embedded(&model_pin)?
+                }
+                #[cfg(not(feature = "embedded-model"))]
+                {
+                    return Err("Embedded model is not enabled in this build".into());
+                }
+            } else {
+                let external = self.model.as_deref().ok_or("Missing model path")?;
+                diagnosis::neural::Model::load_expanded(external, &model_pin)?
+            };
+            let calibration = diagnosis::neural_ood::Calibration::load(
+                &path,
+                &calibration_pin,
+                &model_pin,
+                &model,
+            )?;
+            report.apply_neural(&self.program, self.status, &text, &model, &calibration)?;
+        }
+        if let Some(path) = self.memory.as_deref() {
+            report.attach_reviewed_memory(path)?;
+        }
+        println!(
+            "{}",
+            serde_json::to_string(&report).map_err(|error| error.to_string())?
+        );
+        Ok(())
+    }
+}
+
 #[derive(Args, Debug, PartialEq, Eq)]
 struct NeuralExpandedArgs {
     program: String,
@@ -468,6 +546,7 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                 serde_json::to_string(&report).map_err(|e| e.to_string())?
             );
         }
+        Command::Interpret(args) => args.run()?,
         Command::Troubleshoot {
             program,
             status,

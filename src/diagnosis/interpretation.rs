@@ -1,0 +1,308 @@
+//! Experimental symptom interpretation. Ground truth and repair remain external.
+use super::{
+    diagnostic_formats, draft_knowledge, evidence_analysis, expanded_gate, memory, neural,
+    neural_ood,
+};
+use serde::Serialize;
+use std::path::Path;
+
+#[derive(Serialize)]
+struct NeuralEvidence {
+    candidate: Option<String>,
+    relationship: &'static str,
+    reason: &'static str,
+    calibration: neural_ood::Assessment,
+}
+
+#[derive(Serialize)]
+pub struct Report {
+    schema_version: u32,
+    experimental: bool,
+    pub diagnostic: Option<String>,
+    pub reason: &'static str,
+    observations: Vec<diagnostic_formats::Observation>,
+    symptom: Option<&'static str>,
+    hypothesis_source: Option<&'static str>,
+    supporting_lines: Vec<usize>,
+    contradicting_lines: Vec<usize>,
+    possible_causes: Vec<&'static str>,
+    missing_evidence: Vec<&'static str>,
+    verification_requirement: Option<&'static str>,
+    reviewed_references: Vec<String>,
+    capture_complete: bool,
+    argument_context: Option<&'static str>,
+    cause_confirmed: bool,
+    production_approved: bool,
+    production_override: bool,
+    repair_executed: bool,
+    network_used: bool,
+    subprocesses_executed: bool,
+    neural_inference_used: bool,
+    neural: Option<NeuralEvidence>,
+}
+
+impl Report {
+    fn new(complete: bool) -> Self {
+        Self {
+            schema_version: 1,
+            experimental: true,
+            diagnostic: None,
+            reason: "no_interpretable_evidence",
+            observations: Vec::new(),
+            symptom: None,
+            hypothesis_source: None,
+            supporting_lines: Vec::new(),
+            contradicting_lines: Vec::new(),
+            possible_causes: Vec::new(),
+            missing_evidence: Vec::new(),
+            verification_requirement: None,
+            reviewed_references: Vec::new(),
+            capture_complete: complete,
+            argument_context: None,
+            cause_confirmed: false,
+            production_approved: false,
+            production_override: false,
+            repair_executed: false,
+            network_used: false,
+            subprocesses_executed: false,
+            neural_inference_used: false,
+            neural: None,
+        }
+    }
+
+    fn select(&mut self, label: &str, source: &'static str) {
+        self.diagnostic = Some(label.to_owned());
+        self.hypothesis_source = Some(source);
+        self.reason = "observed_symptom_requires_verification";
+        if let Some(entry) = draft_knowledge::entry_for(label) {
+            self.symptom = Some(entry.symptom);
+            self.possible_causes = entry.hypotheses.to_vec();
+            self.verification_requirement = Some(entry.verification);
+        }
+        self.missing_evidence.push(
+            "An independent check tying the reported condition to this invocation and its environment.",
+        );
+        if label == "python.module_missing" {
+            self.possible_causes = vec![
+                "The requested module is unavailable to this interpreter.",
+                "The command used a different interpreter or virtual environment.",
+                "The effective import path does not include the module.",
+            ];
+            self.missing_evidence
+                .push("Interpreter identity and effective import path.");
+            self.verification_requirement =
+                Some("Inspect the interpreter, virtual environment, and module lookup in the same execution context.");
+        }
+        if self.verification_requirement.is_none() {
+            self.verification_requirement =
+                Some("Inspect the reported condition in the original execution context.");
+        }
+    }
+
+    pub fn attach_reviewed_memory(&mut self, path: &Path) -> Result<(), String> {
+        if let Some(id) = self.diagnostic.as_deref() {
+            self.reviewed_references = memory::lookup(path, id)?.source_links;
+        }
+        Ok(())
+    }
+
+    pub fn apply_neural(
+        &mut self,
+        program: &str,
+        status: i32,
+        text: &str,
+        model: &neural::Model,
+        calibration: &neural_ood::Calibration,
+    ) -> Result<(), String> {
+        if !(1..=128).contains(&status)
+            || !self.capture_complete
+            || !safe_text(text)
+            || self.reason == "invalid_executable_identity"
+        {
+            return Ok(());
+        }
+        let program = basename(program);
+        // Calibration binds the existing expanded-model preprocessing and
+        // consensus contract. The structured filter is separate from it.
+        let (prediction, embedding) = model.predict_with_embedding(program, status, text, true);
+        let mut decision = expanded_gate::assess(program, status, text, true, &prediction)?;
+        let assessment = calibration.restrict(&mut decision, &prediction, &embedding);
+        let candidate = decision.experimental_candidate;
+        let relationship = match (self.diagnostic.as_deref(), candidate.as_deref()) {
+            (Some(a), Some(b)) if a == b => "corroborates_same_symptom",
+            (Some(_), Some(_)) => {
+                self.diagnostic = None;
+                self.reason = "calibrated_neural_conflict";
+                "contradicts_structured_evidence"
+            }
+            (None, Some(_)) => "candidate_without_structured_support",
+            (_, None) => "withheld",
+        };
+        self.neural_inference_used = true;
+        self.neural = Some(NeuralEvidence {
+            candidate,
+            relationship,
+            reason: decision.reason,
+            calibration: assessment,
+        });
+        Ok(())
+    }
+}
+
+fn safe_text(text: &str) -> bool {
+    text.len() <= 65536
+        && text.is_ascii()
+        && text
+            .bytes()
+            .all(|b| !b.is_ascii_control() || matches!(b, b'\n' | b'\r' | b'\t'))
+}
+
+fn basename(program: &str) -> &str {
+    let name = Path::new(program)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("");
+    if name
+        .strip_prefix("python3.")
+        .is_some_and(|suffix| !suffix.is_empty() && suffix.bytes().all(|b| b.is_ascii_digit()))
+    {
+        "python3"
+    } else {
+        name
+    }
+}
+
+fn argument_context(program: &str, arguments: &[String]) -> Option<&'static str> {
+    match program {
+        "systemctl" if arguments.iter().any(|arg| arg == "--user") => {
+            Some("user_service_manager_requested")
+        }
+        "systemctl" if arguments.iter().any(|arg| arg.starts_with("--root=")) => {
+            Some("offline_unit_root_requested")
+        }
+        "python" | "python3" if arguments.first().is_some_and(|arg| arg == "-I") => {
+            Some("isolated_interpreter_requested")
+        }
+        _ => None,
+    }
+}
+
+pub fn analyze(
+    program: &str,
+    status: i32,
+    stderr: &str,
+    complete: bool,
+    arguments: &[String],
+) -> Report {
+    let mut report = Report::new(complete && stderr.len() <= 65536);
+    if !report.capture_complete {
+        report.reason = "incomplete_input";
+        return report;
+    }
+    if !safe_text(stderr) {
+        report.reason = "unsupported_text";
+        return report;
+    }
+    if !(1..=128).contains(&status) {
+        report.reason = if status == 0 {
+            "successful_exit_status"
+        } else {
+            "ambiguous_exit_status"
+        };
+        return report;
+    }
+    let program = basename(program);
+    if program.is_empty()
+        || program.len() > 255
+        || !program
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-' | b'+'))
+    {
+        report.reason = "invalid_executable_identity";
+        return report;
+    }
+    report.argument_context = argument_context(program, arguments);
+    let extracted = diagnostic_formats::extract(program, status, stderr);
+    report.observations = extracted.observations;
+    if extracted.overflow {
+        report.reason = "too_many_structured_assertions";
+        return report;
+    }
+    if extracted.exception_chain && report.observations.len() > 1 {
+        report.reason = "exception_chain_requires_context";
+        report.contradicting_lines = report.observations.iter().map(|o| o.line).collect();
+        return report;
+    }
+    if report.observations.is_empty() {
+        let fallback = evidence_analysis::analyze(program, status, &extracted.text, true);
+        report.reason = fallback.reason;
+        let core = fallback.production.as_ref();
+        if let Some((id, source)) = fallback
+            .selected_hypothesis
+            .map(|id| (id, "catalog_assertion"))
+            .or_else(|| {
+                (fallback.reason == "no_asserted_draft_signature")
+                    .then(|| {
+                        core.and_then(|p| p.selected_issue.as_deref())
+                            .map(|id| (id, "core_evidence"))
+                    })
+                    .flatten()
+            })
+        {
+            if draft_knowledge::entry_for(id).is_some_and(|entry| entry.programs.contains(&program))
+            {
+                report.select(id, source);
+                if let Some(candidate) = fallback
+                    .evidence
+                    .iter()
+                    .find(|candidate| candidate.id == id)
+                {
+                    report.supporting_lines = candidate
+                        .assertions
+                        .iter()
+                        .map(|assertion| assertion.line)
+                        .collect();
+                }
+
+                if let Some(hypothesis) =
+                    core.and_then(|p| p.hypotheses.iter().find(|candidate| candidate.id == id))
+                {
+                    if report.supporting_lines.is_empty() {
+                        report
+                            .supporting_lines
+                            .clone_from(&hypothesis.evidence_lines);
+                    }
+                }
+            }
+        }
+        return report;
+    }
+    let label = report.observations.iter().find_map(|o| o.diagnostic);
+    let Some(label) = label else {
+        report.reason = "unsupported_or_inconsistent_diagnostic";
+        return report;
+    };
+    if !draft_knowledge::entry_for(label).is_some_and(|entry| entry.programs.contains(&program)) {
+        report.reason = "outside_executable_scope";
+        return report;
+    }
+    for observation in &report.observations {
+        if observation.diagnostic == Some(label) {
+            report.supporting_lines.push(observation.line);
+        } else if !(program == "node"
+            && observation.identifier == "Error"
+            && observation.diagnostic.is_none())
+        {
+            report.contradicting_lines.push(observation.line);
+        }
+    }
+    if !report.contradicting_lines.is_empty() {
+        report.reason = "conflicting_structured_evidence";
+        report
+            .missing_evidence
+            .push("Which asserted failure belongs to the command outcome under investigation.");
+        return report;
+    }
+    report.select(label, "program_diagnostic_format");
+    report
+}

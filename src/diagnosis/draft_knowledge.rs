@@ -3,12 +3,12 @@ use serde::Serialize;
 use std::collections::BTreeSet;
 use std::path::Path;
 
-struct Entry {
-    id: &'static str,
-    programs: &'static [&'static str],
-    symptom: &'static str,
-    hypotheses: &'static [&'static str],
-    verification: &'static str,
+pub(super) struct Entry {
+    pub(super) id: &'static str,
+    pub(super) programs: &'static [&'static str],
+    pub(super) symptom: &'static str,
+    pub(super) hypotheses: &'static [&'static str],
+    pub(super) verification: &'static str,
     confusable: &'static [&'static str],
     source: &'static str,
     source_status: &'static str,
@@ -26,6 +26,13 @@ include!(concat!(env!("OUT_DIR"), "/draft_catalog.rs"));
 
 pub(super) fn model_label(index: usize) -> &'static str {
     ENTRIES[index].id
+}
+
+pub(super) fn entry_for(label: &str) -> Option<&'static Entry> {
+    ENTRIES
+        .binary_search_by(|entry| entry.id.cmp(label))
+        .ok()
+        .map(|index| &ENTRIES[index])
 }
 
 pub(super) fn has_model_label(label: &str) -> bool {
@@ -287,7 +294,7 @@ pub fn retrieve(
 /// report and the neural consensus path keep their existing schema and work.
 #[derive(Serialize)]
 pub(super) struct Assertion {
-    line: usize,
+    pub(super) line: usize,
     matched_pattern: &'static str,
 }
 
@@ -301,7 +308,7 @@ pub(super) struct TraceCandidate {
     source: &'static str,
     source_status: &'static str,
     review_state: &'static str,
-    assertions: Vec<Assertion>,
+    pub(super) assertions: Vec<Assertion>,
     assertion_count: usize,
     assertions_truncated: bool,
 }

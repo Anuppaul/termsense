@@ -14,10 +14,13 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 MODULES = ("controlled_fixtures", "controlled_service_fixtures")
+INTELLIGENCE_MODULE = "controlled_intelligence_fixtures"
+SUPPORT_MODULE = "controlled_intelligence_support"
+SUITES = {"original": MODULES, "intelligence": (INTELLIGENCE_MODULE,), "intelligence-support": (SUPPORT_MODULE,)}
 MAX_BATCH_OUTPUT = 4 * 1024 * 1024
 
 
-def docker_command(image):
+def docker_command(image, modules=MODULES):
     command = [
         "docker", "run", "--rm", "--network=none", "--read-only",
         "--user=65534:65534", "--cap-drop=ALL", "--security-opt=no-new-privileges",
@@ -27,7 +30,7 @@ def docker_command(image):
         "--env=HOME=/tmp", "--env=CARGO_HOME=/tmp/cargo", "--env=CARGO_NET_OFFLINE=true",
         "--env=PYTHONDONTWRITEBYTECODE=1", "--env=LC_ALL=C", "--workdir=/tmp",
     ]
-    for name in ("controlled_lab", *MODULES):
+    for name in ("controlled_lab", *modules):
         command += ["--mount", f"type=bind,src={HERE / (name + '.py')},dst=/lab/{name}.py,readonly"]
     return [*command, "--entrypoint=/usr/bin/python3", image, "/lab/controlled_lab.py"]
 
@@ -91,7 +94,7 @@ def assemble(observations, distribution, image_id, kernel=None):
 
 
 def fixture_functions(module):
-    if module not in MODULES:
+    if module not in (*MODULES, INTELLIGENCE_MODULE, SUPPORT_MODULE):
         raise ValueError("Unknown fixture module")
     return importlib.import_module(module).FIXTURES
 
@@ -112,7 +115,7 @@ def worker(module, job):
                           kernel=platform.release(), rows=rows), ensure_ascii=True))
 
 
-def collect(image, workers, output, report):
+def collect(image, workers, output, report, suite="original"):
     from review_dataset import write_new
 
     if output.resolve() == report.resolve() or output.exists() or report.exists():
@@ -121,13 +124,18 @@ def collect(image, workers, output, report):
                                        text=True, timeout=15).strip()
     if not re.fullmatch(r"sha256:[a-f0-9]{64}", image_id):
         raise ValueError("Build the offline lab image first")
-    sources = [HERE / (name + ".py") for name in ("controlled_lab", *MODULES)]
+    modules = {
+        "original": MODULES,
+        "intelligence": (*MODULES, INTELLIGENCE_MODULE),
+        "intelligence-support": (*MODULES, INTELLIGENCE_MODULE, SUPPORT_MODULE),
+    }[suite]
+    sources = [HERE / (name + ".py") for name in ("controlled_lab", *modules)]
     source_digests = {source.name: hashlib.sha256(source.read_bytes()).hexdigest() for source in sources}
-    jobs = [(module, job) for module in MODULES for job in range(len(fixture_functions(module)))]
+    jobs = [(module, job) for module in SUITES[suite] for job in range(len(fixture_functions(module)))]
 
     def run(job):
         module, index = job
-        command = [*docker_command(image_id), "--worker", module, str(index)]
+        command = [*docker_command(image_id, modules), "--worker", module, str(index)]
         process = subprocess.run(command, capture_output=True, timeout=180)
         if process.returncode or len(process.stdout) > MAX_BATCH_OUTPUT:
             detail = process.stderr[-4096:].decode("utf-8", errors="replace")
@@ -145,7 +153,7 @@ def collect(image, workers, output, report):
     observations = [row for batch in batches for row in batch["rows"]]
     rows, duplicates = assemble(observations, distribution, image_id, kernel)
     write_new(output, rows)
-    result = dict(evidence_class="controlled-execution", executed=len(observations),
+    result = dict(evidence_class="controlled-execution", suite=suite, executed=len(observations),
                   retained=len(rows), duplicates=duplicates, image=image_id, fixture_sources=source_digests,
                   independent_field_validation=False)
     write_new(report, result)
@@ -158,6 +166,7 @@ def main():
     parser.add_argument("--workers", type=int, choices=range(1, 9), default=4)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--report", type=Path)
+    parser.add_argument("--suite", choices=SUITES, default="original")
     parser.add_argument("--worker", nargs=2, help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.worker:
@@ -165,7 +174,7 @@ def main():
     else:
         if args.output is None or args.report is None:
             parser.error("--output and --report are required")
-        collect(args.image, args.workers, args.output, args.report)
+        collect(args.image, args.workers, args.output, args.report, args.suite)
 
 
 if __name__ == "__main__":

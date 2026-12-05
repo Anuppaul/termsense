@@ -1,5 +1,22 @@
 # Evidence analysis and supervised class support
 
+## Experimental structured interpretation
+
+Use `interpret` to select a possible diagnostic symptom from program-owned evidence and receive an inspection requirement.
+
+```sh
+printf '%s\n' 'error[E0597]: borrowed value does not live long enough' |
+  termsense interpret rustc --status 1
+```
+
+The command parses typed compiler, runtime, network and operating-system diagnostics and checks executable scope. The output gives the selected `diagnostic`, observed identifiers and one-based source lines, candidate causes, missing evidence, and the inspection required to establish a cause. Related traceback exceptions, conflicting asserted errors, incomplete capture, and unsupported known diagnostic formats can lead to abstention. When no typed assertion is present, the existing catalog and deterministic evidence supply a bounded, scope-checked fallback. The report omits raw stderr.
+
+Supply one `--arg=<value>` per recorded argument when it is available. Arguments may identify a context such as a user systemd manager or an isolated Python interpreter. They are never executed. `--memory PATH` can attach reviewed local references for a selected diagnostic. References do not determine the candidate or establish a cause.
+
+`interpret` runs model-free by default. To compare optional neural assistance, supply `--embedded` or `--model PATH` with `--sha256`, `--calibration`, and `--calibration-sha256`. That path preserves the existing expanded-model input, consensus, and calibration checks. A calibrated candidate can corroborate a symptom or cause abstention on disagreement. A withheld neural decision leaves the structured decision available. No neural candidate can create a diagnosis without structured support.
+
+The command is experimental and separate from terminal capture and production diagnosis. The verification requirement is a manual inspection description. The command runs no subprocess, network request, or repair.
+
 ## Offline evidence explanations
 
 Run the explicit development command with the failed executable name, exit status, and bounded stderr:
