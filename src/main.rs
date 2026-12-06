@@ -25,6 +25,9 @@ enum Command {
         #[arg(required = true, num_args = 1.., trailing_var_arg = true, allow_hyphen_values = true)]
         command: Vec<std::ffi::OsString>,
     },
+    /// Internal shell hook for a native command lookup failure.
+    #[command(hide = true)]
+    ShellMissing,
     /// Classify a supplied command outcome; reads bounded UTF-8 output from stdin.
     Diagnose {
         /// Executable name, not a shell command line.
@@ -498,6 +501,9 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                     diagnosis::terminal_capture::run(&command)
                 };
             return Ok(ExitCode::from(status));
+        }
+        Command::ShellMissing => {
+            diagnosis::terminal_capture::shell_missing();
         }
         Command::Diagnose {
             program,
