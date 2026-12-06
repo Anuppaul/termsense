@@ -186,6 +186,7 @@ pub(super) fn contains_phrase(text: &str, phrase: &str) -> bool {
 
 fn disputes_check(check: &Check, text: &str) -> bool {
     let text = text.replace('`', "");
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
     check.signals.iter().any(|signal| {
         ["do not run", "do not use", "don't run", "don't use"]
             .iter()
@@ -193,6 +194,44 @@ fn disputes_check(check: &Check, text: &str) -> bool {
             || ["does not work", "doesn't work", "is not reliable"]
                 .iter()
                 .any(|suffix| contains_phrase(&text, &format!("{signal} {suffix}")))
+    })
+}
+
+// For additional symptoms, derive a diagnostic check from a literal command
+// in the retrieved body. Only exact, issue-bound, allowlisted read-only
+// commands can become a recommendation; the output is still code-owned.
+fn extracted_check(issue: &str, body: &str) -> Option<Check> {
+    let (command, guidance, signals): (&'static str, &'static str, &'static [&'static str]) = match issue {
+        "git.dirty_worktree" => (
+            "git status --short",
+            "Inspect uncommitted working-tree changes before changing branches or merging.",
+            &["git status --short"],
+        ),
+        "filesystem.path_missing" => (
+            "pwd",
+            "Check the working directory when investigating a relative path failure.",
+            &["pwd"],
+        ),
+        "system.permission_denied" => (
+            "id",
+            "Check the invoking user's identity and groups before changing permissions.",
+            &["id"],
+        ),
+        "filesystem.read_only" => (
+            "findmnt -T .",
+            "If the affected path is in the current directory's filesystem, inspect that mount before considering changes.",
+            &["findmnt -t ."],
+        ),
+        _ => return None,
+    };
+    let checks = super::solutions::extract_checks(body);
+    if !checks.iter().any(|check| check.command == command) {
+        return None;
+    }
+    Some(Check {
+        signals,
+        next_step: guidance,
+        verification: Some(command),
     })
 }
 
@@ -315,7 +354,7 @@ fn assess_candidate<'e>(
     }
     let check = issue
         .filter(|_| compatibility == ResearchCompatibility::Compatible)
-        .and_then(|id| manual_check(id, &local.os))
+        .and_then(|id| manual_check(id, &local.os).or_else(|| extracted_check(id, body)))
         .filter(|check| {
             check
                 .signals
@@ -670,6 +709,19 @@ mod tests {
         assert_eq!(merged.kind, FindingKind::Conflicting);
         assert!(merged.next_step.is_none());
         assert!(merged.verification.is_none());
+    }
+
+    #[test]
+    fn extra_checks_are_extracted_only_from_exact_issue_bound_commands() {
+        assert_eq!(
+            extracted_check("git.dirty_worktree", "`git status --short`")
+                .unwrap()
+                .verification,
+            Some("git status --short")
+        );
+        assert!(extracted_check("git.dirty_worktree", "git status --short; rm -rf /").is_none());
+        assert!(extracted_check("git.dirty_worktree", "id").is_none());
+        assert!(extracted_check("unknown", "git status --short").is_none());
     }
 
     #[test]
