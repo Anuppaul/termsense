@@ -154,6 +154,11 @@ fn manual_check(issue: &str, os: &str) -> Option<Check> {
             next_step: "Check which Docker context the client selected before inspecting daemon availability.",
             verification: Some("docker context show"),
         },
+        "shell.command_not_found" => Check {
+            signals: &["command -v", "path environment variable", "executable search path"],
+            next_step: "Check the exact command spelling and whether its executable is installed and visible on PATH. Do not install a similarly named package without identifying the intended tool.",
+            verification: None,
+        },
         "git.upstream_missing" => Check {
             signals: &["git branch -vv", "upstream branch", "tracking branch"],
             next_step: "Inspect the current branch and its configured upstream before changing the remote tracking configuration.",
