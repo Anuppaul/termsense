@@ -321,8 +321,14 @@ fn automatic_fetch(url: &str, deadline: Instant) -> Option<AutomaticResponse> {
     })
 }
 
-pub(super) fn automatic(provider: Provider, query: &'static str) -> Option<ResearchResult> {
-    let deadline = Instant::now() + AUTOMATIC_TIMEOUT;
+pub(super) fn automatic(
+    provider: Provider,
+    query: &'static str,
+    deadline: Instant,
+) -> Option<ResearchResult> {
+    if Instant::now() >= deadline {
+        return None;
+    }
     let directory = research_cache::location()?;
     automatic_with(provider, query, &directory, deadline, automatic_fetch)
 }

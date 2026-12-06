@@ -9,6 +9,7 @@
 - Enable model-free structured diagnosis for supported automatically captured failures, with separate authorization for contextual inspection, abstention, and manual verification. The frozen controlled evaluation identified 68/68 known cases and accepted 0/63 unknown cases across 25 families and 12 domains. Independent field accuracy remains unmeasured.
 - Retain experimental native model inference and digest-pinned V2 OOD calibration for research. The primary Linux amd64 artifacts ship without a model.
 - Normalize Debian and portable package metadata for reproducible builds of the release archives.
+- Add first-use network consent, automatic GitHub/Stack Exchange routing, a foreground research progress display, and cross-source conflict handling.
 - Synchronize authorized live research with automatic local diagnosis. Add revocable query, session and persistent provider grants, bounded caching, and source-backed manual checks.
 
 ## Historical autocomplete work after 0.1.0

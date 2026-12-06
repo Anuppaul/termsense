@@ -350,6 +350,38 @@ pub(super) fn synchronize<'e>(
         })
 }
 
+/// Merge separately normalized provider assessments. A conflicting source
+/// cannot be outvoted by repeated posts; a lead is not corroboration.
+pub(super) fn merge_findings<'e>(findings: Vec<Finding<'e>>) -> Option<Finding<'e>> {
+    use FindingKind::*;
+    let kind = if findings.iter().any(|finding| finding.kind == Conflicting) {
+        Conflicting
+    } else {
+        findings.iter().map(|finding| finding.kind).max()?
+    };
+    let mut selected = findings.into_iter().filter(|finding| finding.kind == kind);
+    let mut merged = selected.next()?;
+    for finding in selected {
+        if merged.next_step != finding.next_step || merged.verification != finding.verification {
+            merged.kind = Conflicting;
+            merged.next_step = None;
+            merged.verification = None;
+        }
+        merged.reviewed_local |= finding.reviewed_local;
+        merged.disputed_check |= finding.disputed_check;
+        for source in finding.sources {
+            if merged.sources.len() < 6 && !merged.sources.contains(&source) {
+                merged.sources.push(source);
+            }
+        }
+    }
+    if merged.kind == Conflicting {
+        merged.next_step = None;
+        merged.verification = None;
+    }
+    Some(merged)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -592,6 +624,30 @@ mod tests {
             &local()
         )
         .is_none());
+    }
+
+    #[test]
+    fn multi_source_merge_deduplicates_and_withholds_disputed_checks() {
+        let support = || Finding {
+            kind: FindingKind::Corroborating,
+            next_step: Some("Check the working directory."),
+            verification: Some("git rev-parse --show-toplevel"),
+            sources: vec![GIT_URL],
+            reviewed_local: false,
+            disputed_check: false,
+        };
+        let mut another = support();
+        another.sources = vec!["https://stackoverflow.com/questions/1234"];
+        let merged = merge_findings(vec![support(), support(), another]).unwrap();
+        assert_eq!(merged.sources.len(), 2);
+        assert_eq!(merged.kind, FindingKind::Corroborating);
+        let mut conflict = support();
+        conflict.kind = FindingKind::Conflicting;
+        conflict.sources = vec!["https://stackoverflow.com/questions/5678"];
+        let merged = merge_findings(vec![support(), conflict]).unwrap();
+        assert_eq!(merged.kind, FindingKind::Conflicting);
+        assert!(merged.next_step.is_none());
+        assert!(merged.verification.is_none());
     }
 
     #[test]

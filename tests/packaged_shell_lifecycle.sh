@@ -18,7 +18,7 @@ apt_install() {
 
 run_pty() {
   runuser -u "$test_user" -- env -i HOME="$test_home" USER="$test_user" \
-    LOGNAME="$test_user" TERM=dumb PATH=/usr/bin:/bin SHELL=/bin/sh LC_ALL=C NO_COLOR=1 \
+    LOGNAME="$test_user" TERM=dumb PATH=/usr/bin:/bin SHELL=/bin/sh LC_ALL=C NO_COLOR=1 TERMSENSE_RESEARCH_OFFLINE=1 \
     script -qec "$1" /dev/null </dev/null | tr -d '\r'
 }
 

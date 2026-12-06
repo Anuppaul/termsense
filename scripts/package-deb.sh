@@ -131,7 +131,7 @@ install -m 0644 scripts/shell-startup/termsense.fish "$stage/usr/share/fish/vend
 ln -s /usr/share/termsense/startup.bash "$stage/etc/profile.d/termsense.sh"
 ln -s /usr/share/termsense/startup.bash "$stage/etc/bash_completion.d/termsense"
 # The integrated-research candidate supersedes the earlier local package.
-deb_version=${version/-/\~}-2
+deb_version=${version/-/\~}-3
 glibc=$(readelf --version-info "$binary" | awk '
   { while (match($0, /GLIBC_[0-9]+(\.[0-9]+)+/)) {
     print substr($0,RSTART+6,RLENGTH-6); $0=substr($0,RSTART+RLENGTH)

@@ -22,7 +22,7 @@ def shell_output(shell, command, *, answer=None, **environment):
         env = {key: value for key, value in os.environ.items()
                if not key.startswith(("TERMSENSE_", "GIT_"))}
         env.update(LC_ALL="C", TERM="dumb", NO_COLOR="1", HISTFILE="/dev/null",
-                   PYTHONHASHSEED="0")
+                   PYTHONHASHSEED="0", TERMSENSE_RESEARCH_OFFLINE="1")
         env.update(environment)
         os.execvpe(shell, [shell, "-i"], env)
     if shell == "fish":
@@ -147,10 +147,14 @@ def exercise_research_policy():
             ).stdout
 
         def captured(**options):
+            options.setdefault("TERMSENSE_RESEARCH_OFFLINE", "0")
             status, output = shell_output("bash", command, **paths, **options)
             assert status == 128 and output.count("TermSense:") == 1, output
             return output
 
+        first = captured(answer="no")
+        assert first.index("Git could not find") < first.index("Research consent:")
+        assert "GitHub Issues" in first and "Stack Overflow" in first and "Ask Ubuntu" in first
         assert "Research consent:" not in captured()
         policy("ask", "github")
         declined = captured(answer="no")
@@ -167,6 +171,12 @@ def exercise_research_policy():
         assert "Research timing" not in revoked and "Research consent:" not in revoked
         policy("persistent", "github")
         assert "findings=unavailable" in captured(TERMSENSE_RESEARCH_TIMINGS="1")
+        policy("auto")
+        automatic = captured(TERMSENSE_RESEARCH_TIMINGS="1")
+        assert "Searching the web" in automatic and "findings=unavailable" in automatic
+        assert "Research consent:" not in automatic
+        policy("revoke")
+        assert "Searching the web" not in captured()
         status, success = shell_output("bash", "ls /etc/os-release", **paths,
                                        TERMSENSE_RESEARCH_TIMINGS="1")
         assert status == 0 and "TermSense:" not in success and "Research timing" not in success

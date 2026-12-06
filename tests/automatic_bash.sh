@@ -8,7 +8,7 @@ export TS_EXECUTABLE="$PWD/target/release/termsense"
 export TS_EMPTY="$scratch"
 test -x "$TS_EXECUTABLE"
 script -qefc 'bash --noprofile --norc -ic '"'"'
-    export LC_ALL=C TERMSENSE_STATUS_NOTICE=always
+    export LC_ALL=C TERMSENSE_STATUS_NOTICE=always TERMSENSE_RESEARCH_OFFLINE=1
     PROMPT_COMMAND=:
     source "$TS_ADAPTER" || exit 11
     termsense_auto_start "$TS_EXECUTABLE" || exit 12

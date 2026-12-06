@@ -30,6 +30,7 @@ enum Mode {
     Offline,
     Ask(Provider),
     Persistent(Provider),
+    Automatic,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -44,6 +45,8 @@ struct Settings {
 pub enum PolicyCommand {
     /// Show the current mode, provider and query scope.
     Status,
+    /// Authorize automatic selection of the supported public research sites.
+    Auto,
     /// Ask before sending each exact automatic query.
     Ask {
         #[arg(value_enum, default_value = "ask-ubuntu")]
@@ -78,14 +81,79 @@ pub enum PolicyCommand {
 }
 
 pub(super) struct Authorization {
-    provider: Provider,
+    provider: Option<Provider>,
     _lock: File,
 }
 
 impl Authorization {
+    #[cfg(test)]
     pub(super) fn provider(&self) -> Provider {
-        self.provider
+        self.provider.expect("single-provider authorization")
     }
+
+    pub(super) fn route(&self, query: &str) -> Vec<Provider> {
+        if let Some(provider) = self.provider {
+            return vec![provider];
+        }
+        automatic_route(query)
+    }
+}
+
+fn automatic_route(query: &str) -> Vec<Provider> {
+    let lower = query.to_ascii_lowercase();
+    let system = ["linux ", "apt ", "systemd ", "systemctl "]
+        .iter()
+        .any(|prefix| lower.starts_with(prefix));
+    let (primary, alternate) = if system {
+        (Provider::AskUbuntu, Provider::StackOverflow)
+    } else {
+        (Provider::StackOverflow, Provider::AskUbuntu)
+    };
+    vec![Provider::Github, primary, alternate]
+}
+
+const AUTO_SCOPE: &str = "Automatic research may send fixed public error categories to GitHub Issues and Stack Exchange (Stack Overflow and Ask Ubuntu). No raw terminal output, paths, arguments, module names, credentials or environment values are sent.";
+
+pub(super) fn auto_scope() -> &'static str {
+    AUTO_SCOPE
+}
+
+// Only a missing policy is eligible for first-use consent. In particular, an
+// existing revoked policy, unreadable policy or single-provider grant cannot
+// become a wider authorization without a new explicit user decision.
+fn initialize_if_missing(
+    path: &Path,
+    offer: impl FnOnce() -> Option<bool>,
+) -> Result<(), String> {
+    match std::fs::symlink_metadata(path.join(SETTINGS_FILE)) {
+        Ok(_) => return Ok(()),
+        Err(error) if error.kind() == ErrorKind::NotFound => (),
+        Err(_) => return Err("Cannot inspect research policy.".into()),
+    }
+    let lock = lock_for_update(path)?;
+    if read_settings(path)?.is_some() {
+        return Ok(());
+    }
+    drop(lock);
+    let Some(accepted) = offer() else {
+        return Ok(());
+    };
+    let _lock = lock_for_update(path)?;
+    if read_settings(path)?.is_none() {
+        write_settings(
+            path,
+            &Settings {
+                scope: PUBLIC_SCOPE_VERSION,
+                key: fresh_key()?,
+                mode: if accepted {
+                    Mode::Automatic
+                } else {
+                    Mode::Offline
+                },
+            },
+        )?;
+    }
+    Ok(())
 }
 
 // Callers supply only a fixed concept produced by web_query. Keep the returned
@@ -93,11 +161,13 @@ impl Authorization {
 pub(super) fn authorize(
     query: &'static str,
     ask: impl FnOnce(Provider, &str) -> bool,
+    offer: impl FnOnce() -> Option<bool>,
 ) -> Option<Authorization> {
     if offline_override() {
         return None;
     }
     let path = policy_dir().ok()?;
+    initialize_if_missing(&path, offer).ok()?;
     authorize_in(
         &path,
         std::env::var(SESSION_ENV).ok().as_deref(),
@@ -119,15 +189,21 @@ fn authorize_in(
     }
     if let Some(provider) = token.and_then(|token| session_provider(&settings, token)) {
         return Some(Authorization {
-            provider,
+            provider: Some(provider),
             _lock: lock,
         });
     }
     let provider = match settings.mode {
         Mode::Offline => return None,
+        Mode::Automatic => {
+            return Some(Authorization {
+                provider: None,
+                _lock: lock,
+            })
+        }
         Mode::Persistent(provider) => {
             return Some(Authorization {
-                provider,
+                provider: Some(provider),
                 _lock: lock,
             })
         }
@@ -147,7 +223,7 @@ fn authorize_in(
         return None;
     }
     Some(Authorization {
-        provider,
+        provider: Some(provider),
         _lock: lock,
     })
 }
@@ -165,6 +241,7 @@ impl PolicyCommand {
                             println!("Session authorization for {}.", provider_label(provider))
                         }
                         (Mode::Offline, None) => println!("Automatic research is offline."),
+                        (Mode::Automatic, None) => println!("{AUTO_SCOPE}"),
                         (Mode::Ask(provider), None) => println!(
                             "Ask before sending each exact query to {}.",
                             provider_label(provider)
@@ -176,6 +253,11 @@ impl PolicyCommand {
                 }
                 println!("{SCOPE_DESCRIPTION}");
                 println!("Set {OFFLINE_ENV}=1 to go offline in this shell.");
+                println!("Revoke grants with `termsense research-policy revoke`.");
+            }
+            Self::Auto => {
+                replace_mode(&path, Mode::Automatic)?;
+                println!("{AUTO_SCOPE}");
                 println!("Revoke grants with `termsense research-policy revoke`.");
             }
             Self::Ask { provider } => {
@@ -492,6 +574,58 @@ mod tests {
         assert!(authorize_in(path, None, QUERY, unexpected_prompt).is_none());
         std::fs::write(path.join(SETTINGS_FILE), b"invalid").unwrap();
         assert!(authorize_in(path, None, QUERY, unexpected_prompt).is_none());
+    }
+
+    #[test]
+    fn automatic_consent_routes_without_widening_legacy_grants() {
+        let directory = TestDirectory::new();
+        let path = &directory.0;
+        initialize_if_missing(path, || Some(true)).unwrap();
+        let grant = authorize_in(path, None, QUERY, |_, _| panic!("unexpected prompt"))
+            .expect("automatic consent");
+        assert_eq!(
+            grant.route("Python ModuleNotFoundError"),
+            [
+                Provider::Github,
+                Provider::StackOverflow,
+                Provider::AskUbuntu
+            ]
+        );
+        assert_eq!(
+            grant.route("Linux no such file or directory"),
+            [
+                Provider::Github,
+                Provider::AskUbuntu,
+                Provider::StackOverflow
+            ]
+        );
+        drop(grant);
+        replace_mode(path, Mode::Persistent(Provider::Github)).unwrap();
+        initialize_if_missing(path, || panic!("existing grant must not be widened")).unwrap();
+        let grant = authorize_in(path, None, QUERY, |_, _| panic!("unexpected prompt")).unwrap();
+        assert_eq!(grant.route(QUERY), [Provider::Github]);
+        drop(grant);
+        replace_mode(path, Mode::Offline).unwrap();
+        initialize_if_missing(path, || panic!("revoked grant prompted")).unwrap();
+        assert!(authorize_in(path, None, QUERY, |_, _| panic!("unexpected prompt")).is_none());
+    }
+
+    #[test]
+    fn first_use_decline_and_concurrent_revocation_stay_offline() {
+        let directory = TestDirectory::new();
+        let path = &directory.0;
+        initialize_if_missing(path, || Some(false)).unwrap();
+        initialize_if_missing(path, || panic!("declined policy prompted")).unwrap();
+        assert!(authorize_in(path, None, QUERY, |_, _| panic!("unexpected prompt")).is_none());
+
+        let directory = TestDirectory::new();
+        let path = &directory.0;
+        initialize_if_missing(path, || {
+            replace_mode(path, Mode::Offline).unwrap();
+            Some(true)
+        })
+        .unwrap();
+        assert!(authorize_in(path, None, QUERY, |_, _| panic!("unexpected prompt")).is_none());
     }
 
     #[test]
