@@ -17,7 +17,8 @@ MODULES = ("controlled_fixtures", "controlled_service_fixtures")
 INTELLIGENCE_MODULE = "controlled_intelligence_fixtures"
 SUPPORT_MODULE = "controlled_intelligence_support"
 CONTEXT_MODULE = "controlled_context_fixtures"
-SUITES = {"original": MODULES, "intelligence": (INTELLIGENCE_MODULE,), "intelligence-support": (SUPPORT_MODULE,), "context": (CONTEXT_MODULE,)}
+ACCURACY_MODULE = "controlled_accuracy_fixtures"
+SUITES = {"original": MODULES, "intelligence": (INTELLIGENCE_MODULE,), "intelligence-support": (SUPPORT_MODULE,), "context": (CONTEXT_MODULE,), "accuracy": (ACCURACY_MODULE,)}
 MAX_BATCH_OUTPUT = 4 * 1024 * 1024
 
 
@@ -103,7 +104,7 @@ def assemble(observations, distribution, image_id, kernel=None):
 
 
 def fixture_functions(module):
-    if module not in (*MODULES, INTELLIGENCE_MODULE, SUPPORT_MODULE, CONTEXT_MODULE):
+    if module not in (*MODULES, INTELLIGENCE_MODULE, SUPPORT_MODULE, CONTEXT_MODULE, ACCURACY_MODULE):
         raise ValueError("Unknown fixture module")
     return importlib.import_module(module).FIXTURES
 
@@ -138,6 +139,7 @@ def collect(image, workers, output, report, suite="original"):
         "intelligence": (*MODULES, INTELLIGENCE_MODULE),
         "intelligence-support": (*MODULES, INTELLIGENCE_MODULE, SUPPORT_MODULE),
         "context": (*MODULES, CONTEXT_MODULE),
+        "accuracy": (*MODULES, CONTEXT_MODULE, ACCURACY_MODULE),
     }[suite]
     sources = [HERE / (name + ".py") for name in ("controlled_lab", *modules)]
     source_digests = {source.name: hashlib.sha256(source.read_bytes()).hexdigest() for source in sources}

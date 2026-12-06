@@ -282,3 +282,85 @@ fn scoped_metadata_rejects_escaping_symlink_ancestors_and_ambiguous_operands() {
     assert!(report["local_observation"].is_null());
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn shell_related_echo_and_builtin_option_errors() {
+    let primary =
+        "run: line 2: syntax error near unexpected token `done'\nrun: line 2: `if true; done'\n";
+    let report = interpret("bash", "2", primary, &[]);
+    assert_eq!(report["diagnostic"], "shell.syntax_error");
+    assert_eq!(report["supporting_lines"], serde_json::json!([1]));
+    let conflicting = format!("{primary}run: line 3: read: -q: invalid option");
+    assert!(interpret("bash", "2", &conflicting, &[])["diagnostic"].is_null());
+    for (detail, expected) in [
+        ("invalid option", "invalid_builtin_option"),
+        (
+            "option requires an argument",
+            "missing_builtin_option_argument",
+        ),
+    ] {
+        let input = format!("run: line 3: read: -u: {detail}\nread: usage: read [-u fd]");
+        let report = interpret("bash", "2", &input, &[]);
+        assert_eq!(report["diagnostic"], "shell.argument_error");
+        assert_eq!(report["observations"][0]["identifier"], expected);
+    }
+    assert!(interpret(
+        "bash",
+        "2",
+        "run: line 3: random-tool: -u: invalid option",
+        &[]
+    )["diagnostic"]
+        .is_null());
+}
+
+#[test]
+fn storage_option_grammar_and_contained_leaf_links() {
+    use std::os::unix::fs::symlink;
+    let root = std::env::temp_dir().join(format!("termsense-storage-links-{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    let alias = root.join("alias");
+    let operand = format!("--arg={}", alias.display());
+    let other = format!("--arg={}/other", root.display());
+    let stderr = format!("lsblk: {}: not a block device", alias.display());
+    let scope = root.to_str().unwrap();
+    symlink("next", &alias).unwrap();
+    symlink("target", root.join("next")).unwrap();
+    for syntax in [
+        vec!["--arg=-Jo", "--arg=+NAME,SIZE", &operand, &other],
+        vec!["--arg=-nroNAME,SIZE", &operand],
+        vec!["--arg=--output=NAME", "--arg=--json", "--arg=--", &operand],
+        vec!["--arg=--output", "--arg=NAME", &operand],
+    ] {
+        let mut options = vec!["--context-root", scope];
+        options.extend(syntax);
+        let report = interpret("lsblk", "64", &stderr, &options);
+        assert_eq!(report["diagnostic"], "storage.device_missing");
+        assert_eq!(report["local_observation"]["state"], "dangling_device_link");
+    }
+    for syntax in [
+        vec!["--arg=-o", &operand],
+        vec!["--arg=--sysroot", &other, &operand],
+        vec!["--arg=--json=1", &operand],
+        vec![&operand, &operand],
+    ] {
+        let mut options = vec!["--context-root", scope];
+        options.extend(syntax);
+        assert!(interpret("lsblk", "32", &stderr, &options)["local_observation"].is_null());
+    }
+    std::fs::write(root.join("target"), "regular").unwrap();
+    let options = ["--context-root", scope, &operand];
+    let report = interpret("lsblk", "32", &stderr, &options);
+    assert_eq!(report["local_observation"]["state"], "regular_file");
+    assert!(report["diagnostic"].is_null());
+    for target in ["../not-allowed", "/proc/self/fd/0", "alias"] {
+        std::fs::remove_file(&alias).unwrap();
+        symlink(target, &alias).unwrap();
+        let report = interpret("lsblk", "32", &stderr, &options);
+        assert_eq!(
+            report["local_observation"]["state"], "unavailable",
+            "{target}: {report}"
+        );
+        assert!(report["diagnostic"].is_null());
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}

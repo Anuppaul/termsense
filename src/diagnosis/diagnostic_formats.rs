@@ -428,13 +428,75 @@ fn apt(line: &str) -> Option<Parsed<'_>> {
     Some(known(PackageDiagnostic, identifier, diagnostic))
 }
 
+fn shell_location(line: &str) -> Option<((&str, &str), &str)> {
+    let (script, remainder) = line.split_once(": line ")?;
+    let (number, message) = remainder.split_once(": ")?;
+    number.parse::<u32>().ok()?;
+    Some(((script, number), message))
+}
+
+fn shell_syntax(message: &str) -> bool {
+    message.starts_with("syntax error ") || message.starts_with("unexpected EOF ")
+}
+
+fn builtin_option(message: &str) -> Option<&'static str> {
+    let (builtin, rest) = message.split_once(": ")?;
+    if !matches!(
+        builtin,
+        "read"
+            | "readarray"
+            | "mapfile"
+            | "printf"
+            | "declare"
+            | "typeset"
+            | "local"
+            | "export"
+            | "readonly"
+            | "unset"
+            | "set"
+            | "shift"
+            | "shopt"
+            | "getopts"
+            | "cd"
+            | "pwd"
+            | "history"
+            | "trap"
+            | "ulimit"
+            | "enable"
+            | "hash"
+            | "type"
+            | "help"
+            | "source"
+            | "wait"
+            | "test"
+    ) {
+        return None;
+    }
+    let (option, failure) = rest.split_once(": ")?;
+    let flag = option
+        .strip_prefix('-')
+        .or_else(|| option.strip_prefix('+'))?;
+    if flag.is_empty()
+        || flag.len() > 64
+        || !flag.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    {
+        return None;
+    }
+    match failure {
+        "invalid option" => Some("invalid_builtin_option"),
+        "option requires an argument" => Some("missing_builtin_option_argument"),
+        _ => None,
+    }
+}
+
 fn shell(line: &str) -> Option<Parsed<'_>> {
     use Format::ShellDiagnostic;
     // Require the interpreter's line-number field rather than an arbitrary
     // command's message echoed through the shell.
-    let (_, tail) = line.split_once(": line ")?;
-    let (number, message) = tail.split_once(": ")?;
-    number.parse::<u32>().ok()?;
+    let (_, message) = shell_location(line)?;
+    if let Some(identifier) = builtin_option(message) {
+        return Some(known(ShellDiagnostic, identifier, "shell.argument_error"));
+    }
     let expansion = message
         .rsplit_once(": ")
         .and_then(|(_, failure)| match failure {
@@ -449,20 +511,19 @@ fn shell(line: &str) -> Option<Parsed<'_>> {
     if let Some(identifier) = expansion {
         return Some(known(ShellDiagnostic, identifier, "shell.expansion_error"));
     }
-    let diagnostic =
-        if message.starts_with("syntax error ") || message.starts_with("unexpected EOF ") {
-            Some("shell.syntax_error")
-        } else if message.ends_with(": command not found") {
-            Some("shell.command_not_found")
-        } else if message.ends_with(": not a valid identifier") {
-            Some("shell.invalid_identifier")
-        } else {
-            return errno_suffix(message, ShellDiagnostic).or(Some((
-                ShellDiagnostic,
-                "unmapped_shell_error",
-                None,
-            )));
-        };
+    let diagnostic = if shell_syntax(message) {
+        Some("shell.syntax_error")
+    } else if message.ends_with(": command not found") {
+        Some("shell.command_not_found")
+    } else if message.ends_with(": not a valid identifier") {
+        Some("shell.invalid_identifier")
+    } else {
+        return errno_suffix(message, ShellDiagnostic).or(Some((
+            ShellDiagnostic,
+            "unmapped_shell_error",
+            None,
+        )));
+    };
     Some((ShellDiagnostic, "interpreter_line_error", diagnostic))
 }
 
@@ -632,11 +693,20 @@ pub(super) fn extract(program: &str, status: i32, text: &str) -> Extraction {
     let mut fence = false;
     let mut traceback = false;
     let mut node_trace = false;
+    let mut previous_shell_syntax = None;
     for (index, line) in text.lines().enumerate() {
         let trimmed = line.trim_start();
+        let shell_location = (program == "bash").then(|| shell_location(line)).flatten();
+        let related_shell_echo = shell_location.is_some_and(|(location, message)| {
+            previous_shell_syntax == Some(location)
+                && message.starts_with('`')
+                && message.ends_with('\'')
+        });
+        previous_shell_syntax = None;
         if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
             fence = !fence;
         } else if !fence
+            && !related_shell_echo
             && super::assertion::eligible(line)
             && !context_line(program, line, trimmed)
         {
@@ -656,6 +726,9 @@ pub(super) fn extract(program: &str, status: i32, text: &str) -> Extraction {
                     || line.starts_with("TypeError")
                     || trimmed.starts_with("at ") && line.contains("node:internal/");
             }
+            previous_shell_syntax = shell_location
+                .filter(|(_, message)| shell_syntax(message))
+                .map(|(location, _)| location);
             if let Some((format, identifier, diagnostic)) =
                 parse(program, status, line, traceback, node_trace)
             {

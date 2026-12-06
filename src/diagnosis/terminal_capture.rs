@@ -203,6 +203,7 @@ fn render_structured(program: &str, arguments: &[OsString], status: u8, text: &s
             State::RegularFile => "the operand is a regular file",
             State::BlockDevice => "the operand is a block device",
             State::OtherFileType => "the operand has a different filesystem type",
+            State::DanglingDeviceLink => "the device link has an unavailable target",
             State::DanglingUnitLink => "the unit link has an unavailable target",
             State::ResolvedUnitLink => "the unit link currently resolves",
             State::PermissionDenied => "access to the metadata was denied",

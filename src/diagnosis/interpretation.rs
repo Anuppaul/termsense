@@ -122,10 +122,10 @@ impl Report {
         let evidence_line = observation.line;
         let result = match (basename(program), observation.identifier.as_str()) {
             ("lsblk", "not_block_device") => {
-                let Some(operand) = storage_operand(arguments) else {
+                let Some(operand) = diagnostic_formats::non_block_operand(line) else {
                     return;
                 };
-                if diagnostic_formats::non_block_operand(line) != Some(operand) {
+                if !storage_operand(arguments, operand) {
                     return;
                 }
                 scoped::storage(root, operand)
@@ -144,7 +144,7 @@ impl Report {
         let Some(result) = result else { return };
         let asserted_symptom = self.symptom;
         match (result.scope, result.state) {
-            ("block_device_operand", State::Absent) => {
+            ("block_device_operand", State::Absent | State::DanglingDeviceLink) => {
                 self.missing_evidence.clear();
                 self.select("storage.device_missing", "authorized_current_metadata");
                 self.symptom = asserted_symptom;
@@ -249,37 +249,120 @@ fn basename(program: &str) -> &str {
     }
 }
 
-fn storage_operand(arguments: &[String]) -> Option<&str> {
-    let (operand, options) = arguments.split_last()?;
-    if options.len() > 8 {
-        return None;
-    }
-    let options = if let Some((last, rest)) = options.split_last() {
-        if last == "--" {
-            rest
-        } else {
-            options
+#[derive(Clone, Copy)]
+enum OutputOption {
+    Flag,
+    Columns,
+    Column,
+    Width,
+    OptionalColumn,
+}
+
+impl OutputOption {
+    fn value(self, input: &str) -> bool {
+        let column = |name: &str| {
+            !name.is_empty()
+                && name.bytes().all(|b| {
+                    b.is_ascii_alphabetic()
+                        || b.is_ascii_digit()
+                        || matches!(b, b'_' | b'-' | b':' | b'%')
+                })
+        };
+        if input.len() > 512 {
+            return false;
         }
-    } else {
-        options
-    };
-    options
-        .iter()
-        .all(|arg| {
-            matches!(
-                arg.as_str(),
-                "-n" | "--noheadings"
-                    | "-d"
-                    | "--nodeps"
-                    | "-p"
-                    | "--paths"
-                    | "-l"
-                    | "--list"
-                    | "-r"
-                    | "--raw"
-            )
-        })
-        .then_some(operand)
+        match self {
+            Self::Flag => false,
+            Self::Columns => {
+                input.trim_start_matches('+').split(',').all(column) && !input.starts_with("++")
+            }
+            Self::Column | Self::OptionalColumn => column(input),
+            Self::Width => input.parse::<u32>().is_ok_and(|width| width > 0),
+        }
+    }
+}
+
+fn storage_operand(arguments: &[String], asserted: &str) -> bool {
+    use OutputOption::*;
+    const FLAGS: &str = "abdiJlnOpPrs";
+    if arguments.len() > 64 {
+        return false;
+    }
+    let mut args = arguments.iter().map(String::as_str);
+    let mut options = true;
+    let mut seen_operand = false;
+    let mut matches = 0;
+    while let Some(argument) = args.next() {
+        if argument.is_empty()
+            || argument.len() > 1024
+            || argument.bytes().any(|b| b.is_ascii_control())
+        {
+            return false;
+        }
+        if options && argument == "--" {
+            options = false;
+        } else if options && argument.starts_with('-') {
+            if seen_operand {
+                return false; // getopt permutation depends on the original environment.
+            }
+            if let Some(long) = argument.strip_prefix("--") {
+                let (name, value) = long
+                    .split_once('=')
+                    .map_or((long, None), |(n, v)| (n, Some(v)));
+                let option = match name {
+                    "all" | "bytes" | "nodeps" | "ascii" | "json" | "list" | "noheadings"
+                    | "output-all" | "paths" | "pairs" | "raw" | "inverse" => Flag,
+                    "output" => Columns,
+                    "sort" | "dedup" => Column,
+                    "width" => Width,
+                    "tree" => OptionalColumn,
+                    _ => return false,
+                };
+                let valid = match option {
+                    Flag => value.is_none(),
+                    OptionalColumn => value.is_none_or(|value| option.value(value)),
+                    _ => value
+                        .or_else(|| args.next())
+                        .is_some_and(|value| option.value(value)),
+                };
+                if !valid {
+                    return false;
+                }
+            } else {
+                let short = &argument[1..];
+                if short.is_empty() || !short.is_ascii() {
+                    return false;
+                }
+                for (index, flag) in short.char_indices() {
+                    if FLAGS.contains(flag) {
+                        continue;
+                    }
+                    let option = match flag {
+                        'o' => Columns,
+                        'x' | 'E' => Column,
+                        'w' => Width,
+                        'T' => OptionalColumn,
+                        _ => return false,
+                    };
+                    let tail = &short[index + 1..];
+                    let valid = if !tail.is_empty() {
+                        option.value(tail)
+                    } else {
+                        matches!(option, OptionalColumn)
+                            || args.next().is_some_and(|value| option.value(value))
+                    };
+                    if !valid {
+                        return false;
+                    }
+                    break;
+                }
+            }
+        } else {
+            seen_operand = true;
+            matches += usize::from(argument == asserted);
+        }
+    }
+    matches == 1
 }
 
 fn systemd_operand<'a>(arguments: &'a [String], root: &Path) -> Option<&'a str> {

@@ -72,6 +72,18 @@ class ContextComparisonTests(unittest.TestCase):
         self.assertEqual(result["cases_with_local_observation"], 2)
 
 
+    def test_accuracy_suite_mounts_the_frozen_context_fixture_dependency(self):
+        collection = {"suite": "accuracy", "fixture_sources": {
+            "controlled_lab.py": "hash", "controlled_context_fixtures.py": "hash",
+            "controlled_fixtures.py": "hash", "controlled_service_fixtures.py": "hash",
+            "controlled_accuracy_fixtures.py": "hash"}}
+        selected, mounted = compare_context.collection_modules(collection)
+        self.assertEqual(selected, ("controlled_accuracy_fixtures",))
+        self.assertIn("controlled_context_fixtures", mounted)
+        self.assertNotIn("controlled_lab", mounted)
+        with self.assertRaisesRegex(ValueError, "suite"):
+            compare_context.collection_modules(dict(collection, suite="original"))
+
     def test_worker_scores_before_the_verified_fixture_is_removed(self):
         fixture = SimpleNamespace()
         raw = replay()

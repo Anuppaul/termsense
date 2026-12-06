@@ -1,12 +1,12 @@
 //! Explicit, operand-bound post-failure metadata observations.
 use serde::Serialize;
-use std::ffi::CString;
+use std::ffi::{CString, OsStr};
 use std::fs::{File, Metadata};
 use std::io;
 use std::os::fd::{AsRawFd, FromRawFd, RawFd};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{FileTypeExt, MetadataExt};
-use std::path::{Component, Path};
+use std::path::{Component, Path, PathBuf};
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -16,6 +16,7 @@ pub(crate) enum State {
     BlockDevice,
     OtherFileType,
     DanglingUnitLink,
+    DanglingDeviceLink,
     ResolvedUnitLink,
     PermissionDenied,
     Unavailable,
@@ -106,14 +107,11 @@ pub(crate) fn storage(root: &Path, operand: &str) -> Option<Observation> {
         .filter(|p| !p.as_os_str().is_empty())?;
     let fd = scoped(root);
     let observed = match fd {
-        Ok(fd) => open_metadata(fd.as_raw_fd(), relative, 0, STRICT)
-            .and_then(|file| file.metadata())
-            .as_ref()
-            .map_or_else(state, identify),
+        Ok(fd) => inspect_storage(fd.as_raw_fd(), root, relative),
         Err(_) => State::Unavailable,
     };
     let relationship = match observed {
-        State::Absent => "supports_missing_device",
+        State::Absent | State::DanglingDeviceLink => "supports_missing_device",
         State::BlockDevice | State::RegularFile | State::OtherFileType => {
             "contradicts_missing_device"
         }
@@ -125,6 +123,87 @@ pub(crate) fn storage(root: &Path, operand: &str) -> Option<Observation> {
         relationship,
         historical: false,
     })
+}
+
+const MAX_DEVICE_LINKS: usize = 8;
+
+fn link_target(link: &File) -> Option<PathBuf> {
+    let mut stats = std::mem::MaybeUninit::<libc::statfs>::uninit();
+    // SAFETY: statfs points to writable storage and the descriptor is live.
+    if unsafe { libc::fstatfs(link.as_raw_fd(), stats.as_mut_ptr()) } != 0 {
+        return None;
+    }
+    // SAFETY: successful fstatfs initialized the result.
+    if unsafe { stats.assume_init() }.f_type == libc::PROC_SUPER_MAGIC {
+        return None;
+    }
+    let mut target = [0u8; 1025];
+    // SAFETY: the empty path addresses the pinned symlink. The buffer is writable.
+    let size = unsafe {
+        libc::readlinkat(
+            link.as_raw_fd(),
+            c"".as_ptr(),
+            target.as_mut_ptr().cast(),
+            target.len(),
+        )
+    };
+    if !(1..=1024).contains(&size) {
+        return None;
+    }
+    let target = PathBuf::from(OsStr::from_bytes(&target[..size as usize]));
+    plain_path(&target).then_some(target)
+}
+
+fn inspect_storage(dir: RawFd, root: &Path, operand: &Path) -> State {
+    let mut path = operand.to_path_buf();
+    let mut links = Vec::new();
+    let result = loop {
+        let (fd, metadata) = match open_metadata(dir, &path, libc::O_NOFOLLOW, STRICT)
+            .and_then(|fd| fd.metadata().map(|metadata| (fd, metadata)))
+        {
+            Ok(found) => found,
+            Err(error) => {
+                break match state(&error) {
+                    State::Absent if !links.is_empty() => State::DanglingDeviceLink,
+                    other => other,
+                }
+            }
+        };
+        if !metadata.is_symlink() {
+            break identify(&metadata);
+        }
+        let identity = (metadata.dev(), metadata.ino());
+        if links.len() == MAX_DEVICE_LINKS || links.iter().any(|(_, _, seen)| *seen == identity) {
+            return State::Unavailable;
+        }
+        let Some(target) = link_target(&fd) else {
+            return State::Unavailable;
+        };
+        let next = if target.is_absolute() {
+            let Ok(relative) = target.strip_prefix(root) else {
+                return State::Unavailable;
+            };
+            relative.to_path_buf()
+        } else {
+            path.parent().unwrap_or(Path::new("")).join(target)
+        };
+        if next.as_os_str().is_empty() || !plain_path(&next) {
+            return State::Unavailable;
+        }
+        links.push((path, fd, identity));
+        path = next;
+    };
+    // Retain the original descriptors and check that the names still refer
+    // to them. Every target lookup independently enforces the same boundary.
+    if links.iter().any(|(name, _, identity)| {
+        !open_metadata(dir, name, libc::O_NOFOLLOW, STRICT)
+            .and_then(|file| file.metadata())
+            .is_ok_and(|metadata| (metadata.dev(), metadata.ino()) == *identity)
+    }) {
+        State::Unavailable
+    } else {
+        result
+    }
 }
 
 pub(crate) fn unit(root: &Path, name: &str) -> Option<Observation> {

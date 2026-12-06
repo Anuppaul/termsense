@@ -15,9 +15,12 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from controlled_lab import HERE, MAX_BATCH_OUTPUT, SUITES, assemble, docker_command, fixture_functions, worker
+from controlled_lab import (
+    CONTEXT_MODULE, HERE, MAX_BATCH_OUTPUT, MODULES, SUITES, assemble, docker_command,
+    fixture_functions, worker,
+)
 
-CONTEXT_SUITE = "context"
+LIVE_SUITES = ("context", "accuracy")
 EXECUTION_FIELDS = ("executable", "executable_version", "arguments", "preconditions", "justification")
 CASE_FIELDS = ("group", "domain", "split", "program", "expected", "exit_status")
 
@@ -78,8 +81,20 @@ def score_live_case(raw, modes):
     return results
 
 
+def collection_modules(collection):
+    suite = collection.get("suite")
+    if suite not in LIVE_SUITES or suite not in SUITES:
+        raise ValueError("Collection report does not describe an approved live suite")
+    selected = SUITES[suite]
+    mounted = tuple(dict.fromkeys((*MODULES, CONTEXT_MODULE, *selected)))
+    expected_sources = {"controlled_lab.py", *(name + ".py" for name in mounted)}
+    if set(collection["fixture_sources"]) != expected_sources:
+        raise ValueError("Collection report does not bind the live suite dependency files")
+    return selected, mounted
+
+
 def evaluate_worker(module, job):
-    if module not in SUITES[CONTEXT_SUITE]:
+    if not any(module in SUITES.get(suite, ()) for suite in LIVE_SUITES):
         raise ValueError("Unknown contextual fixture module")
     frozen = json.load(sys.stdin)
     modes = {"stderr_only": Path("/tools/candidate"), "context": Path("/tools/candidate")}
@@ -146,15 +161,14 @@ def evaluate(args):
     rows, readiness = read_dependencies(args, args.dataset_sha256)
     collection_digest = sha256(args.collection)
     collection = json.loads(args.collection.read_bytes())
-    if collection["suite"] != CONTEXT_SUITE or collection["retained"] != len(rows):
+    if collection["retained"] != len(rows):
         raise ValueError("Collection report does not describe the frozen contextual suite")
     image = collection["image"]
     for path, expected in collection["fixture_sources"].items():
         if Path(path).name != path or sha256(HERE / path) != expected:
             raise ValueError("Fixture source differs from the pre-evaluation collection")
 
-    modules = SUITES[CONTEXT_SUITE]
-    mounted_modules = tuple(dict.fromkeys(("controlled_fixtures", "controlled_service_fixtures", *modules)))
+    modules, mounted_modules = collection_modules(collection)
     worker_script = Path(__file__).resolve()
     worker_digest = sha256(worker_script)
     binary = args.binary.resolve(strict=True)
