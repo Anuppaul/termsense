@@ -1,4 +1,4 @@
-//! Opt-in execution of a single external command. No shell evaluation or logging.
+//! Execution and bounded stderr capture for one external command.
 use super::reasoning::{self, Outcome};
 use std::ffi::OsString;
 use std::io::{self, IsTerminal, Read, Write};
@@ -47,14 +47,13 @@ fn forward(mut input: impl Read) -> Capture {
 }
 
 fn color_enabled() -> bool {
+    if std::env::var_os("NO_COLOR").is_some() {
+        return false;
+    }
     match std::env::var("TERMSENSE_COLOR").as_deref() {
         Ok("never") => false,
         Ok("always") => true,
-        _ => {
-            std::env::var_os("NO_COLOR").is_none()
-                && std::env::var("TERM").as_deref() != Ok("dumb")
-                && io::stderr().is_terminal()
-        }
+        _ => std::env::var("TERM").as_deref() != Ok("dumb") && io::stderr().is_terminal(),
     }
 }
 
@@ -163,12 +162,16 @@ fn diagnostic_text(text: &str) -> Option<std::borrow::Cow<'_, str>> {
     Some(visible)
 }
 
-fn render_structured(program: &str, arguments: &[OsString], status: u8, text: &str) {
-    use super::local_snapshot::scoped::State;
-    let arguments = arguments
+fn utf8_arguments(arguments: &[OsString]) -> Option<Vec<String>> {
+    arguments
         .iter()
         .map(|argument| argument.to_str().map(str::to_owned))
-        .collect::<Option<Vec<_>>>();
+        .collect()
+}
+
+fn render_structured(program: &str, arguments: &[OsString], status: u8, text: &str) {
+    use super::local_snapshot::scoped::State;
+    let arguments = utf8_arguments(arguments);
     let mut report = super::interpretation::analyze(
         program,
         i32::from(status),
@@ -216,6 +219,84 @@ fn render_structured(program: &str, arguments: &[OsString], status: u8, text: &s
     }
 }
 
+fn terminal_width() -> usize {
+    use std::os::fd::AsRawFd;
+    let stderr = io::stderr();
+    if stderr.is_terminal() {
+        let mut size = std::mem::MaybeUninit::<libc::winsize>::uninit();
+        // SAFETY: TIOCGWINSZ writes a winsize to the supplied pointer on success.
+        if unsafe { libc::ioctl(stderr.as_raw_fd(), libc::TIOCGWINSZ, size.as_mut_ptr()) } == 0 {
+            let columns = usize::from(unsafe { size.assume_init() }.ws_col);
+            if columns != 0 {
+                return columns;
+            }
+        }
+    }
+    usize::MAX
+}
+
+fn human_line(prefix: &str, message: &str, width: usize) {
+    let mut row = prefix.to_owned();
+    let mut has_word = false;
+    for word in message.split_whitespace() {
+        if has_word && row.chars().count() + word.chars().count() + 1 > width {
+            line(&row);
+            row.clear();
+            row.push_str("  ");
+        }
+        if !row.ends_with(' ') {
+            row.push(' ');
+        }
+        row.push_str(word);
+        has_word = true;
+    }
+    line(&row);
+}
+
+fn render_model_free(program: &str, arguments: &[OsString], status: u8, text: &str) {
+    let arguments = utf8_arguments(arguments);
+    let report = super::interpretation::analyze(
+        program,
+        i32::from(status),
+        text,
+        true,
+        arguments.as_deref().unwrap_or_default(),
+    );
+    if report.reason == "expected_non_match" {
+        return;
+    }
+    let width = terminal_width();
+    let (symptom, check) = match report.diagnostic.as_deref() {
+        Some("filesystem.path_missing") => (
+            "The command could not locate the requested path or one of its parent directories.",
+            Some("Verify the working directory, path spelling, parent directories, and any symbolic link targets."),
+        ),
+        Some("git.repository_missing") => (
+            "Git could not find a repository from the requested directory.",
+            Some("Verify the current directory or the directory supplied with Git's -C option. Run git status from the intended repository."),
+        ),
+        Some("python.module_missing") => (
+            "The selected Python interpreter reported that a module was unavailable.",
+            Some("Verify the active virtual environment. Pass -c 'import sys; print(sys.executable)' to the same Python command to check its interpreter."),
+        ),
+        _ => {
+            let Some(symptom) = report.symptom else {
+                human_line(
+                    "TermSense: ",
+                    "Insufficient evidence to explain this failure.",
+                    width,
+                );
+                return;
+            };
+            (symptom, report.verification_requirement)
+        }
+    };
+    human_line("TermSense: ", symptom, width);
+    if let Some(check) = check {
+        human_line("  Check: ", check, width);
+    }
+}
+
 fn render(program: &str, arguments: &[OsString], status: u8, capture: Capture) {
     if !capture.complete {
         line("TermSense: incomplete stderr; diagnosis withheld.");
@@ -231,6 +312,12 @@ fn render(program: &str, arguments: &[OsString], status: u8, capture: Capture) {
     };
     let text = visible.as_ref();
     let advanced = std::env::var("TERMSENSE_EXPERIMENTAL").as_deref() == Ok("1");
+    if std::env::var("TERMSENSE_AUTO_DIAGNOSIS").as_deref() == Ok("1")
+        || (!advanced && program == "ls")
+    {
+        render_model_free(program, arguments, status, text);
+        return;
+    }
     if advanced && std::env::var("TERMSENSE_INTERPRET").as_deref() == Ok("1") {
         render_structured(program, arguments, status, text);
         return;

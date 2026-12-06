@@ -63,6 +63,79 @@ fn missing_path_uses_existing_knowledge_retrieval() {
 }
 
 #[test]
+fn explicit_ls_explains_missing_path_without_repeating_the_operand() {
+    let path = "/proc/self/termsense-private-directory-f908";
+    let native = Command::new("ls")
+        .env("LC_ALL", "C")
+        .arg(path)
+        .output()
+        .unwrap();
+    let captured = Command::new(env!("CARGO_BIN_EXE_termsense"))
+        .env("LC_ALL", "C")
+        .env_remove("TERMSENSE_EXPERIMENTAL")
+        .args(["run", "--", "ls", path])
+        .output()
+        .unwrap();
+    assert_eq!(captured.status, native.status);
+    assert_eq!(captured.stdout, native.stdout);
+    let added = captured
+        .stderr
+        .strip_prefix(native.stderr.as_slice())
+        .unwrap();
+    let diagnosis = std::str::from_utf8(added).unwrap();
+    assert!(
+        diagnosis.contains("could not locate the requested path"),
+        "{diagnosis}"
+    );
+    assert!(diagnosis.contains("working directory"), "{diagnosis}");
+    assert!(!diagnosis.contains(path));
+    assert!(!diagnosis.contains("filesystem.path_missing"));
+}
+
+#[test]
+fn automatic_diagnostics_ignore_ambient_context_and_experimental_flags() {
+    let root = std::env::temp_dir().join(format!("termsense-auto-context-{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    let path = root.join("missing-device");
+    let tool = root.join("lsblk");
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::write(
+        &tool,
+        "#!/bin/sh\nprintf 'lsblk: %s: not a block device\\n' \"$1\" >&2\nexit 32\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let invoke = |automatic: bool| {
+        Command::new(env!("CARGO_BIN_EXE_termsense"))
+            .env(
+                "TERMSENSE_AUTO_DIAGNOSIS",
+                if automatic { "1" } else { "0" },
+            )
+            .env("TERMSENSE_EXPERIMENTAL", "1")
+            .env("TERMSENSE_INTERPRET", "1")
+            .env("TERMSENSE_CONTEXT_ROOT", &root)
+            .args(["run", "--"])
+            .arg(&tool)
+            .arg(&path)
+            .output()
+            .unwrap()
+    };
+    let automatic = invoke(true);
+    assert_eq!(automatic.status.code(), Some(32));
+    let text = stderr(&automatic);
+    assert!(
+        text.contains("TermSense: The storage inventory rejected"),
+        "{text}"
+    );
+    assert!(!text.contains("Current local observation"), "{text}");
+    assert!(!text.contains("storage.device_missing"), "{text}");
+    let explicit = invoke(false);
+    std::fs::remove_dir_all(root).unwrap();
+    assert_eq!(explicit.status.code(), Some(32));
+    assert!(stderr(&explicit).contains("Current local observation: the operand is absent"));
+}
+
+#[test]
 fn expected_grep_nonmatch_is_quiet() {
     let output = run(&["/bin/grep", "missing", "/dev/null"]);
     assert_eq!(output.status.code(), Some(1));
@@ -193,6 +266,7 @@ fn quiet_mode_preserves_native_error_without_diagnostic_output() {
 fn forced_color_is_limited_to_termsense_output() {
     let output = Command::new(env!("CARGO_BIN_EXE_termsense"))
         .env("TERMSENSE_COLOR", "always")
+        .env_remove("NO_COLOR")
         .args([
             "run",
             "--",
@@ -288,7 +362,7 @@ fn missing_path_has_read_only_current_state_observation() {
 #[test]
 fn no_color_disables_automatic_ansi() {
     let output = Command::new(env!("CARGO_BIN_EXE_termsense"))
-        .env("TERMSENSE_COLOR", "auto")
+        .env("TERMSENSE_COLOR", "always")
         .env("NO_COLOR", "1")
         .args([
             "run",

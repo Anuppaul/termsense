@@ -4,9 +4,9 @@
 
 - Replace interactive autocomplete with offline-first terminal diagnosis and explicit command capture.
 - Add evidence-ranked symptom reports, manual diagnostic plans, source-attributed web research, and reviewed local solution memory.
-- Add opt-in Bash, Zsh, and Fish adapters, terminal passthrough, and signal-preserving capture.
+- Add package-managed interactive startup for stock Debian/Ubuntu Bash and Fish, an optional system-wide Zsh include, terminal passthrough, and signal-preserving capture.
 - Ship adapters with installer and release packages. Preserve one previous source-installed binary for manual rollback.
-- Add opt-in, model-free structured diagnosis with explicitly authorized contextual inspection, abstention, and manual verification. The frozen controlled evaluation identified 68/68 known cases and accepted 0/63 unknown cases across 25 families and 12 domains. Independent field accuracy remains unmeasured.
+- Enable model-free structured diagnosis for supported automatically captured failures, with separate authorization for contextual inspection, abstention, and manual verification. The frozen controlled evaluation identified 68/68 known cases and accepted 0/63 unknown cases across 25 families and 12 domains. Independent field accuracy remains unmeasured.
 - Retain experimental native model inference and digest-pinned V2 OOD calibration for research. The primary Linux amd64 artifacts ship without a model.
 - Normalize Debian and portable package metadata for reproducible builds of the release archives.
 

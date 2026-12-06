@@ -126,6 +126,137 @@ fn supported_git_and_wget_formats_use_structured_assertions() {
 }
 
 #[test]
+fn filesystem_diagnostics_require_program_owned_operations() {
+    for (program, status, text, label, identifier) in [
+        (
+            "ls",
+            "2",
+            "ls: cannot access 'relative/item': No such file or directory",
+            Some("filesystem.path_missing"),
+            "ENOENT",
+        ),
+        (
+            "cat",
+            "1",
+            "/usr/bin/cat: relative/item: Permission denied",
+            Some("system.permission_denied"),
+            "EACCES",
+        ),
+        (
+            "stat",
+            "1",
+            "stat: cannot statx 'relative/item': Not a directory",
+            Some("filesystem.not_directory"),
+            "ENOTDIR",
+        ),
+        (
+            "head",
+            "1",
+            "head: cannot open 'relative/item' for reading: No such file or directory",
+            Some("filesystem.path_missing"),
+            "ENOENT",
+        ),
+        (
+            "tail",
+            "1",
+            "tail: error reading 'relative/item': Is a directory",
+            Some("filesystem.is_directory"),
+            "EISDIR",
+        ),
+        (
+            "ls",
+            "2",
+            "ls: cannot access 'relative/item': Too many levels of symbolic links",
+            Some("filesystem.symlink_loop"),
+            "ELOOP",
+        ),
+        (
+            "ls",
+            "2",
+            "ls: cannot access 'relative/item': Operation not supported",
+            None,
+            "EOPNOTSUPP",
+        ),
+        (
+            "head",
+            "1",
+            "head: invalid number of lines: 'bad-count'",
+            None,
+            "invalid_filesystem_argument",
+        ),
+    ] {
+        let report = interpret(program, status, text, &[]);
+        assert_eq!(report["diagnostic"].as_str(), label, "{program}: {report}");
+        assert_eq!(
+            report["observations"][0]["identifier"], identifier,
+            "{program}: {report}"
+        );
+        assert_eq!(report["cause_confirmed"], false, "{program}: {report}");
+        assert!(!report.to_string().contains("relative/item"));
+    }
+
+    for text in [
+        "ls: trace: No such file or directory",
+        "/usr/bin/cat: cannot access 'relative/item': No such file or directory",
+        "No such file or directory",
+        "ls: cannot access 'first': No such file or directory\nls: cannot access 'second': Permission denied",
+    ] {
+        let report = interpret("ls", "2", text, &[]);
+        assert!(report["diagnostic"].is_null(), "{report}");
+    }
+}
+
+#[test]
+fn uutils_ls_diagnostics_agree_with_their_os_error_fields() {
+    for (text, expected, identifier) in [
+        (
+            "ls: cannot open file 'private/file': Permission denied",
+            "system.permission_denied",
+            "EACCES",
+        ),
+        (
+            r#"ls: unknown io error: 'private/file', 'Os { code: 40, kind: FilesystemLoop, message: "Too many levels of symbolic links" }'"#,
+            "filesystem.symlink_loop",
+            "ELOOP",
+        ),
+        (
+            r#"ls: unknown io error: "private/file', 'tail", 'Os { code: 40, kind: FilesystemLoop, message: "Too many levels of symbolic links" }'"#,
+            "filesystem.symlink_loop",
+            "ELOOP",
+        ),
+        (
+            r#"ls: unknown io error: 'private/file', 'Os { code: 36, kind: InvalidFilename, message: "File name too long" }'"#,
+            "filesystem.name_too_long",
+            "ENAMETOOLONG",
+        ),
+    ] {
+        let report = interpret("ls", "2", text, &[]);
+        assert_eq!(report["diagnostic"], expected, "{report}");
+        assert_eq!(
+            report["observations"][0]["identifier"], identifier,
+            "{report}"
+        );
+        assert_eq!(report["cause_confirmed"], false);
+        assert!(!report.to_string().contains("private/file"));
+    }
+
+    for text in [
+        r#"ls: unknown io error: 'private/file', 'Os { code: 40, kind: InvalidFilename, message: "File name too long" }'"#,
+        r#"ls: unknown io error: 'private/file', 'Os { code: 36, kind: InvalidFilename, message: "Too many levels of symbolic links" }'"#,
+        r#"ls: unknown io error: 'private/file', 'Os { code: 36, kind: InvalidFilename, message: "File name too long" }' extra"#,
+        r#"ls: unknown io error: '', 'Os { code: 40, kind: FilesystemLoop, message: "Too many levels of symbolic links" }'"#,
+        r#"ls: unknown io error: 'private/file', 'unrelated', 'Os { code: 40, kind: FilesystemLoop, message: "Too many levels of symbolic links" }'"#,
+    ] {
+        let report = interpret("ls", "2", text, &[]);
+        assert!(report["diagnostic"].is_null(), "{report}");
+        assert!(!report.to_string().contains("private/file"));
+        let mixed = format!("ls: cannot access 'other/file': No such file or directory\n{text}");
+        let report = interpret("ls", "2", &mixed, &[]);
+        assert!(report["diagnostic"].is_null(), "{report}");
+    }
+}
+
+#[test]
 fn reviewed_local_state_and_optional_models_are_explicit() {
     let invalid = Command::new(env!("CARGO_BIN_EXE_termsense"))
         .args(["interpret", "python3", "--status", "1", "--embedded"])

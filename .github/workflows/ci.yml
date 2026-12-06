@@ -41,6 +41,8 @@ jobs:
         run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s benchmarks/diagnosis
       - name: Verify embedded model build and identity
         run: TERMSENSE_TEST_PACKAGE_OUTPUT="$PWD/target/embedded-test-package" bash tests/embedded_model.sh
+      - name: Stage primary Debian package for lifecycle verification
+        run: bash scripts/package-deb.sh --skip-build --output target/primary-test-package
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: termsense-linux
@@ -53,9 +55,43 @@ jobs:
           if-no-files-found: error
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
+          name: termsense-primary-test-package
+          path: target/primary-test-package/*.deb
+          if-no-files-found: error
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
           name: termsense-embedded-test-package
           path: target/embedded-test-package/*.deb
           if-no-files-found: error
+  install-automatic:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      matrix:
+        image: ['ubuntu:24.04', 'debian:12']
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a896c90dbdf5c8093 # v4
+        with:
+          name: termsense-primary-test-package
+          path: package
+      - name: Verify installed shell integration in fresh offline PTYs
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          docker build -t termsense-shell-lifecycle - <<EOF
+          FROM $IMAGE
+          RUN apt-get update && apt-get install -y --no-install-recommends bash-completion zsh fish git python3 command-not-found
+          EOF
+          packages=(package/*.deb)
+          test "${#packages[@]}" = 1
+          docker run --rm --network none \
+            -e TERMSENSE_PTY_ACCEPTANCE=/tests/automatic_package_pty.py \
+            -v "$PWD/tests:/tests:ro" -v "$PWD/${packages[0]}:/package.deb:ro" \
+            termsense-shell-lifecycle bash /tests/packaged_shell_lifecycle.sh /package.deb
   install-embedded:
     needs: build
     runs-on: ubuntu-latest

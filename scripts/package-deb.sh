@@ -114,6 +114,8 @@ stage="$(mktemp -d)"
 trap 'rm -rf -- "$stage"' EXIT
 
 mkdir -p "$stage/DEBIAN" "$stage/usr/bin" "$stage/usr/share/doc/termsense" "$stage/usr/share/termsense"
+mkdir -p "$stage/etc/profile.d" "$stage/etc/bash_completion.d" "$stage/usr/share/fish/vendor_conf.d"
+chmod 0755 "$stage"
 
 install -m 0755 "$binary" "$stage/usr/bin/termsense"
 install -m 0644 README.md "$stage/usr/share/doc/termsense/README.md"
@@ -122,12 +124,22 @@ install -m 0644 LICENSE "$stage/usr/share/doc/termsense/copyright"
 for shell in bash zsh fish; do
   install -m 0644 "scripts/terminal-integration.$shell" "$stage/usr/share/termsense/terminal-integration.$shell"
 done
-deb_version=${version/-/\~}
+install -m 0644 scripts/shell-startup/termsense.bash "$stage/usr/share/termsense/startup.bash"
+install -m 0644 scripts/shell-startup/termsense.zsh "$stage/usr/share/termsense/startup.zsh"
+install -m 0644 scripts/shell-startup/termsense.fish "$stage/usr/share/fish/vendor_conf.d/termsense.fish"
+# dpkg owns both entry points, so removal needs no edits to another package's conffiles.
+ln -s /usr/share/termsense/startup.bash "$stage/etc/profile.d/termsense.sh"
+ln -s /usr/share/termsense/startup.bash "$stage/etc/bash_completion.d/termsense"
+# The zero-configuration candidate supersedes the previously staged Debian package.
+deb_version=${version/-/\~}-1
 glibc=$(readelf --version-info "$binary" | awk '
   { while (match($0, /GLIBC_[0-9]+(\.[0-9]+)+/)) {
     print substr($0,RSTART+6,RLENGTH-6); $0=substr($0,RSTART+RLENGTH)
   } }
 ' | sort -Vu | tail -n 1)
+depends=bash-completion
+if [[ -n "$glibc" ]]; then depends="libc6 (>= $glibc), $depends"; fi
+installed_bytes=$(find "$stage" \( -type f -o -type l \) -printf '%s\n' | awk '{ total += $1 } END { print total }')
 
 cat > "$stage/DEBIAN/control" <<EOF
 Package: termsense
@@ -136,12 +148,14 @@ Section: utils
 Priority: optional
 Architecture: $deb_arch
 Maintainer: TermSense Contributors
+Depends: $depends
+Installed-Size: $(( (installed_bytes + 1023) / 1024 ))
 Description: Offline terminal error diagnosis for Linux
  TermSense diagnoses command failures locally and offers manual checks.
- Shell integration and contextual inspection are opt-in.
+ Automatically integrates with supported interactive Bash and Fish sessions.
+ Includes a Zsh loader for site configuration. Contextual inspection is opt-in.
 Homepage: https://github.com/Anuppaul/termsense
 EOF
-if [[ -n "$glibc" ]]; then printf 'Depends: libc6 (>= %s)\n' "$glibc" >> "$stage/DEBIAN/control"; fi
 
 mkdir -p "$output_dir"
 artifact="$output_dir/termsense_${version}_${deb_arch}.deb"

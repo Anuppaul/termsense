@@ -3,17 +3,32 @@
 | Area | Candidate coverage |
 | --- | --- |
 | Linux amd64 | Native executable and portable archive |
-| Debian 12 and Ubuntu 24.04 (amd64) | Offline Debian package installation, execution, and purge |
+| Debian 12, Ubuntu 24.04 and Ubuntu 26.04 (amd64) | Offline Debian package installation, execution, and purge |
 | Fedora 43 and Arch Linux (amd64) | Offline portable runtime smoke tests |
-| Bash 5+, Zsh, Fish | Opt-in adapters with explicit external-command capture |
+| Bash 5+, Fish 3.x/4.x | Package-managed interactive startup on verified distro configurations |
+| Zsh 5.9 | Automatic after a guarded system-wide include |
 | Other architectures and distributions | Outside this candidate's verified coverage |
 
 The Debian package declares the executable's minimum glibc version. The portable executable has the same glibc requirement. Normal operation requires no Python, network access, model, or background service. Run `termsense doctor` on the target system for local compatibility information.
 
-## Shell behavior
+## Shell startup
 
-Source the matching adapter and run `termsense_enable /absolute/path/to/termsense`. Run an external command with `termsense_run PROGRAM ARGS`, and use `termsense_disable` to disable integration. Zsh offers opt-in `termsense_watch_missing` while preserving an existing command-not-found handler. Bash also offers opt-in watchers for common file utilities and some failed directory changes.
+The Debian package owns a Bash login profile hook, a Bash completion compatibility hook, and a Fish vendor configuration file. Default desktop-style interactive Bash and Fish start automatically. Bash configurations that skip the system login profile and bash-completion need their own include of `/usr/share/termsense/startup.bash`.
 
-Native stdout and stderr are forwarded and the runner preserves command status and signal termination. Diagnostic lines go to stderr. Use `termsense run --passthrough -- PROGRAM ARGS` when an interactive program requires direct access to all terminal descriptors. Incomplete output, unsuitable terminal controls, or ambiguous evidence can withhold a diagnosis. Bash pipeline notices are opt-in with `TERMSENSE_PIPELINE_NOTICE=always` and have stage status without stderr evidence.
+Stock Debian and Ubuntu Zsh have no vendor startup drop-in. An administrator can add this guarded line to `/etc/zsh/zshrc` once:
+
+```zsh
+[[ -r /usr/share/termsense/startup.zsh ]] && source /usr/share/termsense/startup.zsh
+```
+
+The package leaves distro and personal startup files alone. The guarded include remains harmless after purge. For portable or source installation, source the appropriate adapter and call `termsense_auto_start /absolute/path/to/termsense` in interactive startup. Use `termsense_disable` to remove this session's integration or `command PROGRAM ARGS` to bypass a wrapper once. Explicit `termsense run -- PROGRAM ARGS` remains available.
+
+## Supported capture
+
+Automatic capture recognizes the Git `status`, `status --short`, and `rev-parse HEAD` forms, including common preceding global options such as `-C`. It captures simple one-module Python imports, selected single-operand filesystem commands, and absolute-path `cd` failures. Bash additionally supports narrow APT, Cargo, Docker and systemd forms. Package-manager mutations, arbitrary Python and Node programs, interactive applications, unsupported option shapes, and most shell builtins run natively.
+
+The adapters keep commands native in scripts and bypass capture for pipelines, redirected descriptors, background jobs, and substitutions. Fish external capture runs only for standalone commands typed at the live prompt. An existing alias or function takes precedence. The stock Ubuntu Bash command-not-found handler supplies its normal output and status before TermSense adds its check. Non-stock Bash and existing Zsh handlers are left in charge. Fish composes supported vendor handlers and leaves customized handlers alone. Automatic diagnostics recognize supported error text formats and can abstain for other formats or locales.
+
+Native stdout and stderr are forwarded and the runner preserves command status and signal termination. Diagnostic lines go to stderr. Use `termsense run --passthrough -- PROGRAM ARGS` when an interactive program requires direct access to all terminal descriptors. Incomplete output, unsuitable terminal controls, or ambiguous evidence can withhold a diagnosis. Automatic activation adds no prompt status notices. The legacy manual Bash adapter still offers opt-in pipeline status notices.
 
 See the [README](../README.md) for installation, scoped inspection, and removal. For a compatibility report, include the version, distribution, shell, and a sanitized command and doctor result.

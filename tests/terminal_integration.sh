@@ -120,7 +120,8 @@ else
     cat "$tmp/err3" >&2
     exit "$rc"
 fi
-test "$(grep -c 'filesystem.path_missing (not confirmed)' "$tmp/err3")" -eq 7
+test "$(grep -c 'filesystem.path_missing (not confirmed)' "$tmp/err3")" -eq 6
+grep -Fq 'TermSense: The command could not locate the requested path' "$tmp/err3"
 grep -Fq 'shell.command_not_found (not confirmed)' "$tmp/err3"
 
 HISTFILE=/dev/null TERMSENSE_COLOR=never bash --noprofile --norc -ic '

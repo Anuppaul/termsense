@@ -10,6 +10,8 @@ for script in scripts/*.sh tests/*.sh; do
 done
 bash -n scripts/terminal-integration.bash
 bash tests/terminal_integration.sh
+bash tests/automatic_bash.sh
 bash tests/native_shell_integration.sh
+bash tests/automatic_zsh_fish.sh
 bash tests/diagnostic_install.sh
 printf '%s\n' 'TermSense local checks: PASS'

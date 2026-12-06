@@ -22,7 +22,7 @@ pub(super) enum Format {
 #[derive(Serialize)]
 pub(super) struct Observation {
     pub(super) line: usize,
-    format: Format,
+    pub(super) format: Format,
     pub(super) identifier: String,
     pub(super) diagnostic: Option<&'static str>,
 }
@@ -318,6 +318,111 @@ fn errno_suffix(line: &str, format: Format) -> Option<Parsed<'_>> {
     Some(known(format, code, diagnostic))
 }
 
+pub(super) fn filesystem_reader(program: &str) -> bool {
+    matches!(program, "ls" | "cat" | "stat" | "head" | "tail")
+}
+
+fn filesystem<'a>(program: &str, status: i32, line: &'a str) -> Option<Parsed<'a>> {
+    use Format::OsFailure;
+    if !matches!((program, status), ("ls", 1 | 2) | (_, 1)) {
+        return None;
+    }
+    let (source, owned) = line.split_once(": ")?;
+    let source_name = if source.starts_with('/') {
+        std::path::Path::new(source).file_name()?.to_str()?
+    } else {
+        source
+    };
+    if source_name != program {
+        return None;
+    }
+    if program == "ls" {
+        if let Some(error) = owned.strip_prefix("unknown io error: ") {
+            return Some(ls_io_error(error));
+        }
+    }
+    if let Some(parsed) = filesystem_errno(program, owned) {
+        return Some(parsed);
+    }
+    (owned == "missing operand"
+        || [
+            "extra operand ",
+            "invalid argument ",
+            "invalid option ",
+            "unrecognized option ",
+            "invalid number of lines: ",
+            "invalid number of bytes: ",
+        ]
+        .iter()
+        .any(|prefix| owned.starts_with(prefix)))
+    .then_some((OsFailure, "invalid_filesystem_argument", None))
+}
+
+fn quoted_ls_operand(operand: &str) -> bool {
+    if let Some(path) = operand
+        .strip_prefix('\'')
+        .and_then(|text| text.strip_suffix('\''))
+    {
+        return !path.is_empty() && path.split("'\\''").all(|part| !part.contains('\''));
+    }
+    operand
+        .strip_prefix('"')
+        .and_then(|text| text.strip_suffix('"'))
+        .is_some_and(|path| !path.is_empty() && !path.contains('"'))
+}
+
+fn ls_io_error(error: &str) -> Parsed<'static> {
+    use Format::OsFailure;
+    let record = error
+        .rsplit_once(", '")
+        .filter(|(operand, _)| quoted_ls_operand(operand))
+        .map(|(_, record)| record);
+    // uutils prints a Rust OS error record for these failures. The Linux
+    // errno, Rust kind and native message must agree before it is classified.
+    match record {
+        Some(
+            r#"Os { code: 40, kind: FilesystemLoop, message: "Too many levels of symbolic links" }'"#,
+        ) => known(OsFailure, "ELOOP", "filesystem.symlink_loop"),
+        Some(r#"Os { code: 36, kind: InvalidFilename, message: "File name too long" }'"#) => {
+            known(OsFailure, "ENAMETOOLONG", "filesystem.name_too_long")
+        }
+        _ => (OsFailure, "unmapped_ls_io_error", None),
+    }
+}
+
+fn filesystem_errno<'a>(program: &str, owned: &'a str) -> Option<Parsed<'a>> {
+    use Format::OsFailure;
+    let (operation, message) = owned.rsplit_once(": ")?;
+    let operand = match program {
+        "ls" => operation
+            .strip_prefix("cannot access ")
+            .or_else(|| operation.strip_prefix("cannot open directory "))
+            .or_else(|| {
+                operation
+                    .strip_prefix("cannot open file ")
+                    .filter(|operand| quoted_ls_operand(operand))
+            })?,
+        "stat" => operation
+            .strip_prefix("cannot stat ")
+            .or_else(|| operation.strip_prefix("cannot statx "))?,
+        "head" | "tail" => operation
+            .strip_prefix("cannot open ")
+            .and_then(|part| part.strip_suffix(" for reading"))
+            .or_else(|| operation.strip_prefix("error reading from "))
+            .or_else(|| operation.strip_prefix("error reading "))?,
+        "cat" => operation,
+        _ => return None,
+    };
+    if operand.is_empty() {
+        return None;
+    }
+    match message {
+        "Invalid argument" => Some((OsFailure, "EINVAL", None)),
+        "Operation not supported" => Some((OsFailure, "EOPNOTSUPP", None)),
+        _ => errno_suffix(owned, OsFailure),
+    }
+}
+
 pub(super) fn severed_unit_name(line: &str) -> Option<&str> {
     let command = line.strip_prefix("Failed to ")?;
     let (verb, tail) = command.split_once(" unit, file ")?;
@@ -581,8 +686,7 @@ fn tool<'a>(program: &str, line: &'a str) -> Option<Parsed<'a>> {
         "blkid" if owned.ends_with(": no filesystem signature detected") => {
             Some((StorageDiagnostic, "no_filesystem_signature", None))
         }
-        "cat" | "stat" | "head" | "tail" | "mkdir" | "ln" | "cp" | "dd" | "mv" | "mount"
-        | "umount" => errno_suffix(line, OsFailure),
+        "mkdir" | "ln" | "cp" | "dd" | "mv" | "mount" | "umount" => errno_suffix(line, OsFailure),
         _ => None,
     }
 }
@@ -640,6 +744,7 @@ fn parse<'a>(
         "systemctl" => systemd(line),
         "apt" | "apt-get" => apt(line),
         "bash" => shell(line),
+        reader if filesystem_reader(reader) => filesystem(reader, status, line),
         "docker" if line.starts_with("Cannot connect to the Docker daemon at ") => Some(known(
             Format::ContainerDiagnostic,
             "daemon_socket",

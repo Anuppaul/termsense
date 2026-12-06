@@ -34,7 +34,7 @@ Please remove passwords, access tokens, private SSH material, personal paths, an
 ## Diagnostic privacy and trust boundaries
 
 - Default diagnosis is local. It has no telemetry or required network access.
-- Command capture forwards native outputs and uses bounded stderr evidence. Shell integration requires explicit enablement. Interactive passthrough keeps direct terminal descriptors.
+- Command capture forwards native outputs and uses bounded stderr evidence. Package-managed interactive startup enables only narrow command shapes and leaves ordinary shell scripts alone. Automatic capture does not authorize metadata inspection, probes, or network access. Interactive passthrough keeps direct terminal descriptors.
 - Supported contextual metadata inspection requires an explicit root. Treat local observations as current evidence and diagnostic hypotheses as unconfirmed. Repairs are manual.
 - Optional web research transmits a public query only after the user approves that exact text. Use `troubleshoot --local` to keep the workflow offline.
 - Reviewed memory is stored at a user-chosen local path. Use a private directory and sanitize notes before saving or sharing them.

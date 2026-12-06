@@ -438,6 +438,11 @@ pub fn analyze(
         return report;
     }
     if report.observations.is_empty() {
+        if diagnostic_formats::filesystem_reader(program) {
+            // These readers have explicit, program-owned formats. A loose
+            // message alone cannot establish which operation failed.
+            return report;
+        }
         let fallback = evidence_analysis::analyze(program, status, &extracted.text, true);
         report.reason = fallback.reason;
         let core = fallback.production.as_ref();
@@ -509,12 +514,32 @@ pub fn analyze(
                     report.verification_requirement =
                         Some("Review the named unit definition and the requested operation.");
                 }
+                "invalid_filesystem_argument" | "EINVAL" => {
+                    report.symptom = Some("The command reported an invalid argument.");
+                    report.verification_requirement = Some(
+                        "Check the option syntax and operand type in the installed command's help.",
+                    );
+                }
+                "EOPNOTSUPP" => {
+                    report.symptom =
+                        Some("The command reported that this operation is unsupported.");
+                    report.verification_requirement = Some(
+                        "Check whether the file type and filesystem support the requested operation.",
+                    );
+                }
                 _ => {}
             }
         }
         return report;
     };
-    if !draft_knowledge::entry_for(label).is_some_and(|entry| entry.programs.contains(&program)) {
+    let owned_filesystem_failure = diagnostic_formats::filesystem_reader(program)
+        && report
+            .observations
+            .iter()
+            .all(|observation| matches!(observation.format, diagnostic_formats::Format::OsFailure));
+    if !draft_knowledge::entry_for(label)
+        .is_some_and(|entry| owned_filesystem_failure || entry.programs.contains(&program))
+    {
         report.reason = "outside_executable_scope";
         return report;
     }
