@@ -17,6 +17,21 @@ Supply one `--arg=<value>` per recorded argument when it is available. Arguments
 
 The command is experimental and separate from terminal capture and production diagnosis. The verification requirement is a manual inspection description. The command runs no subprocess, network request, or repair.
 
+### Authorize a current metadata observation
+
+Add `--context-root /absolute/directory` to authorize a check for the unresolved operand named in both stderr and the recorded arguments. The CLI accepts one absolute `lsblk` operand under the nominated directory, or one named unit from a supported `systemctl --root` unit-file operation using that same root. Unit inspection is limited to the root's `etc/systemd/system` tree and checks the nominated link and its in-root target. Storage checks distinguish a missing operand from a regular file, a block device, other file types and inconclusive access. Context can support a diagnosis or contradict a missing-resource hypothesis.
+
+The check uses descriptor-based Linux metadata operations and does not read file contents. Root authorization rejects the filesystem root, symlink ancestors and ambiguous operands. Scoped lookups disallow mount crossings and magic links. Storage lookups also disallow symbolic links. On a kernel where the scoped API is unavailable, the local observation is inconclusive. Filesystem metadata operations have no guaranteed wall-clock deadline. The report sets `local_observation.historical` to false and retains the unverified cause status. [Linux scoped resolution](https://man7.org/linux/man-pages/man2/openat2.2.html)
+
+Use the same path through the shell adapters or explicit command capture:
+
+```sh
+TERMSENSE_EXPERIMENTAL=1 TERMSENSE_INTERPRET=1 TERMSENSE_CONTEXT_ROOT=/dev \
+  termsense run -- lsblk /dev/example-absent
+```
+
+Omit `TERMSENSE_CONTEXT_ROOT` for stderr-only interpretation. This explicit experimental mode prints the symptom, possible diagnosis, current scoped observation and manual verification after preserving the native failure output. The ordinary capture path, successful-command silence, passthrough and signal handling keep their existing behavior.
+
 ## Offline evidence explanations
 
 Run the explicit development command with the failed executable name, exit status, and bounded stderr:

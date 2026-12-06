@@ -1,5 +1,6 @@
 //! Explicit local diagnostic snapshot; no subprocesses, networking or repairs.
 //! Existing bounded metadata readers are reused; filesystem I/O has no hard deadline.
+pub(crate) mod scoped;
 use super::{reasoning, runtime_context, software_context, system_context};
 use serde::Serialize;
 use serde_json::Value;

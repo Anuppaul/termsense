@@ -318,8 +318,46 @@ fn errno_suffix(line: &str, format: Format) -> Option<Parsed<'_>> {
     Some(known(format, code, diagnostic))
 }
 
+pub(super) fn severed_unit_name(line: &str) -> Option<&str> {
+    let command = line.strip_prefix("Failed to ")?;
+    let (verb, tail) = command.split_once(" unit, file ")?;
+    if !matches!(verb, "enable" | "disable" | "reenable" | "preset") {
+        return None;
+    }
+    let name = tail.strip_suffix(": Link has been severed")?;
+    name.strip_prefix('"')?.strip_suffix('"')
+}
+
+pub(super) fn non_block_operand(line: &str) -> Option<&str> {
+    line.strip_prefix("lsblk: ")?
+        .strip_suffix(": not a block device")
+}
+
 fn systemd(line: &str) -> Option<Parsed<'_>> {
     use Format::SystemdDiagnostic;
+    if severed_unit_name(line).is_some() {
+        return Some((SystemdDiagnostic, "severed_unit_link", None));
+    }
+    if line.starts_with("Failed to get unit file state for ")
+        && line.ends_with(": No such file or directory")
+    {
+        return Some(known(
+            SystemdDiagnostic,
+            "unit_lookup",
+            "systemd.unit_missing",
+        ));
+    }
+    if line.starts_with("Failed to ")
+        && (line.ends_with("Bad message") || line.ends_with("Invalid argument"))
+    {
+        return Some((SystemdDiagnostic, "invalid_unit_metadata_or_request", None));
+    }
+    if line.starts_with("Failed to ")
+        && line.contains("unit")
+        && line.ends_with(": Permission denied")
+    {
+        return Some((SystemdDiagnostic, "unit_permission_denied", None));
+    }
     if line.starts_with("Failed to connect to bus: ")
         || line.starts_with("System has not been booted with systemd as init system")
     {
@@ -330,7 +368,8 @@ fn systemd(line: &str) -> Option<Parsed<'_>> {
         ));
     }
     if (line.starts_with("Failed to enable unit, unit ") && line.ends_with(" does not exist."))
-        || (line.starts_with("Unit ") && line.ends_with(" could not be found."))
+        || (line.starts_with("Unit ")
+            && (line.ends_with(" could not be found.") || line.ends_with(" not found.")))
     {
         return Some(known(
             SystemdDiagnostic,
@@ -351,6 +390,12 @@ fn systemd(line: &str) -> Option<Parsed<'_>> {
             "control_process_exit",
             "systemd.service_failed",
         ));
+    }
+    if line.starts_with("Unit ") && line.ends_with(" has a bad unit file setting.") {
+        return Some((SystemdDiagnostic, "invalid_unit_metadata_or_request", None));
+    }
+    if line.starts_with("Failed to resolve unit ") {
+        return Some((SystemdDiagnostic, "ambiguous_unit_reference", None));
     }
     if line.starts_with("A dependency job for ") && line.contains(" failed.") {
         return Some(known(
@@ -390,13 +435,25 @@ fn shell(line: &str) -> Option<Parsed<'_>> {
     let (_, tail) = line.split_once(": line ")?;
     let (number, message) = tail.split_once(": ")?;
     number.parse::<u32>().ok()?;
+    let expansion = message
+        .rsplit_once(": ")
+        .and_then(|(_, failure)| match failure {
+            "unbound variable" | "parameter null or not set" => Some("unset_variable"),
+            "invalid indirect expansion" => Some("invalid_indirect_expansion"),
+            "invalid variable name" | "invalid variable reference" => {
+                Some("invalid_variable_reference")
+            }
+            "bad substitution" => Some("invalid_substitution"),
+            _ => None,
+        });
+    if let Some(identifier) = expansion {
+        return Some(known(ShellDiagnostic, identifier, "shell.expansion_error"));
+    }
     let diagnostic =
         if message.starts_with("syntax error ") || message.starts_with("unexpected EOF ") {
             Some("shell.syntax_error")
         } else if message.ends_with(": command not found") {
             Some("shell.command_not_found")
-        } else if message.ends_with(": unbound variable") {
-            Some("shell.expansion_error")
         } else if message.ends_with(": not a valid identifier") {
             Some("shell.invalid_identifier")
         } else {
@@ -438,7 +495,7 @@ fn tool<'a>(program: &str, line: &'a str) -> Option<Parsed<'a>> {
                 "storage.device_missing",
             ))
         }
-        "lsblk" if owned.ends_with(": not a block device") => {
+        "lsblk" if non_block_operand(line).is_some() => {
             Some((StorageDiagnostic, "not_block_device", None))
         }
         "modprobe"
@@ -450,6 +507,18 @@ fn tool<'a>(program: &str, line: &'a str) -> Option<Parsed<'a>> {
                 "module_inventory_lookup",
                 "hardware.kernel_module_missing",
             ))
+        }
+        "lsblk" | "blkid" if owned.ends_with(": Permission denied") => {
+            Some((StorageDiagnostic, "device_permission_denied", None))
+        }
+        "lsblk" | "blkid" if owned.ends_with(": Operation not supported") => {
+            Some((StorageDiagnostic, "device_operation_unsupported", None))
+        }
+        "lsblk" | "blkid" if owned.ends_with(": Invalid argument") => {
+            Some((StorageDiagnostic, "invalid_device_reference", None))
+        }
+        "blkid" if owned.ends_with(": no filesystem signature detected") => {
+            Some((StorageDiagnostic, "no_filesystem_signature", None))
         }
         "cat" | "stat" | "head" | "tail" | "mkdir" | "ln" | "cp" | "dd" | "mv" | "mount"
         | "umount" => errno_suffix(line, OsFailure),

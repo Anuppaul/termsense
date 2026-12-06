@@ -144,3 +144,141 @@ fn reviewed_local_state_and_optional_models_are_explicit() {
     assert_eq!(report["subprocesses_executed"], false);
     assert_eq!(report["network_used"], false);
 }
+
+#[test]
+fn shell_and_systemd_expose_precise_error_forms() {
+    let bash = interpret(
+        "bash",
+        "1",
+        "case: line 4: operand: invalid indirect expansion",
+        &[],
+    );
+    assert_eq!(bash["diagnostic"], "shell.expansion_error");
+    assert_eq!(
+        bash["observations"][0]["identifier"],
+        "invalid_indirect_expansion"
+    );
+    let systemd = interpret(
+        "systemctl",
+        "1",
+        "Failed to enable unit, file \"ledger.service\": Link has been severed",
+        &[],
+    );
+    assert!(systemd["diagnostic"].is_null());
+    assert_eq!(
+        systemd["observations"][0]["identifier"],
+        "severed_unit_link"
+    );
+}
+
+#[test]
+fn storage_context_is_scoped_exactly_to_the_asserted_operand() {
+    let root = std::env::temp_dir().join(format!("termsense-scope-storage-{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    let missing = root.join("missing");
+    let input = format!("lsblk: {}: not a block device", missing.display());
+    let arg = format!("--arg={}", missing.display());
+    let scope = root.to_str().unwrap();
+    let report = interpret("lsblk", "32", &input, &[&arg, "--context-root", scope]);
+    assert_eq!(report["diagnostic"], "storage.device_missing");
+    assert_eq!(report["local_observation"]["state"], "absent");
+    assert_eq!(
+        report["symptom"],
+        "The storage inventory rejected the operand as a block device."
+    );
+    assert_eq!(report["missing_evidence"].as_array().unwrap().len(), 1);
+    assert_eq!(report["local_observation"]["historical"], false);
+    assert!(!report.to_string().contains(scope));
+    std::fs::write(&missing, "fixture").unwrap();
+    let report = interpret("lsblk", "32", &input, &[&arg, "--context-root", scope]);
+    assert!(report["diagnostic"].is_null());
+    assert_eq!(report["local_observation"]["state"], "regular_file");
+    assert_eq!(report["cause_confirmed"], false);
+    let report = interpret(
+        "lsblk",
+        "32",
+        "lsblk: /unrelated: not a block device",
+        &[&arg, "--context-root", scope],
+    );
+    assert!(report["local_observation"].is_null());
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn authorized_unit_read_checks_a_dangling_then_resolved_link() {
+    use std::os::unix::fs::symlink;
+    let root = std::env::temp_dir().join(format!("termsense-scope-unit-{}", std::process::id()));
+    let units = root.join("etc/systemd/system");
+    std::fs::create_dir_all(&units).unwrap();
+    symlink("missing.service", units.join("ledger.service")).unwrap();
+    let root_option = format!("--arg=--root={}", root.display());
+    let options = [
+        &root_option,
+        "--arg=enable",
+        "--arg=ledger.service",
+        "--context-root",
+        root.to_str().unwrap(),
+    ];
+    let input = "Failed to enable unit, file \"ledger.service\": Link has been severed";
+    let report = interpret("systemctl", "1", input, &options);
+    assert_eq!(report["diagnostic"], "systemd.unit_missing");
+    assert_eq!(report["local_observation"]["state"], "dangling_unit_link");
+    assert_eq!(report["cause_confirmed"], false);
+    std::fs::write(units.join("missing.service"), "[Unit]\n").unwrap();
+    let report = interpret("systemctl", "1", input, &options);
+    assert!(report["diagnostic"].is_null());
+    assert_eq!(report["local_observation"]["state"], "resolved_unit_link");
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn experimental_run_preserves_streams_and_exit_status() {
+    let binary = env!("CARGO_BIN_EXE_termsense");
+    let invoke = |script| {
+        Command::new(binary)
+            .env("TERMSENSE_EXPERIMENTAL", "1")
+            .env("TERMSENSE_INTERPRET", "1")
+            .args(["run", "--", "bash", "-c", script])
+            .output()
+            .unwrap()
+    };
+    let failed = invoke("printf native; unset absent_pointer; printf '%s' \"${!absent_pointer}\"");
+    assert_eq!(failed.status.code(), Some(1));
+    assert_eq!(failed.stdout, b"native");
+    let stderr = String::from_utf8(failed.stderr).unwrap();
+    assert!(
+        stderr.starts_with("bash: line 1: absent_pointer: invalid indirect expansion\n"),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains("Possible diagnosis: shell.expansion_error (cause unverified)"),
+        "{stderr}"
+    );
+    let clean = invoke("printf native; printf warning >&2; exit 0");
+    assert_eq!(clean.stdout, b"native");
+    assert_eq!(clean.stderr, b"warning");
+}
+
+#[test]
+fn scoped_metadata_rejects_escaping_symlink_ancestors_and_ambiguous_operands() {
+    use std::os::unix::fs::symlink;
+    let root =
+        std::env::temp_dir().join(format!("termsense-scope-boundary-{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    symlink("/", root.join("redirect")).unwrap();
+    let path = root.join("redirect/nonexistent-termsense-fixture");
+    let input = format!("lsblk: {}: not a block device", path.display());
+    let argument = format!("--arg={}", path.display());
+    let scope = root.to_str().unwrap();
+    let report = interpret("lsblk", "32", &input, &[&argument, "--context-root", scope]);
+    assert_eq!(report["local_observation"]["state"], "unavailable");
+    assert!(report["diagnostic"].is_null());
+    let report = interpret(
+        "lsblk",
+        "32",
+        &input,
+        &[&argument, &argument, "--context-root", scope],
+    );
+    assert!(report["local_observation"].is_null());
+    std::fs::remove_dir_all(root).unwrap();
+}

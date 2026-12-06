@@ -16,7 +16,8 @@ HERE = Path(__file__).resolve().parent
 MODULES = ("controlled_fixtures", "controlled_service_fixtures")
 INTELLIGENCE_MODULE = "controlled_intelligence_fixtures"
 SUPPORT_MODULE = "controlled_intelligence_support"
-SUITES = {"original": MODULES, "intelligence": (INTELLIGENCE_MODULE,), "intelligence-support": (SUPPORT_MODULE,)}
+CONTEXT_MODULE = "controlled_context_fixtures"
+SUITES = {"original": MODULES, "intelligence": (INTELLIGENCE_MODULE,), "intelligence-support": (SUPPORT_MODULE,), "context": (CONTEXT_MODULE,)}
 MAX_BATCH_OUTPUT = 4 * 1024 * 1024
 
 
@@ -74,6 +75,14 @@ def assemble(observations, distribution, image_id, kernel=None):
         if "cwd" in case:
             evidence["environment"]["cwd"] = case["cwd"]
         evidence["distribution"] = distribution
+        if "context_root" in case:
+            root = case["context_root"]
+            cwd = case.get("cwd")
+            if (not isinstance(root, str) or not isinstance(cwd, str)
+                    or not Path(root).is_absolute() or root != cwd
+                    or Path(root).parent != Path("/tmp/termsense-fixtures")):
+                raise ValueError(f"Ineligible controlled context root: {case_id}")
+            evidence["context_root"] = root
         row = dict(id=case_id, program=program, text=text, expected=label, split=part,
                    group=group, domain=domain, exit_status=status, provenance="controlled_execution",
                    review_state="fixture_verified", confirmed_cause=True, execution_evidence=evidence)
@@ -94,7 +103,7 @@ def assemble(observations, distribution, image_id, kernel=None):
 
 
 def fixture_functions(module):
-    if module not in (*MODULES, INTELLIGENCE_MODULE, SUPPORT_MODULE):
+    if module not in (*MODULES, INTELLIGENCE_MODULE, SUPPORT_MODULE, CONTEXT_MODULE):
         raise ValueError("Unknown fixture module")
     return importlib.import_module(module).FIXTURES
 
@@ -128,6 +137,7 @@ def collect(image, workers, output, report, suite="original"):
         "original": MODULES,
         "intelligence": (*MODULES, INTELLIGENCE_MODULE),
         "intelligence-support": (*MODULES, INTELLIGENCE_MODULE, SUPPORT_MODULE),
+        "context": (*MODULES, CONTEXT_MODULE),
     }[suite]
     sources = [HERE / (name + ".py") for name in ("controlled_lab", *modules)]
     source_digests = {source.name: hashlib.sha256(source.read_bytes()).hexdigest() for source in sources}

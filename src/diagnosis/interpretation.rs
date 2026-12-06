@@ -1,4 +1,5 @@
 //! Experimental symptom interpretation. Ground truth and repair remain external.
+use super::local_snapshot::scoped::{self, State};
 use super::{
     diagnostic_formats, draft_knowledge, evidence_analysis, expanded_gate, memory, neural,
     neural_ood,
@@ -21,15 +22,16 @@ pub struct Report {
     pub diagnostic: Option<String>,
     pub reason: &'static str,
     observations: Vec<diagnostic_formats::Observation>,
-    symptom: Option<&'static str>,
+    pub(super) symptom: Option<&'static str>,
     hypothesis_source: Option<&'static str>,
     supporting_lines: Vec<usize>,
     contradicting_lines: Vec<usize>,
-    possible_causes: Vec<&'static str>,
+    pub(super) possible_causes: Vec<&'static str>,
     missing_evidence: Vec<&'static str>,
-    verification_requirement: Option<&'static str>,
+    pub(super) verification_requirement: Option<&'static str>,
     reviewed_references: Vec<String>,
     capture_complete: bool,
+    pub(super) local_observation: Option<scoped::Observation>,
     argument_context: Option<&'static str>,
     cause_confirmed: bool,
     production_approved: bool,
@@ -58,6 +60,7 @@ impl Report {
             verification_requirement: None,
             reviewed_references: Vec::new(),
             capture_complete: complete,
+            local_observation: None,
             argument_context: None,
             cause_confirmed: false,
             production_approved: false,
@@ -97,6 +100,80 @@ impl Report {
             self.verification_requirement =
                 Some("Inspect the reported condition in the original execution context.");
         }
+    }
+
+    pub fn inspect_authorized(
+        &mut self,
+        program: &str,
+        stderr: &str,
+        arguments: &[String],
+        root: &Path,
+    ) {
+        // Refine only one specific, unresolved assertion tied to an operand.
+        if self.reason != "unsupported_or_inconsistent_diagnostic" {
+            return;
+        }
+        let [observation] = self.observations.as_slice() else {
+            return;
+        };
+        let Some(line) = stderr.lines().nth(observation.line - 1) else {
+            return;
+        };
+        let evidence_line = observation.line;
+        let result = match (basename(program), observation.identifier.as_str()) {
+            ("lsblk", "not_block_device") => {
+                let Some(operand) = storage_operand(arguments) else {
+                    return;
+                };
+                if diagnostic_formats::non_block_operand(line) != Some(operand) {
+                    return;
+                }
+                scoped::storage(root, operand)
+            }
+            ("systemctl", "severed_unit_link") => {
+                let Some(unit) = systemd_operand(arguments, root) else {
+                    return;
+                };
+                if diagnostic_formats::severed_unit_name(line) != Some(unit) {
+                    return;
+                }
+                scoped::unit(root, unit)
+            }
+            _ => None,
+        };
+        let Some(result) = result else { return };
+        let asserted_symptom = self.symptom;
+        match (result.scope, result.state) {
+            ("block_device_operand", State::Absent) => {
+                self.missing_evidence.clear();
+                self.select("storage.device_missing", "authorized_current_metadata");
+                self.symptom = asserted_symptom;
+                self.reason = "current_metadata_supports_device_absence";
+                self.supporting_lines.push(evidence_line);
+            }
+            ("offline_systemd_unit", State::DanglingUnitLink) => {
+                self.missing_evidence.clear();
+                self.select("systemd.unit_missing", "authorized_current_metadata");
+                self.symptom = asserted_symptom;
+                self.reason = "current_metadata_supports_dangling_unit";
+                self.supporting_lines.push(evidence_line);
+            }
+            (
+                _,
+                State::RegularFile
+                | State::OtherFileType
+                | State::BlockDevice
+                | State::ResolvedUnitLink,
+            ) => {
+                self.reason = "current_metadata_contradicts_missing_operand";
+                self.missing_evidence.clear();
+                self.missing_evidence
+                    .push("The operand and environment at the time of failure.");
+                self.contradicting_lines.push(evidence_line);
+            }
+            _ => self.reason = "current_metadata_inconclusive",
+        }
+        self.local_observation = Some(result);
     }
 
     pub fn attach_reviewed_memory(&mut self, path: &Path) -> Result<(), String> {
@@ -170,6 +247,50 @@ fn basename(program: &str) -> &str {
     } else {
         name
     }
+}
+
+fn storage_operand(arguments: &[String]) -> Option<&str> {
+    let (operand, options) = arguments.split_last()?;
+    if options.len() > 8 {
+        return None;
+    }
+    let options = if let Some((last, rest)) = options.split_last() {
+        if last == "--" {
+            rest
+        } else {
+            options
+        }
+    } else {
+        options
+    };
+    options
+        .iter()
+        .all(|arg| {
+            matches!(
+                arg.as_str(),
+                "-n" | "--noheadings"
+                    | "-d"
+                    | "--nodeps"
+                    | "-p"
+                    | "--paths"
+                    | "-l"
+                    | "--list"
+                    | "-r"
+                    | "--raw"
+            )
+        })
+        .then_some(operand)
+}
+
+fn systemd_operand<'a>(arguments: &'a [String], root: &Path) -> Option<&'a str> {
+    let (scope, verb, unit) = match arguments {
+        [scope, verb, unit] => (scope.strip_prefix("--root=")?, verb, unit),
+        [flag, scope, verb, unit] if flag == "--root" => (scope.as_str(), verb, unit),
+        _ => return None,
+    };
+    (Path::new(scope) == root
+        && matches!(verb.as_str(), "enable" | "disable" | "reenable" | "preset"))
+    .then_some(unit.as_str())
 }
 
 fn argument_context(program: &str, arguments: &[String]) -> Option<&'static str> {
@@ -280,6 +401,34 @@ pub fn analyze(
     let label = report.observations.iter().find_map(|o| o.diagnostic);
     let Some(label) = label else {
         report.reason = "unsupported_or_inconsistent_diagnostic";
+        if let [observation] = report.observations.as_slice() {
+            match observation.identifier.as_str() {
+                "not_block_device" => {
+                    report.symptom =
+                        Some("The storage inventory rejected the operand as a block device.");
+                    report
+                        .missing_evidence
+                        .push("Whether the operand exists and its current file type.");
+                    report.verification_requirement = Some("Inspect only the named operand's current filesystem type in its authorized directory.");
+                }
+                "severed_unit_link" => {
+                    report.symptom = Some("The service manager reported a severed unit-file link.");
+                    report
+                        .missing_evidence
+                        .push("The unit link and target in the same configured unit root.");
+                    report.verification_requirement = Some(
+                        "Inspect the named unit link and its target in the authorized unit root.",
+                    );
+                }
+                "invalid_unit_metadata_or_request" => {
+                    report.symptom =
+                        Some("The service manager rejected unit metadata or the request.");
+                    report.verification_requirement =
+                        Some("Review the named unit definition and the requested operation.");
+                }
+                _ => {}
+            }
+        }
         return report;
     };
     if !draft_knowledge::entry_for(label).is_some_and(|entry| entry.programs.contains(&program)) {

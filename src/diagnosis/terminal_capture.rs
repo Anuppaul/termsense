@@ -163,6 +163,58 @@ fn diagnostic_text(text: &str) -> Option<std::borrow::Cow<'_, str>> {
     Some(visible)
 }
 
+fn render_structured(program: &str, arguments: &[OsString], status: u8, text: &str) {
+    use super::local_snapshot::scoped::State;
+    let arguments = arguments
+        .iter()
+        .map(|argument| argument.to_str().map(str::to_owned))
+        .collect::<Option<Vec<_>>>();
+    let mut report = super::interpretation::analyze(
+        program,
+        i32::from(status),
+        text,
+        true,
+        arguments.as_deref().unwrap_or_default(),
+    );
+    if report.reason == "expected_non_match" {
+        return;
+    }
+    if let (Some(root), Some(arguments)) = (std::env::var_os("TERMSENSE_CONTEXT_ROOT"), arguments) {
+        report.inspect_authorized(program, text, &arguments, std::path::Path::new(&root));
+    }
+    if let Some(symptom) = report.symptom {
+        line(&format!(
+            "TermSense experimental observed symptom: {symptom}"
+        ));
+    }
+    if let Some(diagnostic) = report.diagnostic {
+        line(&format!(
+            "  Possible diagnosis: {diagnostic} (cause unverified)."
+        ));
+        if let Some(cause) = report.possible_causes.first() {
+            line(&format!("  Possible cause: {cause}"));
+        }
+    } else {
+        line("TermSense experimental: insufficient evidence for a unique diagnosis.");
+    }
+    if let Some(observation) = report.local_observation {
+        let observed = match observation.state {
+            State::Absent => "the operand is absent",
+            State::RegularFile => "the operand is a regular file",
+            State::BlockDevice => "the operand is a block device",
+            State::OtherFileType => "the operand has a different filesystem type",
+            State::DanglingUnitLink => "the unit link has an unavailable target",
+            State::ResolvedUnitLink => "the unit link currently resolves",
+            State::PermissionDenied => "access to the metadata was denied",
+            State::Unavailable => "the metadata check was inconclusive",
+        };
+        line(&format!("  Current local observation: {observed}."));
+    }
+    if let Some(check) = report.verification_requirement {
+        line(&format!("  Manual verification: {check}"));
+    }
+}
+
 fn render(program: &str, arguments: &[OsString], status: u8, capture: Capture) {
     if !capture.complete {
         line("TermSense: incomplete stderr; diagnosis withheld.");
@@ -178,6 +230,10 @@ fn render(program: &str, arguments: &[OsString], status: u8, capture: Capture) {
     };
     let text = visible.as_ref();
     let advanced = std::env::var("TERMSENSE_EXPERIMENTAL").as_deref() == Ok("1");
+    if advanced && std::env::var("TERMSENSE_INTERPRET").as_deref() == Ok("1") {
+        render_structured(program, arguments, status, text);
+        return;
+    }
     let model = if advanced {
         super::model_discovery::discover()
     } else {

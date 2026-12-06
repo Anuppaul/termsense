@@ -315,6 +315,9 @@ struct InterpretArgs {
     /// Read reviewed source references from an explicitly supplied local store.
     #[arg(long)]
     memory: Option<std::path::PathBuf>,
+    /// Authorize operand-specific metadata checks within this absolute directory.
+    #[arg(long)]
+    context_root: Option<std::path::PathBuf>,
     #[arg(long, conflicts_with = "embedded", requires_all = ["sha256", "calibration", "calibration_sha256"])]
     model: Option<std::path::PathBuf>,
     #[arg(long, requires_all = ["sha256", "calibration", "calibration_sha256"])]
@@ -343,6 +346,9 @@ impl InterpretArgs {
             !self.incomplete,
             &self.arguments,
         );
+        if let Some(root) = self.context_root.as_deref() {
+            report.inspect_authorized(&self.program, &text, &self.arguments, root);
+        }
         if let (Some(path), Some(model_pin), Some(calibration_pin)) =
             (self.calibration, self.sha256, self.calibration_sha256)
         {
