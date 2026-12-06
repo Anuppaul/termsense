@@ -146,7 +146,7 @@ fi
 printf '\nTermSense — offline terminal error diagnosis\n'
 printf 'Installed binary: %s\n' "$binary"
 printf 'Optional shell adapters: %s\n' "$share"
-printf 'Source the matching adapter and run termsense_enable %q to opt in.\n' "$binary"
+printf 'For this source install, source the matching adapter and run termsense_auto_start %q in interactive shell startup.\n' "$binary"
 printf 'Check capabilities: %q status\n' "$binary"
 if (( ! bin_dir_on_path )); then
   printf 'Note: %s is not on your PATH.\n' "$bin_dir"

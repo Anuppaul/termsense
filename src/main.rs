@@ -1013,7 +1013,7 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             println!("web research: live HTTPS (opt-in)");
             println!("network required: no");
             println!("explicit command capture: available (termsense run -- COMMAND)");
-            println!("shell integration: selective Bash capture; explicit Zsh and Fish capture");
+            println!("shell integration: automatic selective capture in configured interactive Bash, Zsh, and Fish sessions");
             println!("universal automatic stderr capture: unavailable");
             println!("AI inference: experimental native CPU V1 and V2; explicit models and optional V2 calibration");
             println!(
