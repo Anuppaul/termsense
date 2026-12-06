@@ -180,7 +180,9 @@ fn research_chain(
                 facts,
                 result.cached,
             )
-            .is_some();
+            .is_some_and(|finding| {
+                issue.is_none() || finding.kind != research_assessment::FindingKind::Lead
+            });
             results.push((provider, result));
             if usable {
                 break;
@@ -193,7 +195,9 @@ fn research_chain(
         && !results.iter().any(|(provider, result)| {
             research_assessment::synchronize(
                 *provider, query, issue, &result.report, facts, result.cached,
-            ).is_some()
+            ).is_some_and(|finding| {
+                issue.is_none() || finding.kind != research_assessment::FindingKind::Lead
+            })
         })
     {
         if let (Some(&provider), Some(refined)) = (providers.first(), web_query::refined_query(query)) {
