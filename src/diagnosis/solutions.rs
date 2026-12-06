@@ -102,6 +102,12 @@ pub(super) fn diagnostic_purpose(args: &[&str]) -> Option<&'static str> {
         ["df", "-h"] | ["df", "-h", "."] => Some("Inspect available space on the filesystem."),
         ["df", "-i"] | ["df", "-i", "."] => Some("Inspect available filesystem inodes."),
         ["uname", "-a"] => Some("Identify the running kernel and system architecture."),
+        ["git", "rev-parse", "--show-toplevel"] => Some("Inspect the Git working tree root."),
+        ["git", "branch", "-vv"] => Some("Inspect branches and upstream tracking."),
+        ["git", "status", "--short"] => Some("Inspect uncommitted changes."),
+        ["docker", "context", "show"] => Some("Inspect the active Docker context."),
+        ["resolvectl", "status"] => Some("Inspect systemd-resolved DNS configuration."),
+        ["lsblk", "-f"] => Some("Inspect block devices and filesystem metadata."),
         _ => None,
     }
 }
