@@ -91,6 +91,10 @@ impl Authorization {
         self.provider.expect("single-provider authorization")
     }
 
+    pub(super) fn is_automatic(&self) -> bool {
+        self.provider.is_none()
+    }
+
     pub(super) fn route(&self, query: &str) -> Vec<Provider> {
         if let Some(provider) = self.provider {
             return vec![provider];
@@ -112,7 +116,7 @@ fn automatic_route(query: &str) -> Vec<Provider> {
     vec![Provider::Github, primary, alternate]
 }
 
-const AUTO_SCOPE: &str = "Allow automatic research across future terminal sessions until revoked? Only fixed public error categories may be sent to GitHub Issues and Stack Exchange (Stack Overflow and Ask Ubuntu). No raw terminal output, paths, arguments, module names, credentials or environment values are sent.";
+const AUTO_SCOPE: &str = "Allow automatic research across future terminal sessions until revoked? Only fixed public error categories may be sent to GitHub Issues and Stack Exchange (Stack Overflow and Ask Ubuntu). Relevant fixed official documentation URLs may be requested; if TERMSENSE_BRAVE_API_KEY is configured, fixed categories may also be sent to Brave Search, with its API key sent only to Brave. No raw terminal output, paths, arguments, module names or other credentials or environment values are sent.";
 
 pub(super) fn auto_scope() -> &'static str {
     AUTO_SCOPE
