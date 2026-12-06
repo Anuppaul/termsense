@@ -243,9 +243,14 @@ pub(super) fn run(
                 workers.push(worker);
             }
         }
+        let mut next_frame = Instant::now() + Duration::from_millis(80);
         while workers.iter().any(|worker| !worker.is_finished()) {
-            std::thread::sleep(Duration::from_millis(40));
-            progress.tick();
+            std::thread::sleep(Duration::from_millis(10));
+            let now = Instant::now();
+            if now >= next_frame {
+                progress.tick();
+                next_frame = now + Duration::from_millis(80);
+            }
         }
         workers
             .into_iter()

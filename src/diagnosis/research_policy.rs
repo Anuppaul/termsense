@@ -112,7 +112,7 @@ fn automatic_route(query: &str) -> Vec<Provider> {
     vec![Provider::Github, primary, alternate]
 }
 
-const AUTO_SCOPE: &str = "Automatic research may send fixed public error categories to GitHub Issues and Stack Exchange (Stack Overflow and Ask Ubuntu). No raw terminal output, paths, arguments, module names, credentials or environment values are sent.";
+const AUTO_SCOPE: &str = "Allow automatic research across future terminal sessions until revoked? Only fixed public error categories may be sent to GitHub Issues and Stack Exchange (Stack Overflow and Ask Ubuntu). No raw terminal output, paths, arguments, module names, credentials or environment values are sent.";
 
 pub(super) fn auto_scope() -> &'static str {
     AUTO_SCOPE
@@ -121,22 +121,19 @@ pub(super) fn auto_scope() -> &'static str {
 // Only a missing policy is eligible for first-use consent. In particular, an
 // existing revoked policy, unreadable policy or single-provider grant cannot
 // become a wider authorization without a new explicit user decision.
-fn initialize_if_missing(
-    path: &Path,
-    offer: impl FnOnce() -> Option<bool>,
-) -> Result<(), String> {
+fn initialize_if_missing(path: &Path, offer: impl FnOnce() -> Option<bool>) -> Result<bool, String> {
     match std::fs::symlink_metadata(path.join(SETTINGS_FILE)) {
-        Ok(_) => return Ok(()),
+        Ok(_) => return Ok(true),
         Err(error) if error.kind() == ErrorKind::NotFound => (),
         Err(_) => return Err("Cannot inspect research policy.".into()),
     }
     let lock = lock_for_update(path)?;
     if read_settings(path)?.is_some() {
-        return Ok(());
+        return Ok(true);
     }
     drop(lock);
     let Some(accepted) = offer() else {
-        return Ok(());
+        return Ok(false);
     };
     let _lock = lock_for_update(path)?;
     if read_settings(path)?.is_none() {
@@ -153,7 +150,7 @@ fn initialize_if_missing(
             },
         )?;
     }
-    Ok(())
+    Ok(accepted)
 }
 
 // Callers supply only a fixed concept produced by web_query. Keep the returned
@@ -167,7 +164,9 @@ pub(super) fn authorize(
         return None;
     }
     let path = policy_dir().ok()?;
-    initialize_if_missing(&path, offer).ok()?;
+    if !initialize_if_missing(&path, offer).ok()? {
+        return None;
+    }
     authorize_in(
         &path,
         std::env::var(SESSION_ENV).ok().as_deref(),

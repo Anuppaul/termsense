@@ -180,7 +180,16 @@ def exercise_research_policy():
         status, success = shell_output("bash", "ls /etc/os-release", **paths,
                                        TERMSENSE_RESEARCH_TIMINGS="1")
         assert status == 0 and "TermSense:" not in success and "Research timing" not in success
-    print("Installed research policy: default offline, decline, interrupt, offline override, revocation, unavailable provider, success PASS")
+    # A clean profile can accept automatic routing without any policy command.
+    with tempfile.TemporaryDirectory() as root:
+        paths = dict(XDG_CONFIG_HOME=os.path.join(root, "config"),
+                     XDG_CACHE_HOME=os.path.join(root, "cache"),
+                     TERMSENSE_RESEARCH_OFFLINE="0", TERMSENSE_RESEARCH_TIMINGS="1")
+        status, first = shell_output("bash", "git -C /tmp status", answer="yes", **paths)
+        assert status == 128 and "Research consent:" in first and "Searching the web" in first, first
+        status, again = shell_output("bash", "git -C /tmp status", **paths)
+        assert status == 128 and "Research consent:" not in again and "Searching the web" in again, again
+    print("Installed research policy: first-use consent, decline, interrupt, offline override, revocation, unavailable provider, success PASS")
 
 
 if __name__ == "__main__":
