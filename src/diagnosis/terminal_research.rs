@@ -241,8 +241,22 @@ pub(super) fn run(
     let mut progress = Progress::start(width);
     let (results, official, general) = std::thread::scope(|scope| {
         let expanded = grant.is_automatic();
-        let official = expanded.then(|| scope.spawn(|| super::web_discovery::official(issue, deadline)));
-        let general = expanded.then(|| scope.spawn(|| super::web_discovery::general(query, issue, deadline)));
+        let official = if expanded {
+            std::thread::Builder::new()
+                .name("termsense-official-docs".into())
+                .spawn_scoped(scope, || super::web_discovery::official(issue, deadline))
+                .ok()
+        } else {
+            None
+        };
+        let general = if expanded {
+            std::thread::Builder::new()
+                .name("termsense-general-web".into())
+                .spawn_scoped(scope, || super::web_discovery::general(query, issue, &facts, deadline))
+                .ok()
+        } else {
+            None
+        };
         // Two independent transport buckets can run concurrently. Never
         // parallelize Stack Exchange sites against their shared backoff.
         let chains = if route.len() > 1 {
@@ -307,7 +321,19 @@ pub(super) fn run(
     let synchronization = sync.elapsed();
     if let Some(doc) = official {
         terminal_capture::line(&format!("  Official documentation: {}", doc.url));
-        terminal_capture::human_line("  Documented check:", doc.guidance, width);
+        if !finding.as_ref().is_some_and(|finding| {
+            finding.kind == research_assessment::FindingKind::Conflicting
+        }) {
+            terminal_capture::human_line("  Documented check:", doc.guidance, width);
+            if doc.verification.is_some()
+                && finding.as_ref().is_some_and(|finding| {
+                    finding.kind == research_assessment::FindingKind::Corroborating
+                        && finding.verification == doc.verification
+                })
+            {
+                terminal_capture::line("  Official and community evidence support the same manual check.");
+            }
+        }
     }
     for url in &general {
         terminal_capture::line(&format!("  Unverified web lead: {url}"));
