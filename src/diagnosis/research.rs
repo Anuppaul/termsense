@@ -34,7 +34,7 @@ pub struct Request<'a> {
     confirmed_cause: bool,
 }
 
-fn encode(query: &str) -> String {
+pub(super) fn encode(query: &str) -> String {
     use std::fmt::Write;
     let mut encoded = String::with_capacity(query.len());
     for byte in query.bytes() {
@@ -104,7 +104,15 @@ impl Resolver for PublicResolver {
     ) -> Result<ResolvedSocketAddrs, ureq::Error> {
         if !matches!(
             uri.authority().map(|authority| authority.as_str()),
-            Some("api.github.com" | "api.stackexchange.com")
+            Some(
+                "api.github.com"
+                    | "api.stackexchange.com"
+                    | "api.search.brave.com"
+                    | "git-scm.com"
+                    | "docs.python.org"
+                    | "docs.docker.com"
+                    | "packaging.python.org"
+            )
         ) || uri.scheme_str() != Some("https")
         {
             return Err(ureq::Error::HostNotFound);
@@ -449,11 +457,49 @@ fn link_accepted_answers(
     questions.results = linked;
 }
 
-fn timestamp() -> Result<u64, String> {
+pub(super) fn timestamp() -> Result<u64, String> {
     Ok(SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(|_| "System clock is before the Unix epoch.".to_string())?
         .as_secs())
+}
+
+// Only fixed documentation URLs or the fixed Brave API endpoint may reach
+// this transport. Search-result URLs are never fetched.
+pub(super) fn supplemental_fetch(
+    url: &str,
+    token: Option<&str>,
+    deadline: Instant,
+) -> Option<(u16, u64, Vec<u8>)> {
+    let remaining = deadline.saturating_duration_since(Instant::now());
+    if remaining.is_zero() {
+        return None;
+    }
+    let agent = ureq::Agent::with_parts(
+        transport_config(remaining, true),
+        DefaultConnector::new(),
+        PublicResolver::default(),
+    );
+    let request = agent.get(url).header(
+        "User-Agent",
+        concat!("TermSense/", env!("CARGO_PKG_VERSION")),
+    );
+    let request = match token {
+        Some(token) if url.starts_with("https://api.search.brave.com/res/v1/web/search?") => {
+            request.header("Accept", "application/json").header("X-Subscription-Token", token)
+        }
+        Some(_) => return None,
+        None => request.header("Accept", "text/html"),
+    };
+    let mut response = request.call().ok()?;
+    let status = response.status().as_u16();
+    let retry = http_retry_at(response.headers(), status, timestamp().ok()?);
+    let body = if (200..300).contains(&status) {
+        read_body(&mut response).ok()?
+    } else {
+        Vec::new()
+    };
+    Some((status, retry, body))
 }
 
 pub fn execute(
