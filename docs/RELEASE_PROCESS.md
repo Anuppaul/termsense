@@ -1,27 +1,23 @@
-# Release process
+# Diagnostic release process
 
-The published `v0.1.0` is the historical autocomplete release. The diagnostic application uses a separate release-candidate version. A GitHub tag matching the Cargo version is required to publish.
+## Verify the source
 
-## Verify the candidate
+Use the verified branch commit. Run `bash scripts/release-readiness.sh`, `bash tests/embedded_model.sh`, `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s benchmarks/diagnosis` with NumPy available, and `cargo audit --deny warnings` against a current advisory database. Confirm Diagnostic CI on that commit. Its runtime matrix covers Ubuntu, Debian, Fedora, and Arch. Verify the exact staged primary Debian package offline on Debian and Ubuntu.
 
-Run `bash scripts/release-readiness.sh` from the repository root. It checks formatted Rust, tests, Clippy, shell adapters, install and uninstall behavior, package contents, and SHA-256 checksums. Run `cargo audit --deny warnings` against an up-to-date RustSec advisory database. The CI runtime matrix runs the portable binary offline on Ubuntu, Debian, Fedora, and Arch containers.
+The primary candidate ships the deterministic core and model-free contextual diagnosis under explicit opt-in. Neural interfaces remain available for research. Independent field claims and neural promotion still require approved disjoint field evidence, including at least 95% independent known accuracy and at most 5% independent false acceptance for promotion.
 
-Stable model approval requires independently sourced, human-reviewed positive and negative observations with disjoint source groups for training, calibration, and validation. Retain the dataset identity, model digest, per-class results, held-out known accuracy, and held-out false acceptance. The stable engineering targets are at least 95% independent known accuracy and at most 5% independent false acceptance. Keep experimental models under explicit controls until these measurements support approval.
+## Stage exact artifacts
 
-## Package
-
-Build in the Debian 12 Rust container used by the release workflow. Packaging on a newer host can raise the binary's GLIBC requirement.
+Build the locked amd64 executable twice from clean source using the pinned Debian 12 Rust image in the release workflow. Use identical toolchain settings, compare executable bytes, and record the source commit, image digest, compiler versions, lockfile digest, and package payload. Package each executable with the commit timestamp and compare the archives byte-for-byte.
 
 ```bash
 TERMSENSE_RELEASE_BINARY=/absolute/path/to/portable/termsense \
-  bash scripts/package-release.sh dist
-(cd dist && sha256sum -c SHA256SUMS)
+  bash scripts/package-release.sh /absolute/path/to/new-output
+(cd /absolute/path/to/new-output && sha256sum -c --strict SHA256SUMS)
 ```
 
-The Debian package uses the binary's GLIBC requirement and packages Bash, Zsh, and Fish adapters under `/usr/share/termsense`. The Linux tarball includes the same adapters in `shell/`. Users opt in by sourcing the appropriate file. A source install saves one previous binary when its contents change. Restore it with `scripts/install.sh --prefix DIRECTORY --rollback`. Package-level downgrades use the saved previous package through the distribution package manager.
+Stage the standalone executable alongside the archives, release notes, and provenance. Include these files in the final manifest. Keep embedded-model builds outside the primary artifact set.
 
-## Publish after final verification
+## Publish the candidate after owner approval
 
-Reconcile `main`, verify the intended commit and documentation, and create an annotated tag matching Cargo metadata. The read-only verification job checks that the tagged commit is reachable from `main`, runs the Rust, shell, and Python verification suites, and tests the portable binary on the four Linux distributions. It uploads the packages and checksum manifest. A separate publishing job checks the downloaded packages against the manifest before creating the GitHub release. Tags containing a prerelease suffix are published as GitHub prereleases.
-
-After publication verify tag identity, release status, filenames and checksums. Use a new tag for any correction to an already published release.
+Follow the [owner handoff](release-completion-handoff.md) to approve scope, sign and verify the manifest, integrate the verified commit, and create the annotated candidate tag. The tag verification job can independently build and check its artifacts. The publishing job skips `v0.2.0-rc.1`. Upload the exact owner-signed bundle to a draft GitHub prerelease and check the downloadable filenames and digests before publishing. Verify the tag target, prerelease flag, signature, and checksums after publication.

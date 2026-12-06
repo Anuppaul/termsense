@@ -12,6 +12,8 @@ tmp="$(mktemp -d)"
 trap 'rm -rf -- "$tmp"' EXIT
 bash scripts/package-release.sh "$tmp/dist"
 (cd "$tmp/dist" && sha256sum -c SHA256SUMS)
+(umask 077; bash scripts/package-release.sh "$tmp/reproduced")
+diff -r "$tmp/dist" "$tmp/reproduced"
 shopt -s nullglob
 packages=("$tmp/dist"/*.deb)
 [[ ${#packages[@]} -eq 1 ]]

@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
+umask 022
+export LC_ALL=C TZ=UTC
 
 repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 output_dir="${TERMSENSE_DIST_DIR:-$repo_root/dist}"
@@ -58,6 +60,12 @@ command -v dpkg-deb >/dev/null 2>&1 || {
 }
 
 cd "$repo_root"
+SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct)}
+[[ "$SOURCE_DATE_EPOCH" =~ ^[0-9]+$ ]] || {
+  printf 'Invalid SOURCE_DATE_EPOCH\n' >&2
+  exit 2
+}
+export SOURCE_DATE_EPOCH
 
 if [[ "$skip_build" == "1" ]]; then
   [[ -x "$binary" ]] || {
@@ -129,14 +137,15 @@ Priority: optional
 Architecture: $deb_arch
 Maintainer: TermSense Contributors
 Description: Offline terminal error diagnosis for Linux
- TermSense classifies explicitly supplied command outcomes locally.
- Automatic capture and AI inference are under development.
+ TermSense diagnoses command failures locally and offers manual checks.
+ Shell integration and contextual inspection are opt-in.
 Homepage: https://github.com/Anuppaul/termsense
 EOF
 if [[ -n "$glibc" ]]; then printf 'Depends: libc6 (>= %s)\n' "$glibc" >> "$stage/DEBIAN/control"; fi
 
 mkdir -p "$output_dir"
 artifact="$output_dir/termsense_${version}_${deb_arch}.deb"
+find "$stage" -exec touch -h -d "@$SOURCE_DATE_EPOCH" {} +
 dpkg-deb --build --root-owner-group "$stage" "$artifact" >/dev/null
 
 printf 'Debian package created: %s\n' "$artifact"

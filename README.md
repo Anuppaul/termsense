@@ -1,161 +1,67 @@
 # TermSense
 
-**An offline-first intelligent terminal error solver for Linux.**
+TermSense is a native Linux tool for diagnosing terminal command failures. The deterministic core runs offline and uses the program, exit status, and captured error text to identify supported symptoms and suggest manual checks. It requires no neural model, Python runtime, GPU, API key, or daemon. All repairs are manual.
 
-[![License](https://img.shields.io/github/license/Anuppaul/termsense)](LICENSE)
-[![Linux](https://img.shields.io/badge/platform-Linux-1793D1?logo=linux&logoColor=white)](https://www.kernel.org/)
-![Rust](https://img.shields.io/badge/core-Rust-000000?logo=rust)
-![Status](https://img.shields.io/badge/status-in%20development-orange)
+## Install and check
 
-## A new direction
+For the Linux amd64 Debian package, verify the publisher signature and file checksums before installation. See the [release handoff](docs/release-completion-handoff.md).
 
-TermSense originally started as a terminal command autocomplete utility. We are now redesigning it entirely as an intelligent terminal diagnostics and repair assistant.
-
-**Autocomplete is being discontinued.** The new TermSense will not provide command completion, ghost text, suggestion menus, or an optional legacy autocomplete mode. Instead, it will focus on understanding failed commands, investigating their causes, and helping users resolve terminal errors.
-
-The historical v0.1.0 autocomplete release remains available for reference. The new diagnostic product is under development; autocomplete code still present in the repository will be removed during the migration.
-
-## What TermSense aims to do
-
-Run commands normally in your existing terminal. When a command fails, TermSense will aim to:
-
-- Identify the error and its execution context.
-- Retrieve relevant Linux-specific diagnostic knowledge.
-- Investigate possible causes using bounded, read-only system probes.
-- Explain the findings and distinguish confirmed, probable, and unknown causes.
-- Propose a safe, evidence-backed solution.
-- Verify the outcome after a user-approved repair.
-
-### Example (planned experience)
-
-```text
-$ git push
-fatal: The current branch has no upstream branch.
-
-TermSense — Git diagnostics
-
-Symptom: Missing upstream branch
-Investigation: Inspect current branch, remotes and upstream configuration
-Diagnosis: Based on collected evidence
-Next step: Present a repair proposal for user approval
+```bash
+sudo apt install ./termsense_0.2.0-rc.1_amd64.deb
+termsense --version
+termsense doctor
 ```
 
-This illustrates the intended experience, not functionality available in a released build.
+For a portable install, extract `termsense_0.2.0-rc.1_linux_amd64.tar.gz` and run `./termsense-0.2.0-rc.1-linux-amd64/termsense --version`. You can place the executable on your PATH with `install -Dm755 termsense-0.2.0-rc.1-linux-amd64/termsense "$HOME/.local/bin/termsense"`. Keep the extracted `shell/` adapters where you can source them. From a source checkout, `bash scripts/install.sh` installs under `~/.local` by default.
 
-### Diagnostic development CLI
+## Diagnose a failure
 
-`analyze` and `troubleshoot` read stderr from stdin and report possible symptoms, evidence line numbers, and ordered manual checks. `investigate` can also inspect local metadata when you pass the original arguments after `--`.
-
-```sh
-printf '%s\n' 'No space left on device' | termsense analyze cp --status 1
-printf '%s\n' 'fatal: unexpected error' | termsense troubleshoot git --status 1
+```bash
+termsense run -- cat /dev/termsense-example-absent
+printf '%s\n' 'fatal: not a git repository' | termsense analyze git --status 128
+printf '%s\n' 'E: Unable to locate package fixture' | termsense diagnose apt --status 100
 ```
 
-`evidence-analyze` explains experimental catalog matches without loading a model. It reports the asserted input lines, possible causes, a manual verification check, confusable issues, and agreement or conflict with the core diagnostic evidence.
+`run` executes the supplied external command and forwards its output and termination status. Diagnosis adds separate text to stderr when evidence supports it. Use `termsense run --passthrough -- PROGRAM ARGS` for interactive programs that need direct terminal access on all descriptors. `analyze` and `diagnose` accept evidence on stdin without running the named program. `termsense --help` and `termsense COMMAND --help` show options.
 
-```sh
-printf '%s\n' 'error[E0308]: mismatched types' | termsense evidence-analyze cargo --status 101
+## Enable shell integration
+
+In Bash, source `/usr/share/termsense/terminal-integration.bash`. In Zsh or Fish, source `/usr/share/termsense/terminal-integration.zsh` or `/usr/share/termsense/terminal-integration.fish`, respectively. For the portable bundle, source the matching file under its `shell/` directory. Then run `termsense_enable /usr/bin/termsense` using the absolute path of your installed executable.
+
+```bash
+source /usr/share/termsense/terminal-integration.bash
+termsense_enable /usr/bin/termsense
+termsense_run cat /dev/termsense-example-absent
 ```
 
-The result is an unconfirmed experimental hypothesis. Conflicting evidence stays unresolved, and the command performs no probes or repairs. See [evidence analysis and class support](docs/evidence-analysis.md) for the report contract and training prerequisites.
+All three shells support `termsense_run` for explicit capture. Bash also offers opt-in watchers such as `termsense_watch_files` for selected file utilities. Run `termsense_disable` in the current shell to disable the integration. If you added startup lines, remove them to disable it in future sessions.
 
-`troubleshoot` can preview a fixed public query for recognized symptoms and some unclassified errors from known tools. Sending it requires approval of that exact query. Stack Exchange results include source links, extracted diagnostic checks, and any matching checks found in separate threads from different authors.
+## Opt into model-free contextual diagnosis
 
-`research-assess` ranks saved results for the supplied Linux distribution. For saved evidence with a `software_requirement` object, pass `--software` and `--software-version` to compare the installed numeric release against the candidate's `minimum` and `maximum_exclusive` bounds. The report can offer an ordered manual plan when it finds a relevant diagnostic check.
+Run the structured interpreter for one command with both opt-in switches. Add `TERMSENSE_CONTEXT_ROOT` to authorize bounded, read-only inspection under an absolute root for supported arguments. Keep the root as narrow as practical. Omitting it leaves the structured interpreter in text-only mode.
 
-Record a failed attempt using `memory-record ISSUE SOURCE --store FILE --reviewed --failed`. Subsequent `research-assess --memory FILE --issue ISSUE` and `troubleshoot --local --memory FILE` exclude that source from new plans for the same issue.
-
-### Reviewed solution memory
-
-Use a private directory for the store. `memory-record ISSUE SOURCE --store FILE --reviewed --solution-stdin` accepts a JSON object with `summary`, ordered `steps`, and `verification`. It also accepts an optional sanitized `symptom_example` and an `environment` object with `distribution`, `program`, and optional `distribution_version` and `program_version`.
-
-- `memory-lookup` returns saved solutions, source links, revisions, and recorded outcomes. Add `--environment-stdin` to flag changes against a supplied environment. Pass the saved revision to `memory-record --expect-solution-sha256` when updating notes concurrently.
-- Use `memory-record --reviewed --failed` or `--reviewed --succeeded` to count outcomes you observed. The latest failed attempt withholds that source from subsequent plans.
-- `memory-search` ranks reviewed examples for the same tool using an explicit expanded model and SHA-256 digest. Use `troubleshoot --local --memory FILE --memory-model MODEL --memory-model-sha256 DIGEST` to include these experimental matches with a diagnosis.
-- `memory-compact --store FILE` repacks the validated store. `memory-backup --store FILE --output BACKUP` creates a private backup. `memory-restore --backup BACKUP --store RECOVERED` writes a fresh store so the original remains available for inspection.
-
-## Architecture
-
-```text
-Command outcome
-      |
-Bounded capture and context extraction
-      |
-Deterministic classification + semantic retrieval
-      |
-Linux diagnostic knowledge + typed system probes
-      |
-Evidence-based diagnosis
-      |
-Safe repair proposal
-      |
-Explicit user approval
-      |
-Post-repair verification
+```bash
+TERMSENSE_EXPERIMENTAL=1 TERMSENSE_INTERPRET=1 TERMSENSE_CONTEXT_ROOT=/dev \
+  termsense run -- lsblk /dev/termsense-example-absent
 ```
 
-## Specialized local intelligence
+For saved evidence, `termsense interpret PROGRAM --status CODE` reads stdin. Supply original operands with `--arg=VALUE` and use `--context-root DIRECTORY` only when you authorize local inspection. Reports distinguish observed symptoms, current local observations, and unconfirmed hypotheses. The interpreter abstains when it lacks sufficient evidence. Follow the suggested manual verification before acting. [Diagnostic scope and report contract](docs/evidence-analysis.md) · [Controlled evaluation](docs/verification/2026-12-06-accuracy-closure.md)
 
-TermSense is designed around a hybrid Rust intelligence engine rather than a mandatory general-purpose language model.
+Controlled evaluation at the frozen baseline identified 68 of 68 known cases and accepted 0 of 63 unknown cases across 25 fixture families and 12 domains. Independent field accuracy remains unmeasured. Legacy neural inference remains available through explicit research interfaces and has not passed independent field validation. Primary packages ship without a model.
 
-| Component | Purpose |
-| --- | --- |
-| Deterministic rules | Recognize known errors and expected exit statuses |
-| Compact AI encoder/classifier | Rank relevant error categories and diagnostic knowledge |
-| Local knowledge base | Supply version-aware causes, diagnostic procedures and solutions |
-| System probes | Collect evidence from the actual environment |
-| Safety policy | Validate repair proposals and require explicit approval |
+## Privacy and network research
 
-Native CPU V1 and expanded V2 have experimental inference and synthetic benchmarks. Expanded V2 supports an explicitly supplied, digest-pinned OOD calibration report. Independent field validation and production model approval remain pending.
+Command diagnosis runs locally. Optional `troubleshoot` research previews a fixed public query. Review it, then pass that exact text with `--approve-query` to authorize transmission. Use `--local` to keep troubleshooting offline. Reviewed solution memory is optional and stored locally at the path you specify. [Security and privacy policy](SECURITY.md)
 
-The target is an installed diagnostic package of at most 100 MB, including required inference runtime and assets. This is an engineering goal, not a measured result or a RAM limit. Core diagnostics must remain useful offline without a GPU, Python runtime, API key or mandatory generative LLM.
+Use `termsense memory-lookup --help` and `termsense memory-record --help` to inspect and maintain reviewed local notes. A recorded failed attempt can withhold that source from future plans for the same issue. `termsense research-assess --help` describes assessment of previously saved research results.
 
-## Planned diagnostic coverage
+## Uninstall
 
-| Initial focus | Future expansion |
-| --- | --- |
-| Bash command lookup and common shell errors | Zsh and Fish |
-| APT package failures | DNF, Pacman, Flatpak and Snap |
-| Git errors | Broader developer toolchains |
-| Filesystem permissions and storage | More filesystem and hardware diagnostics |
-| Common network failures | Docker, SSH and systemd diagnostics |
+Disable the shell integration and remove any startup lines you added. For a Debian install, run `sudo apt purge termsense`. For a portable install, remove the copied executable and the extracted bundle. For a source install, run `bash scripts/uninstall.sh` with the original `--prefix` if customized. The source uninstaller's optional `--purge` removes local TermSense cache, state, and configuration.
 
-## Security and privacy
+## Project references
 
-- No automatic replay of failed commands.
-- No automatic execution of AI-generated commands.
-- No silent privileged changes or destructive repairs.
-- Typed, allowlisted diagnostic probes with resource and time limits.
-- Explicit user approval before repair actions.
-- No keystroke logging or persistent raw terminal output by default.
-- Local-first processing with bounded, redacted diagnostic data.
-- Preserve native shell behavior, including signals, pipelines and interactive programs.
-- Admit uncertainty instead of inventing explanations or fixes.
-
-## Development status
-
-The diagnostic product is at release-candidate stage. The documented Linux binary and Debian package include opt-in shell adapters. Field-accuracy claims and stable publication require the reviewed validation evidence described in the release process.
-
-See [compatibility](docs/COMPATIBILITY.md) for supported paths and [release process](docs/RELEASE_PROCESS.md) for the verification and packaging commands.
-
-## Engineering documents
-
-- [Technical design](https://github.com/Anuppaul/termsense/blob/feat/diagnostic-core/docs/superpowers/specs/2026-12-01-terminal-intelligence-design.md)
-- [Implementation plan](https://github.com/Anuppaul/termsense/blob/feat/diagnostic-core/docs/superpowers/plans/2026-12-01-terminal-intelligence.md)
-- [Diagnostic development branch](https://github.com/Anuppaul/termsense/tree/feat/diagnostic-core)
-
-## Contributing
-
-Contributions to diagnostic fixtures, Linux error knowledge, safe probes, model evaluation, shell compatibility, security and native Rust performance are welcome. Please open an issue before making substantial architectural changes.
-
-[Issues](https://github.com/Anuppaul/termsense/issues) · [Security policy](SECURITY.md) · [Code of conduct](CODE_OF_CONDUCT.md)
-
-## Historical release
-
-The original autocomplete project is documented in the [previous README](https://github.com/Anuppaul/termsense/blob/73bb9469fb8217c4cb581dfdec99b0a6f4973f42/README.md). Existing releases are available in the [release archive](https://github.com/Anuppaul/termsense/releases). They are not releases of the new diagnostic engine.
-
-## License
-
-MIT. See [LICENSE](LICENSE). Third-party models, datasets and dependencies retain their respective licenses.
-
-Created and maintained by [Anuppaul](https://github.com/Anuppaul).
+- [Compatibility and shell behavior](docs/COMPATIBILITY.md)
+- [Release process](docs/RELEASE_PROCESS.md) and [changelog](CHANGELOG.md)
+- [Contributing](CONTRIBUTING.md) and [MIT license](LICENSE)
+- [Historical v0.1.0 autocomplete release](RELEASE_NOTES_v0.1.0.md)

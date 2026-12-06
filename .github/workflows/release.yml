@@ -93,6 +93,8 @@ jobs:
   publish:
     name: Publish tagged release
     needs: verify
+    # This candidate is distributed from the owner-signed staging bundle.
+    if: github.ref_name != 'v0.2.0-rc.1'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

@@ -1,39 +1,24 @@
-# Deterministic core release handoff
+# TermSense v0.2.0-rc.1 owner handoff
 
-## Release decision for the owner
+Approve the deterministic offline core and the explicitly opt-in, model-free contextual interpreter for the candidate. Keep neural interfaces research-only. Controlled evidence covers 68 known and 63 unknown cases across 25 fixture families and 12 domains. The 349 pending field cases have zero human approvals and field accuracy is unmeasured. See the [accuracy and performance evidence](verification/2026-12-06-accuracy-closure.md).
 
-Approve a deterministic-core-only release scope and resolve the publisher key and fingerprint in the same decision. The staged core is technically ready for that scope. It provides local diagnostics and terminal capture, preserves command output and exit status, and requires no model, GPU or daemon. Network research requires explicit authorization. The release contains no automatic repair execution. The optional experimental AI entry points retain their explicit opt-in, consensus and calibration checks. Real-world AI accuracy and production AI promotion remain subject to the independent field validation gate.
+Use the exact source commit, payload size, CI evidence and artifact paths in the release preparation report and staged provenance. Primary artifacts are the Linux amd64 executable, Debian package, portable archive, notes, build provenance and checksum manifest. Keep embedded-model artifacts separate.
 
-The checked-in Cargo version is `0.2.0-rc.1`. These files are candidate artifacts for an owner-approved core-only release decision at that version. A new stable version would require an explicit version and publication decision. The existing tag workflow builds fresh unsigned artifacts and uploads them automatically. For this signed artifact set, keep the tag workflow idle and authorize distribution of the exact staged files after signing and verification.
-
-## Staged core artifacts
-
-The Linux amd64 executable is the `termsense-linux` artifact from [Diagnostic CI #49](https://github.com/Anuppaul/termsense/actions/runs/47538232883) at source commit `a75de96e4be1f79d4821e6cddde6c43f8baa60e0`. Its artifact ZIP matched the GitHub-reported SHA-256. The executable was repackaged with `scripts/package-release.sh`. Its identity reports embedded inference disabled, and the executable matches the file in both packages byte-for-byte. The installed regular-file payload is 5,850,084 bytes. The Debian package requires `libc6 >= 2.34`. Offline smoke tests passed on Ubuntu 24.04, Debian 12, Fedora 43 and Arch. Offline package install, execution and purge passed on Ubuntu 24.04 and Debian 12.
-
-On the staging host, the package directory is `$HOME/.cache/termsense-completion/a75de96-deterministic.yXhMV1/packages`.
-
-| File | SHA-256 |
-| --- | --- |
-| `termsense_0.2.0-rc.1_amd64.deb` | `b8ff9a7c2e9244333d2e95c5274d8abf1b163cbdbdd1684e98e6dcabe008cefd` |
-| `termsense_0.2.0-rc.1_linux_amd64.tar.gz` | `6bd7de611c936dc5741169ccd1ebf35b096f460916311e6315422c17854baae2` |
-| `SHA256SUMS` | `6f3001176558f24c4b0eb233d80debe062f3242f0c8e435893869574dd1b6d70` |
-
-The executable SHA-256 is `cff890424c9b86a0fb012a11bd8503d883905a33e64be6fd48e187bf35bc99f3`. Keep any experimental embedded artifacts in their own directory with their own manifest and model identity.
-
-## Sign the exact staged core packages
+## Sign the staged candidate
 
 The approved publisher key and independently confirmed fingerprint are required. Configure `PUBLISHER_PRIVATE_KEY` as the path to the protected Ed25519 PEM private key, `TRUSTED_PUBLISHER_PUBLIC_KEY` as the independently obtained PEM public key and `TRUSTED_PUBLISHER_SPKI_SHA256` as the independently confirmed lowercase SHA-256 fingerprint of the public key's DER SubjectPublicKeyInfo. Confirm the fingerprint through the owner's trusted channel. Keep the private key in protected storage and outside the package bundle.
 
-Run this sequence on the trusted signing workstation after approving the release scope. It uses the same OpenSSL detached Ed25519 signature and SHA-256 manifest format as the [embedded package signing runbook](embedded-package-signing.md). Set `PACKAGE_DIR` if the exact staged files have been transferred to another location.
+Run this sequence on the trusted signing workstation after approving the release scope. It uses the same OpenSSL detached Ed25519 signature and SHA-256 manifest format as the [embedded package signing runbook](embedded-package-signing.md). Set `PACKAGE_DIR` to the exact bundle directory and `RELEASE_MANIFEST_SHA256` to the digest from the release preparation report, obtained independently of the bundle. To calculate a fingerprint from the separately obtained public PEM, run `openssl pkey -pubin -in "$TRUSTED_PUBLISHER_PUBLIC_KEY" -pubout -outform DER | sha256sum`. Compare it with the owner-confirmed fingerprint through a trusted channel before setting the fingerprint variable.
 
 ```bash
 (
     set +x
     set -euo pipefail
     umask 077
-    package_dir=$(realpath -e -- "${PACKAGE_DIR:-$HOME/.cache/termsense-completion/a75de96-deterministic.yXhMV1/packages}")
+    package_dir=$(realpath -e -- "${PACKAGE_DIR:?Supply the staged bundle directory}")
     trusted_pin=${TRUSTED_PUBLISHER_SPKI_SHA256:?Supply the independently confirmed fingerprint}
-    [[ "$trusted_pin" =~ ^[0-9a-f]{64}$ ]]
+    manifest_pin=${RELEASE_MANIFEST_SHA256:?Supply the exact staged manifest digest}
+    [[ "$trusted_pin" =~ ^[0-9a-f]{64}$ && "$manifest_pin" =~ ^[0-9a-f]{64}$ ]]
     work=$(mktemp -d -- "$package_dir/.signing.XXXXXXXX")
     cleanup() {
         for file in "$work/publisher.der" "$work/SHA256SUMS.sig"; do
@@ -54,7 +39,7 @@ Run this sequence on the trusted signing workstation after approving the release
     (
         cd -- "$package_dir"
         [[ -f SHA256SUMS && ! -L SHA256SUMS ]]
-        printf '%s  SHA256SUMS\n' '6f3001176558f24c4b0eb233d80debe062f3242f0c8e435893869574dd1b6d70' \
+        printf '%s  SHA256SUMS\n' "$manifest_pin" \
             | sha256sum -c --strict -
         sha256sum -c --strict SHA256SUMS
         openssl pkeyutl -sign -rawin -inkey "${PUBLISHER_PRIVATE_KEY:?}" \
@@ -68,4 +53,27 @@ Run this sequence on the trusted signing workstation after approving the release
 )
 ```
 
-The sequence fails if a signature already exists. Send both packages, `SHA256SUMS` and `SHA256SUMS.sig` together. Preserve the confirmed public-key fingerprint with the release record. For delivery verification, authenticate the detached signature against the independently trusted Ed25519 public key, then verify both package digests with `sha256sum -c --strict SHA256SUMS`.
+The sequence fails if a signature already exists. Distribute every manifest entry, `SHA256SUMS` and `SHA256SUMS.sig` together. Preserve the confirmed public-key fingerprint with the release record. For delivery verification, authenticate the detached signature against the independently trusted Ed25519 public key, then verify all listed digests with `sha256sum -c --strict SHA256SUMS`.
+
+## Integrate, tag, and publish after approval
+
+1. Merge the verified branch through repository review. Verify the staged source commit is reachable from `origin/main`.
+2. Tag that exact staged commit, using its full identity from the provenance. The release workflow's publish job skips this candidate.
+
+   ```bash
+   git fetch origin main &&
+   git merge-base --is-ancestor "${SOURCE_COMMIT:?Use the full staged commit}" origin/main &&
+   git tag -a v0.2.0-rc.1 "$SOURCE_COMMIT" -m "TermSense v0.2.0-rc.1" &&
+   git push origin refs/tags/v0.2.0-rc.1
+   ```
+
+3. From the verified signed bundle directory, create a draft prerelease after the tag verification job passes.
+
+   ```bash
+   gh release create v0.2.0-rc.1 --repo Anuppaul/termsense --verify-tag --draft --prerelease \
+     --title 'TermSense v0.2.0-rc.1' --notes-file RELEASE_NOTES_v0.2.0-rc.1.md \
+     termsense termsense_0.2.0-rc.1_amd64.deb termsense_0.2.0-rc.1_linux_amd64.tar.gz \
+     RELEASE_NOTES_v0.2.0-rc.1.md BUILD-PROVENANCE.json SHA256SUMS SHA256SUMS.sig
+   ```
+
+4. Verify the draft's assets and tag against the signed bundle. Publish it as a prerelease after owner approval.

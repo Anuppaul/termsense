@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
+umask 022
+export LC_ALL=C TZ=UTC
 repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$(git -C "$repo" log -1 --format=%ct)}
+export SOURCE_DATE_EPOCH
 output=${1:?Supply a new output directory}
 binary=${TERMSENSE_RELEASE_BINARY:-$repo/target/release/termsense}
 [[ -x "$binary" ]]
@@ -28,5 +32,7 @@ done
 for shell in bash zsh fish; do
   install -m 0644 "$repo/scripts/terminal-integration.$shell" "$stage/$name/shell/"
 done
-tar -C "$stage" -czf "$output/termsense_${version}_linux_${arch}.tar.gz" "$name"
+tar -C "$stage" --sort=name --mtime="@$SOURCE_DATE_EPOCH" \
+  --owner=0 --group=0 --numeric-owner -cf - "$name" |
+  gzip -n > "$output/termsense_${version}_linux_${arch}.tar.gz"
 (cd "$output" && sha256sum ./*.deb ./*.tar.gz > SHA256SUMS)

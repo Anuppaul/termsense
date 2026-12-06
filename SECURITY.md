@@ -6,7 +6,8 @@ Security fixes are currently targeted at the latest released TermSense version a
 
 | Version | Supported |
 | --- | --- |
-| 0.1.x | Yes |
+| 0.2.0-rc.1 | Diagnostic release candidate |
+| 0.1.x | Historical autocomplete release |
 | Older unreleased snapshots | Best effort |
 
 ## Reporting a vulnerability
@@ -30,32 +31,15 @@ Include, when available:
 
 Please remove passwords, access tokens, private SSH material, personal paths, and other unrelated sensitive information.
 
-## Security-sensitive areas
+## Diagnostic privacy and trust boundaries
 
-TermSense treats these areas as security-sensitive:
-
-- shell parsing and active-token replacement;
-- Readline bindings that could execute rather than insert text;
-- subprocess invocation in dynamic providers;
-- filesystem and SSH-host discovery;
-- persistent usage state;
-- cache path construction;
-- installer modifications to shell rc files;
-- release/package integrity.
-
-## Security invariants
-
-A valid change must preserve these properties:
-
-- suggestions do not execute automatically;
-- TermSense inserts text only after explicit user acceptance;
-- dynamic provider subprocesses are bounded;
-- arbitrary discovered binaries are not executed during indexing;
-- shell history is not uploaded;
-- no telemetry is required for completion;
-- sensitive dynamic identifiers are not persisted for adaptive ranking;
-- cache keys cannot escape their intended directories;
-- existing user configuration is not silently overwritten.
+- Default diagnosis is local. It has no telemetry or required network access.
+- Command capture forwards native outputs and uses bounded stderr evidence. Shell integration requires explicit enablement. Interactive passthrough keeps direct terminal descriptors.
+- Supported contextual metadata inspection requires an explicit root. Treat local observations as current evidence and diagnostic hypotheses as unconfirmed. Repairs are manual.
+- Optional web research transmits a public query only after the user approves that exact text. Use `troubleshoot --local` to keep the workflow offline.
+- Reviewed memory is stored at a user-chosen local path. Use a private directory and sanitize notes before saving or sharing them.
+- Legacy model research is explicit and uses pinned artifact digests. The primary release ships without a model.
+- Authenticate the detached Ed25519 manifest signature using a publisher key fingerprint confirmed through a separate trusted channel. Check all file digests after signature verification. See the [owner handoff](docs/release-completion-handoff.md).
 
 ## Disclosure process
 
