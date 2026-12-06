@@ -121,7 +121,10 @@ pub(super) fn auto_scope() -> &'static str {
 // Only a missing policy is eligible for first-use consent. In particular, an
 // existing revoked policy, unreadable policy or single-provider grant cannot
 // become a wider authorization without a new explicit user decision.
-fn initialize_if_missing(path: &Path, offer: impl FnOnce() -> Option<bool>) -> Result<bool, String> {
+fn initialize_if_missing(
+    path: &Path,
+    offer: impl FnOnce() -> Option<bool>,
+) -> Result<bool, String> {
     match std::fs::symlink_metadata(path.join(SETTINGS_FILE)) {
         Ok(_) => return Ok(true),
         Err(error) if error.kind() == ErrorKind::NotFound => (),
