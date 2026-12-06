@@ -51,7 +51,7 @@ struct Check {
     verification: Option<&'static str>,
 }
 
-fn symptom_markers(issue: &str) -> &'static [&'static str] {
+pub(super) fn symptom_markers(issue: &str) -> &'static [&'static str] {
     match issue {
         "git.repository_missing" => &["not a git repository"],
         "git.authentication_failure" => &[
@@ -100,7 +100,7 @@ fn symptom_markers(issue: &str) -> &'static [&'static str] {
     }
 }
 
-fn unknown_markers(query: &str) -> Option<(&'static str, &'static [&'static str])> {
+pub(super) fn unknown_markers(query: &str) -> Option<(&'static str, &'static [&'static str])> {
     Some(match query {
         "git fatal error troubleshooting Linux" => ("git", &["fatal", "error", "failed"]),
         "APT terminal error troubleshooting Linux" => ("apt", &["error", "failed", "unable"]),
@@ -142,6 +142,16 @@ fn manual_check(issue: &str, os: &str) -> Option<Check> {
             next_step: "Check which Docker context the client selected before inspecting daemon availability.",
             verification: Some("docker context show"),
         },
+        "git.upstream_missing" => Check {
+            signals: &["git branch -vv", "upstream branch", "tracking branch"],
+            next_step: "Inspect the current branch and its configured upstream before changing the remote tracking configuration.",
+            verification: Some("git branch -vv"),
+        },
+        "network.dns_resolution" => Check {
+            signals: &["resolvectl status", "dns resolver", "name resolution"],
+            next_step: "On systems using systemd-resolved, inspect resolver configuration before changing DNS settings.",
+            verification: None,
+        },
         "storage.allocation_failed" => Check {
             signals: &["df -i", "inode", "inodes"],
             next_step: "In the affected filesystem, check whether it has free inodes.",
@@ -151,7 +161,7 @@ fn manual_check(issue: &str, os: &str) -> Option<Check> {
     })
 }
 
-fn contains_phrase(text: &str, phrase: &str) -> bool {
+pub(super) fn contains_phrase(text: &str, phrase: &str) -> bool {
     let word = |character: char| character.is_alphanumeric() || character == '_';
     text.match_indices(phrase).any(|(start, _)| {
         !text[..start].chars().next_back().is_some_and(word)
