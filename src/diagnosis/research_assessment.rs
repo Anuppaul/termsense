@@ -113,6 +113,12 @@ pub(super) fn unknown_markers(query: &str) -> Option<(&'static str, &'static [&'
         "Rust compiler diagnostic troubleshooting Linux" => {
             ("rust", &["error", "compiler", "rustc"])
         }
+        "Rust E0308 mismatched types" => ("rust", &["e0308", "mismatched types"]),
+        "Rust E0271 type mismatch" => ("rust", &["e0271", "type mismatch"]),
+        "Rust E0382 use of moved value" => ("rust", &["e0382", "use of moved value"]),
+        "Rust E0432 unresolved import" => ("rust", &["e0432", "unresolved import"]),
+        "Rust E0425 cannot find value" => ("rust", &["e0425", "cannot find value"]),
+        "Rust E0502 conflicting borrows" => ("rust", &["e0502", "cannot borrow"]),
         "Python traceback troubleshooting Linux" => {
             ("python", &["traceback", "error", "exception"])
         }
