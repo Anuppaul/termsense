@@ -118,7 +118,7 @@ struct Progress {
 impl Progress {
     fn start(width: usize) -> Self {
         let mut progress = Self {
-            animated: width >= 38
+            animated: width >= 42
                 && std::env::var("TERM").is_ok_and(|term| term != "dumb" && !term.is_empty()),
             frame: 0,
         };
@@ -132,7 +132,7 @@ impl Progress {
 
     fn tick(&mut self) {
         if self.animated && !INTERRUPTED.load(Ordering::Relaxed) {
-            const FRAMES: &[char] = &['|', '/', '-', '\\'];
+            const FRAMES: &[char] = &['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
             let mut stderr = io::stderr().lock();
             let _ = write!(
                 stderr,
