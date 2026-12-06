@@ -264,7 +264,7 @@ pub fn shell_missing() {
     line("TermSense: Command not found.");
     let width = terminal_width();
     human_line(
-        " ",
+        "  ",
         "Check the spelling, PATH and whether the command is installed.",
         width,
     );
