@@ -326,6 +326,13 @@ pub(super) fn run_query(
         })
         .collect();
     let finding = research_assessment::merge_findings(findings);
+    // A title match alone does not help resolve an already diagnosed issue.
+    // Never present such links as a successful solution search.
+    let finding = finding.filter(|finding| {
+        issue.is_none() || finding.kind == research_assessment::FindingKind::Corroborating
+            || finding.kind == research_assessment::FindingKind::Conflicting
+    });
+    let general = if issue.is_some() { Vec::new() } else { general };
     let synchronization = sync.elapsed();
     if let Some(doc) = official {
         terminal_capture::line(&format!("  Official documentation: {}", doc.url));
@@ -347,14 +354,20 @@ pub(super) fn run_query(
         terminal_capture::line(&format!("  Unverified web lead: {url}"));
     }
     if let Some(finding) = finding {
-        terminal_capture::line("  Web research complete.");
+        if finding.kind == research_assessment::FindingKind::Corroborating {
+            terminal_capture::line("  Web research: supporting evidence found.");
+        } else if finding.kind == research_assessment::FindingKind::Conflicting {
+            terminal_capture::line("  Web research: conflicting evidence; online recommendation withheld.");
+        } else {
+            terminal_capture::line("  Web research: unverified lead only.");
+        }
         render(
             &finding,
             results.iter().all(|(_, result)| result.cached),
             width,
         );
     } else if official.is_none() && general.is_empty() {
-        terminal_capture::line("  Web research: no usable findings; local diagnosis retained.");
+        terminal_capture::line("  Web research: no verified solution found; follow the local diagnostic steps above.");
     } else {
         terminal_capture::line("  Web research: references only; local diagnosis retained.");
     }
