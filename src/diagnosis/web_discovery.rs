@@ -9,6 +9,7 @@ pub(super) struct OfficialDoc {
     pub(super) url: &'static str,
     marker: &'static str,
     pub(super) guidance: &'static str,
+    pub(super) verification: Option<&'static str>,
 }
 
 fn document(issue: &str) -> Option<OfficialDoc> {
@@ -17,26 +18,31 @@ fn document(issue: &str) -> Option<OfficialDoc> {
             url: "https://git-scm.com/docs/git-rev-parse",
             marker: "--show-toplevel",
             guidance: "git rev-parse --show-toplevel inspects the working tree root.",
+            verification: Some("git rev-parse --show-toplevel"),
         },
         "git.upstream_missing" => OfficialDoc {
             url: "https://git-scm.com/docs/git-push",
             marker: "--set-upstream",
             guidance: "Review upstream tracking configuration before changing it; the documentation describes --set-upstream.",
+            verification: None,
         },
         "python.module_missing" => OfficialDoc {
             url: "https://docs.python.org/3/library/venv.html",
             marker: "virtual environment",
             guidance: "Compare the active Python interpreter and its virtual environment.",
+            verification: None,
         },
         "python.externally_managed" => OfficialDoc {
             url: "https://packaging.python.org/en/latest/specifications/externally-managed-environments/",
             marker: "externally-managed",
             guidance: "Review the distribution-managed Python environment and virtual environment guidance.",
+            verification: None,
         },
         "docker.daemon_unavailable" => OfficialDoc {
             url: "https://docs.docker.com/reference/cli/docker/context/show/",
             marker: "docker context show",
             guidance: "docker context show inspects the active Docker context.",
+            verification: Some("docker context show"),
         },
         _ => return None,
     })
@@ -131,7 +137,12 @@ fn relevant(query: &str, issue: Option<&str>, title: &str, body: &str) -> bool {
     }
 }
 
-fn links(query: &str, issue: Option<&str>, bytes: &[u8]) -> Vec<String> {
+fn links(
+    query: &str,
+    issue: Option<&str>,
+    bytes: &[u8],
+    compatible: impl Fn(&str, &str) -> bool,
+) -> Vec<String> {
     let Ok(value) = serde_json::from_slice::<Value>(bytes) else {
         return Vec::new();
     };
@@ -144,7 +155,9 @@ fn links(query: &str, issue: Option<&str>, bytes: &[u8]) -> Vec<String> {
             continue;
         };
         if title.len() > 2000 || body.len() > 8000 || !safe_link(url)
-            || !relevant(query, issue, title, body) || links.iter().any(|old| old == url)
+            || !relevant(query, issue, title, body)
+            || !compatible(title, body)
+            || links.iter().any(|old| old == url)
         {
             continue;
         }
@@ -156,7 +169,12 @@ fn links(query: &str, issue: Option<&str>, bytes: &[u8]) -> Vec<String> {
     links
 }
 
-pub(super) fn general(query: &'static str, issue: Option<&str>, deadline: Instant) -> Vec<String> {
+pub(super) fn general(
+    query: &'static str,
+    issue: Option<&str>,
+    facts: &research_assessment::LocalEvidence,
+    deadline: Instant,
+) -> Vec<String> {
     let Ok(token) = std::env::var("TERMSENSE_BRAVE_API_KEY") else {
         return Vec::new();
     };
@@ -179,7 +197,10 @@ pub(super) fn general(query: &'static str, issue: Option<&str>, deadline: Instan
     let outcome = research::supplemental_fetch(&url, Some(&token), deadline);
     let (results, retry) = outcome.map_or((Vec::new(), 0), |(status, retry, body)| {
         if (200..300).contains(&status) {
-            (links(query, issue, &body), retry)
+            (
+                links(query, issue, &body, |title, body| facts.compatible_web(title, body)),
+                retry,
+            )
         } else {
             (Vec::new(), retry)
         }
@@ -207,7 +228,7 @@ mod tests {
             assert!(!safe_link(url), "{url}");
         }
         let data = br#"{"web":{"results":[{"url":"https://example.com/git","title":"Git fatal: not a git repository","description":"Git working tree"},{"url":"https://example.com/other","title":"Unrelated Git tutorial","description":"Git commands"},{"url":"https://127.0.0.1/path","title":"Git not a git repository","description":"Git"}]}}"#;
-        assert_eq!(links("git not a git repository", Some("git.repository_missing"), data), vec!["https://example.com/git"]);
+        assert_eq!(links("git not a git repository", Some("git.repository_missing"), data, |_, _| true), vec!["https://example.com/git"]);
     }
 
     #[test]
