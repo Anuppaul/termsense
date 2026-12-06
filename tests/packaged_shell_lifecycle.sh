@@ -134,9 +134,15 @@ if [[ -n $previous ]]; then
   [[ $previous = /* && -f $previous ]]
   dpkg --compare-versions "$(dpkg-deb -f "$previous" Version)" lt "$(dpkg-deb -f "$package" Version)"
   apt_install "$previous"
-  check_startup inactive inactive
+  # The preceding candidate already activates the supported interactive shells.
+  check_startup activated activated
+  if /usr/bin/termsense research-policy status >/dev/null 2>&1; then
+    printf 'Previous candidate unexpectedly has the replacement research policy.\n' >&2
+    exit 1
+  fi
   apt_install "$package"
   check_startup activated activated
+  run_acceptance
 else
   apt_install "$package"
   check_startup activated activated

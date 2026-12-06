@@ -12,7 +12,7 @@ termsense --version
 termsense doctor
 ```
 
-Open a new interactive terminal after installing. Bash with the distribution startup files and Fish activate automatically. The replacement package has Debian revision `0.2.0~rc.1-1`, so APT can upgrade the earlier local candidate. The CLI version remains `0.2.0-rc.1`.
+Open a new interactive terminal after installing. Bash with the distribution startup files and Fish activate automatically. The replacement package has Debian revision `0.2.0~rc.1-2`, so APT can upgrade the earlier local candidate. The CLI version remains `0.2.0-rc.1`.
 
 For a portable install, extract `termsense_0.2.0-rc.1_linux_amd64.tar.gz` and run `./termsense-0.2.0-rc.1-linux-amd64/termsense --version`. You can place the executable on your PATH with `install -Dm755 termsense-0.2.0-rc.1-linux-amd64/termsense "$HOME/.local/bin/termsense"`. Keep the extracted `shell/` adapters where you can source them. From a source checkout, `bash scripts/install.sh` installs under `~/.local` by default.
 
@@ -55,9 +55,27 @@ For saved evidence, `termsense interpret PROGRAM --status CODE` reads stdin. Sup
 
 The frozen controlled reference evaluation identified 68 of 68 known cases and accepted 0 of 63 unknown cases across 25 fixture families and 12 domains. Independent field accuracy remains unmeasured. Legacy neural inference remains available through explicit research interfaces and has not passed independent field validation. Primary packages ship without a model.
 
-## Privacy and network research
+## Add live evidence to automatic diagnosis
 
-Command diagnosis runs locally. Optional `troubleshoot` research previews a fixed public query. Review it, then pass that exact text with `--approve-query` to authorize transmission. Use `--local` to keep troubleshooting offline. Reviewed solution memory is optional and stored locally at the path you specify. [Security and privacy policy](SECURITY.md)
+An eligible failure prints its local explanation first. Automatic research starts only under an explicit grant. Authorize one exact query at a time by enabling Ask mode, then review the displayed provider and phrase when a command fails.
+
+```bash
+termsense research-policy ask github
+git -C /tmp status
+```
+
+The provider choices are `github` (public GitHub Issues search), `stack-overflow`, and `ask-ubuntu` (the corresponding Stack Exchange sites). To authorize one provider for the built-in public error categories across terminals, run `termsense research-policy persistent PROVIDER`. To keep the grant within one shell and its children, generate and export a session token:
+
+```bash
+token=$(termsense research-policy session github) && export TERMSENSE_RESEARCH_SESSION="$token"
+unset token
+```
+
+In Fish, use `set -gx TERMSENSE_RESEARCH_SESSION (termsense research-policy session github)`. Unset the session variable to end that shell's grant. `termsense research-policy revoke` revokes both session and persistent grants. Set `TERMSENSE_RESEARCH_OFFLINE=1` to override automatic authorization in a command or shell. The default is offline.
+
+Only fixed public phrases leave the machine. Captured text, file and repository paths, module names, command arguments, and credentials stay local. Retrieved links or manual checks appear only when they pass relevance and compatibility checks. A related report can provide a lead while the local diagnosis abstains. Online findings do not establish a cause or execute a repair.
+
+The automatic lookup uses a short deadline and a separate private cache under `${XDG_CACHE_HOME:-$HOME/.cache}/termsense-research-v1`. Cache entries expire. Removing this directory while TermSense is idle clears cached research without affecting reviewed memory. The earlier experimental terminal prompt setting is replaced by `research-policy ask`. The explicit `troubleshoot --approve-query` workflow remains available. [Security and privacy policy](SECURITY.md)
 
 Use `termsense memory-lookup --help` and `termsense memory-record --help` to inspect and maintain reviewed local notes. A recorded failed attempt can withhold that source from future plans for the same issue. `termsense research-assess --help` describes assessment of previously saved research results.
 

@@ -57,7 +57,7 @@ fn color_enabled() -> bool {
     }
 }
 
-fn line(message: &str) {
+pub(super) fn line(message: &str) {
     // Do not replace the child exit status if the diagnostic output cannot
     // be written (for example, the caller closed stderr).
     if color_enabled() {
@@ -235,7 +235,7 @@ fn terminal_width() -> usize {
     usize::MAX
 }
 
-fn human_line(prefix: &str, message: &str, width: usize) {
+pub(super) fn human_line(prefix: &str, message: &str, width: usize) {
     let mut row = prefix.to_owned();
     let mut has_word = false;
     for word in message.split_whitespace() {
@@ -253,7 +253,17 @@ fn human_line(prefix: &str, message: &str, width: usize) {
     line(&row);
 }
 
-fn render_model_free(program: &str, arguments: &[OsString], status: u8, text: &str) {
+fn render_model_free(
+    program: &str,
+    arguments: &[OsString],
+    status: u8,
+    text: &str,
+    automatic: bool,
+) {
+    let started = (automatic
+        && std::env::var_os("TERMSENSE_RESEARCH_TIMINGS").as_deref()
+            == Some(std::ffi::OsStr::new("1")))
+    .then(std::time::Instant::now);
     let arguments = utf8_arguments(arguments);
     let report = super::interpretation::analyze(
         program,
@@ -279,21 +289,23 @@ fn render_model_free(program: &str, arguments: &[OsString], status: u8, text: &s
             "The selected Python interpreter reported that a module was unavailable.",
             Some("Verify the active virtual environment. Pass -c 'import sys; print(sys.executable)' to the same Python command to check its interpreter."),
         ),
-        _ => {
-            let Some(symptom) = report.symptom else {
-                human_line(
-                    "TermSense: ",
-                    "Insufficient evidence to explain this failure.",
-                    width,
-                );
-                return;
-            };
-            (symptom, report.verification_requirement)
-        }
+        _ => (
+            report.symptom.unwrap_or("Insufficient evidence to explain this failure."),
+            report.verification_requirement,
+        ),
     };
     human_line("TermSense: ", symptom, width);
     if let Some(check) = check {
         human_line("  Check: ", check, width);
+    }
+    if automatic {
+        super::terminal_research::run(
+            program,
+            text,
+            &report,
+            width,
+            started.map(|start| start.elapsed()),
+        );
     }
 }
 
@@ -312,10 +324,9 @@ fn render(program: &str, arguments: &[OsString], status: u8, capture: Capture) {
     };
     let text = visible.as_ref();
     let advanced = std::env::var("TERMSENSE_EXPERIMENTAL").as_deref() == Ok("1");
-    if std::env::var("TERMSENSE_AUTO_DIAGNOSIS").as_deref() == Ok("1")
-        || (!advanced && program == "ls")
-    {
-        render_model_free(program, arguments, status, text);
+    let automatic = std::env::var("TERMSENSE_AUTO_DIAGNOSIS").as_deref() == Ok("1");
+    if automatic || (!advanced && program == "ls") {
+        render_model_free(program, arguments, status, text, automatic);
         return;
     }
     if advanced && std::env::var("TERMSENSE_INTERPRET").as_deref() == Ok("1") {
@@ -404,7 +415,7 @@ fn render(program: &str, arguments: &[OsString], status: u8, capture: Capture) {
             }
         }
     }
-    if let Some(mut unified) = unified {
+    if let Some(unified) = unified {
         match super::neural_ood::terminal_candidate(program, i32::from(status), text) {
             Ok(Some(candidate)) => line(&format!(
                 "  Calibrated V2 experimental candidate: {candidate} (unverified)."
@@ -471,44 +482,8 @@ fn render(program: &str, arguments: &[OsString], status: u8, capture: Capture) {
         }
         if let Some(query) = &unified.research_query {
             line(&format!("  Research query (approval required): {query}"));
-            if std::env::var("TERMSENSE_RESEARCH_PROMPT").as_deref() == Ok("1")
-                && unified.research_status == "approval_required"
-                && approve_research(query)
-            {
-                unified.research(super::research::Provider::AskUbuntu, true);
-                line(&format!("  Research: {}.", unified.research_status));
-                if let Some(assessment) = &unified.research_assessment {
-                    let reviews = assessment.review_lines();
-                    if reviews.is_empty() {
-                        line("  No suitable review candidate; no repair recommended.");
-                    } else {
-                        line("  Ranked source links for manual review (not verified fixes):");
-                        for review in reviews {
-                            line(&format!("    {review}"));
-                        }
-                    }
-                } else if unified.research_status == "unverified_evidence_received" {
-                    line("  Evidence not assessed; use explicit troubleshoot for JSON details.");
-                }
-            }
         }
     }
-}
-
-// Never consume a pipeline or the original command's stdin for consent.
-// A prompt is opt-in, and only available on an interactive foreground terminal.
-fn approve_research(query: &str) -> bool {
-    if !io::stdin().is_terminal() || !io::stdout().is_terminal() || !io::stderr().is_terminal() {
-        return false;
-    }
-    line(&format!(
-        "  Send only the public query to Ask Ubuntu: {query}"
-    ));
-    line("  Type yes to authorize one bounded research operation; Enter declines.");
-    let mut answer = String::new();
-    use std::io::BufRead;
-    let mut input = io::stdin().lock().take(32);
-    input.read_line(&mut answer).is_ok() && answer.ends_with('\n') && answer.trim() == "yes"
 }
 
 pub fn run(args: &[OsString]) -> u8 {

@@ -199,6 +199,11 @@ enum Command {
         /// Executable name or path; diagnostic text is read from stdin.
         program: String,
     },
+    /// View, grant or revoke authorization for automatic terminal research.
+    ResearchPolicy {
+        #[command(subcommand)]
+        command: diagnosis::research_policy::PolicyCommand,
+    },
     /// Search an approved public provider or preview the request.
     Research {
         #[arg(long, value_enum)]
@@ -847,6 +852,7 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                 serde_json::to_string(&result).map_err(|e| e.to_string())?
             );
         }
+        Command::ResearchPolicy { command } => command.run()?,
         Command::Research {
             provider,
             query,
@@ -1010,7 +1016,7 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             println!("unified troubleshooting: available (troubleshoot); research requires exact query approval");
             println!("knowledge retrieval: lexical (offline)");
             println!("draft knowledge: experimental isolated retrieval (draft-retrieve, knowledge-audit)");
-            println!("web research: live HTTPS (opt-in)");
+            println!("web research: automatic HTTPS under explicit research-policy grants");
             println!("network required: no");
             println!("explicit command capture: available (termsense run -- COMMAND)");
             println!("shell integration: automatic selective capture in configured interactive Bash, Zsh, and Fish sessions");

@@ -1,8 +1,8 @@
 # TermSense v0.2.0-rc.1 owner handoff
 
-Approve the deterministic offline core and automatic model-free diagnosis for supported shell command forms. Scoped context inspection remains explicitly authorized. Keep neural interfaces research-only. Controlled evidence covers 68 known and 63 unknown cases across 25 fixture families and 12 domains. The 349 pending field cases have zero human approvals and field accuracy is unmeasured. See the [accuracy and performance evidence](verification/2026-12-06-accuracy-closure.md).
+Approve the deterministic offline core and automatic model-free diagnosis for supported shell command forms. Scoped context inspection and automatic live research remain explicitly authorized. Keep neural interfaces research-only. Controlled evidence covers 68 known and 63 unknown cases across 25 fixture families and 12 domains. The 349 pending field cases have zero human approvals and field accuracy is unmeasured. See the [accuracy and performance evidence](verification/2026-12-06-accuracy-closure.md).
 
-Use the source commit, payload size, CI evidence and paths from the replacement candidate report and build provenance. The previous staging bundle was superseded after desktop integration issues and its manifest must be retired. Primary artifacts are the Linux amd64 executable, Debian package, portable archive, notes, build provenance and checksum manifest. Keep embedded-model artifacts separate.
+Use the source commit, payload size, CI evidence and paths from the replacement candidate report and build provenance. The previous staging bundle was superseded after the live research and automatic diagnosis workflows were unified and its manifest must be retired. Primary artifacts are the Linux amd64 executable, Debian package, portable archive, notes, build provenance and checksum manifest. Keep embedded-model artifacts separate.
 
 ## Sign the staged candidate
 

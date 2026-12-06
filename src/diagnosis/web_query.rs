@@ -3,6 +3,9 @@ use super::retrieval;
 use serde::Serialize;
 use std::path::Path;
 
+// Changing or broadening the public phrase catalog invalidates old grants.
+pub(super) const PUBLIC_SCOPE_VERSION: u32 = 1;
+
 #[derive(Serialize)]
 pub struct Preview {
     query: Option<&'static str>,
@@ -68,6 +71,32 @@ pub(super) fn query_for_issue(program: &str, issue: &str) -> Option<&'static str
     }
 }
 
+pub(super) fn query_for_automatic(
+    program: &str,
+    stderr: &str,
+    local: &super::interpretation::Report,
+) -> Option<&'static str> {
+    match local.diagnostic.as_deref() {
+        Some("rust.type_mismatch") if matches!(program, "cargo" | "rustc") => {
+            Some("Rust compiler type mismatch")
+        }
+        Some(issue) => query_for_issue(program, issue),
+        None if matches!(
+            local.reason,
+            "no_asserted_signature" | "no_interpretable_evidence"
+        ) =>
+        {
+            query_for_unknown(program, stderr)
+        }
+        None if local.reason == "unsupported_or_inconsistent_diagnostic"
+            && local.symptom.is_none() =>
+        {
+            query_for_unknown(program, stderr)
+        }
+        _ => None,
+    }
+}
+
 pub(super) fn query_for_unknown(program: &str, stderr: &str) -> Option<&'static str> {
     let program = Path::new(program).file_name()?.to_str()?;
     let (marker, query) = match program {
@@ -90,4 +119,39 @@ pub(super) fn query_for_unknown(program: &str, stderr: &str) -> Option<&'static 
         .filter(|line| super::assertion::eligible(line))
         .any(|line| line.trim_start().to_ascii_lowercase().starts_with(marker))
         .then_some(query)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn automatic_query_uses_local_evidence_without_copying_private_operands() {
+        let trace = "Traceback (most recent call last):\n  File \"/private/account.py\", line 2\nModuleNotFoundError: No module named 'private_customer_module'";
+        let local = super::super::interpretation::analyze("python3", 1, trace, true, &[]);
+        assert_eq!(
+            query_for_automatic("python3", trace, &local),
+            Some("Python ModuleNotFoundError"),
+        );
+    }
+
+    #[test]
+    fn automatic_query_abstains_when_local_evidence_conflicts() {
+        let input = "ls: cannot access 'private-a': No such file or directory\nls: cannot access 'private-b': Permission denied";
+        let local = super::super::interpretation::analyze("ls", 2, input, true, &[]);
+        assert!(query_for_automatic("ls", input, &local).is_none());
+    }
+
+    #[test]
+    fn automatic_query_can_offer_an_unclassified_lead_without_asserting_a_cause() {
+        let input = "fatal: unusual internal failure at /private/repo";
+        let local = super::super::interpretation::analyze("git", 128, input, true, &[]);
+        assert!(local.diagnostic.is_none());
+        assert_eq!(
+            query_for_automatic("git", input, &local),
+            Some("git fatal error troubleshooting Linux"),
+            "{}",
+            local.reason,
+        );
+    }
 }

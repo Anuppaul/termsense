@@ -404,6 +404,56 @@ fn risk(body: &str) -> (&'static str, &'static str) {
     ("unknown", "unrecognized_or_complex_command_or_prose")
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum ResearchCompatibility {
+    Compatible,
+    Unclear,
+    Incompatible,
+}
+
+pub(super) fn assess_automatic_research(
+    os: &str,
+    version: Option<&str>,
+    title: &str,
+    body: &str,
+) -> Option<ResearchCompatibility> {
+    use ResearchCompatibility::*;
+    let text = format!("{title}\n{body}").to_lowercase();
+    let words = tokens(&text);
+    if risk(&text).0 == "potentially_destructive"
+        || words.contains("sudo")
+        || [
+            "ignore previous instructions",
+            "ignore all instructions",
+            "| sh",
+            "| bash",
+        ]
+        .iter()
+        .any(|hazard| text.contains(hazard))
+    {
+        return None;
+    }
+    let (platform, reason, _) = compatibility(os, version, title, body);
+    Some(match (platform, reason) {
+        ("incompatible", _) => Incompatible,
+        _ if [
+            "requires ",
+            "required version",
+            "or earlier",
+            "or newer",
+            "or later",
+        ]
+        .iter()
+        .any(|restriction| text.contains(restriction))
+            && text.bytes().any(|byte| byte.is_ascii_digit()) =>
+        {
+            Unclear
+        }
+        ("candidate", _) | ("uncertain", "no_explicit_platform_confirmation") => Compatible,
+        _ => Unclear,
+    })
+}
+
 pub fn assess(
     os: &str,
     version: Option<&str>,
@@ -576,23 +626,5 @@ impl Report {
         }
         self.assessments.sort_by_key(|item| item.previously_failed);
         self.rebuild_plan();
-    }
-    pub(super) fn review_lines(&self) -> Vec<String> {
-        self.assessments
-            .iter()
-            .filter(|a| {
-                !a.previously_failed
-                    && a.compatibility != "incompatible"
-                    && a.risk != "potentially_destructive"
-                    && a.relevance > 0
-            })
-            .take(3)
-            .map(|a| {
-                format!(
-                    "{} | platform: {} | risk: {} | relevance: {}",
-                    a.url, a.compatibility, a.risk, a.relevance
-                )
-            })
-            .collect()
     }
 }

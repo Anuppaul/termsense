@@ -4,7 +4,7 @@
 
 Use the verified branch commit. Run `bash scripts/release-readiness.sh`, `bash tests/embedded_model.sh`, `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s benchmarks/diagnosis` with NumPy available, and `cargo audit --deny warnings` against a current advisory database. Confirm Diagnostic CI on that commit. Its runtime matrix covers Ubuntu, Debian, Fedora, and Arch. Verify the exact staged primary Debian package offline on Debian and Ubuntu, with fresh PTYs, an upgrade from the previous Debian revision, and removal checks.
 
-The primary candidate ships the deterministic core and model-free automatic diagnosis for supported terminal commands. Context inspection remains explicitly authorized. Neural interfaces remain available for research. Independent field claims and neural promotion still require approved disjoint field evidence, including at least 95% independent known accuracy and at most 5% independent false acceptance for promotion.
+The primary candidate ships the deterministic core and model-free automatic diagnosis for supported terminal commands. Context inspection and automatic live research remain explicitly authorized. Verify the installed offline policy in CI and record live-provider evidence from an explicitly authorized local PTY test. Neural interfaces remain available for research. Independent field claims and neural promotion still require approved disjoint field evidence, including at least 95% independent known accuracy and at most 5% independent false acceptance for promotion.
 
 ## Stage exact artifacts
 

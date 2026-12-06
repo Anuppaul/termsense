@@ -6,11 +6,13 @@ import pty
 import re
 import select
 import signal
+import subprocess
 import termios
+import tempfile
 import time
 
 
-def shell_output(shell, command, **environment):
+def shell_output(shell, command, *, answer=None, **environment):
     pid, terminal = pty.fork()
     if pid == 0:
         attributes = termios.tcgetattr(0)
@@ -30,7 +32,10 @@ def shell_output(shell, command, **environment):
         prompt = "PS1=; PS2="
         exit_command = "exit $?"
     marker = "__TERMSENSE_PTY_READY__\n"
-    os.write(terminal, f"{prompt}\nprintf '{marker.rstrip()}\\n'\n{command}\n{exit_command}\n".encode())
+    input_lines = f"{prompt}\nprintf '{marker.rstrip()}\\n'\n{command}\n"
+    if answer is None:
+        input_lines += f"{exit_command}\n"
+    os.write(terminal, input_lines.encode())
     chunks = []
     end = time.monotonic() + 15
     try:
@@ -46,13 +51,16 @@ def shell_output(shell, command, **environment):
             if not data:
                 break
             chunks.append(data)
+            if answer is not None and b"Type yes within 10 seconds" in b"".join(chunks):
+                os.write(terminal, f"{answer}\n{exit_command}\n".encode())
+                answer = None
         else:
-            raise TimeoutError(f"{shell} did not complete {command!r}")
+            raise TimeoutError((shell, command, b"".join(chunks)[-2000:]))
         result, status = os.waitpid(pid, os.WNOHANG)
         if result == 0:
             # The PTY master may report EIO just before the child exits.
             if time.monotonic() >= end:
-                raise TimeoutError(f"{shell} did not complete {command!r}")
+                raise TimeoutError((shell, command, b"".join(chunks)[-2000:]))
             _, status = os.waitpid(pid, 0)
     except BaseException:
         try:
@@ -123,6 +131,48 @@ def exercise(shell, purge, ubuntu):
     print(f"{shell}: real PTY {'post-purge' if purge else 'automatic integration'} PASS")
 
 
+def exercise_research_policy():
+    """Exercise real installed command capture in an offline disposable image."""
+    with tempfile.TemporaryDirectory() as root:
+        config, cache = os.path.join(root, "config"), os.path.join(root, "cache")
+        os.mkdir(config, 0o700)
+        os.mkdir(cache, 0o700)
+        paths = dict(XDG_CONFIG_HOME=config, XDG_CACHE_HOME=cache)
+        command = "git -C /tmp status"
+
+        def policy(*args):
+            return subprocess.run(
+                ["termsense", "research-policy", *args],
+                env=dict(os.environ, **paths), text=True, capture_output=True, check=True,
+            ).stdout
+
+        def captured(**options):
+            status, output = shell_output("bash", command, **paths, **options)
+            assert status == 128 and output.count("TermSense:") == 1, output
+            return output
+
+        assert "Research consent:" not in captured()
+        policy("ask", "github")
+        declined = captured(answer="no")
+        assert declined.index("Git could not find") < declined.index("Research consent:")
+        assert "git not a git repository" in declined and "GitHub Issues" in declined
+        assert "Research timing" not in declined and "Source:" not in declined
+        interrupted = captured(answer="\x03", TERMSENSE_RESEARCH_TIMINGS="1")
+        assert "Research consent:" in interrupted and "Research timing" not in interrupted
+        assert "Research consent:" not in captured(TERMSENSE_RESEARCH_OFFLINE="1")
+
+        token = policy("session", "github").strip()
+        policy("revoke")
+        revoked = captured(TERMSENSE_RESEARCH_SESSION=token, TERMSENSE_RESEARCH_TIMINGS="1")
+        assert "Research timing" not in revoked and "Research consent:" not in revoked
+        policy("persistent", "github")
+        assert "findings=unavailable" in captured(TERMSENSE_RESEARCH_TIMINGS="1")
+        status, success = shell_output("bash", "ls /etc/os-release", **paths,
+                                       TERMSENSE_RESEARCH_TIMINGS="1")
+        assert status == 0 and "TermSense:" not in success and "Research timing" not in success
+    print("Installed research policy: default offline, decline, interrupt, offline override, revocation, unavailable provider, success PASS")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("shells", nargs="+", choices=("bash", "zsh", "fish"))
@@ -131,3 +181,5 @@ if __name__ == "__main__":
     arguments = parser.parse_args()
     for shell in arguments.shells:
         exercise(shell, arguments.purged, arguments.ubuntu)
+    if "bash" in arguments.shells and not arguments.purged:
+        exercise_research_policy()

@@ -387,6 +387,27 @@ pub fn lookup(path: &Path, issue: &str) -> Result<Report, String> {
     report(&store, issue)
 }
 
+pub(super) struct ResearchReferences {
+    pub(super) reviewed: Vec<String>,
+    pub(super) withheld: Vec<String>,
+}
+
+pub(super) fn research_references(path: &Path, issue: &str) -> Result<ResearchReferences, String> {
+    let (mut reviewed, mut withheld) = (Vec::new(), Vec::new());
+    for entry in read(path)?
+        .entries
+        .into_iter()
+        .filter(|entry| entry.issue == issue)
+    {
+        if entry.reviewed() {
+            reviewed.push(entry.source);
+        } else {
+            withheld.push(entry.source);
+        }
+    }
+    Ok(ResearchReferences { reviewed, withheld })
+}
+
 pub fn search(
     path: &Path,
     model: &super::neural::Model,
