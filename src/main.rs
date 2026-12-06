@@ -1016,7 +1016,7 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             println!("unified troubleshooting: available (troubleshoot); research requires exact query approval");
             println!("knowledge retrieval: lexical (offline)");
             println!("draft knowledge: experimental isolated retrieval (draft-retrieve, knowledge-audit)");
-            println!("web research: automatic HTTPS under explicit research-policy grants");
+            println!("web research: live HTTPS (opt-in)");
             println!("network required: no");
             println!("explicit command capture: available (termsense run -- COMMAND)");
             println!("shell integration: automatic selective capture in configured interactive Bash, Zsh, and Fish sessions");
