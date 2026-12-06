@@ -15,6 +15,12 @@ pub(super) struct LocalEvidence {
 }
 
 impl LocalEvidence {
+    pub(super) fn compatible_web(&self, title: &str, body: &str) -> bool {
+        safe_text(title, 2000) && safe_text(body, 8000)
+            && context::assess_automatic_research(&self.os, self.version.as_deref(), title, body)
+                == Some(ResearchCompatibility::Compatible)
+    }
+
     pub(super) fn collect(issue: Option<&str>, memory: Option<&Path>) -> Self {
         let system = system_context::local().ok();
         let (os, version) =
