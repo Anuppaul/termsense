@@ -4,7 +4,7 @@ use serde::Serialize;
 use std::path::Path;
 
 // Changing or broadening the public phrase catalog invalidates old grants.
-pub(super) const PUBLIC_SCOPE_VERSION: u32 = 1;
+pub(super) const PUBLIC_SCOPE_VERSION: u32 = 2;
 
 #[derive(Serialize)]
 pub struct Preview {
@@ -119,6 +119,21 @@ pub(super) fn query_for_unknown(program: &str, stderr: &str) -> Option<&'static 
         .filter(|line| super::assertion::eligible(line))
         .any(|line| line.trim_start().to_ascii_lowercase().starts_with(marker))
         .then_some(query)
+}
+
+// A second fixed query can be used only under broad automatic consent.
+// Exact-query and single-provider grants never silently authorize it.
+pub(super) fn refined_query(query: &str) -> Option<&'static str> {
+    match query {
+        "git not a git repository" => Some("git repository root working tree fatal not a git repository"),
+        "git no upstream branch" => Some("git no upstream branch tracking configuration"),
+        "Python ModuleNotFoundError" => Some("Python ModuleNotFoundError virtual environment interpreter"),
+        "apt unable to locate package" => Some("apt unable to locate package repository package index"),
+        "Docker cannot connect to daemon" => Some("Docker cannot connect to daemon context socket"),
+        "Linux no space left on device" => Some("Linux no space left on device disk inode"),
+        "curl could not resolve host" => Some("curl could not resolve host DNS resolver"),
+        _ => None,
+    }
 }
 
 #[cfg(test)]
