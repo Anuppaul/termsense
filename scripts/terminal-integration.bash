@@ -447,9 +447,7 @@ _termsense_watch_missing_auto() {
             fi
             local _termsense_missing_in_progress=1
             if _termsense_ubuntu_missing "$@"; then rc=0; else rc=$?; fi
-            if [[ $rc == 127 ]]; then
-                _termsense_missing_notice
-            fi
+            _termsense_missing_notice
             return "$rc"
         }
     else
