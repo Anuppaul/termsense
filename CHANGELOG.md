@@ -2,6 +2,8 @@
 
 ## 0.2.0-rc.1
 
+- Add optional Brave web discovery, fixed first-party documentation lookup, consent scope version 2, bounded query refinement, and automatic retrieval of linked accepted Stack Exchange answers. Only locally validated manual checks may be suggested. General search results remain unverified leads. This change requires local release validation before promotion.
+
 - Replace interactive autocomplete with offline-first terminal diagnosis and explicit command capture.
 - Add evidence-ranked symptom reports, manual diagnostic plans, source-attributed web research, and reviewed local solution memory.
 - Add package-managed interactive startup for stock Debian/Ubuntu Bash and Fish, an optional system-wide Zsh include, terminal passthrough, and signal-preserving capture.
