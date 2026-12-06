@@ -215,6 +215,15 @@ pub(super) fn run(
     let Some(query) = web_query::query_for_automatic(program, text, local) else {
         return;
     };
+    run_query(query, local.diagnostic.as_deref(), width, local_time);
+}
+
+pub(super) fn run_query(
+    query: &'static str,
+    issue: Option<&str>,
+    width: usize,
+    local_time: Option<Duration>,
+) {
     if !is_foreground_terminal() {
         return;
     }
@@ -235,7 +244,6 @@ pub(super) fn run(
     let started = Instant::now();
     let deadline = started + research::AUTOMATIC_TIMEOUT;
     let route = grant.route(query);
-    let issue = local.diagnostic.as_deref();
     let memory = memory::configured_path();
     let facts = research_assessment::LocalEvidence::collect(issue, memory.as_deref());
     let mut progress = Progress::start(width);
