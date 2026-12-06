@@ -27,7 +27,10 @@ enum Command {
     },
     /// Internal shell hook for a native command lookup failure.
     #[command(hide = true)]
-    ShellMissing,
+    ShellMissing {
+        #[arg(last = true)]
+        program: Option<String>,
+    },
     /// Classify a supplied command outcome; reads bounded UTF-8 output from stdin.
     Diagnose {
         /// Executable name, not a shell command line.
@@ -502,8 +505,8 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                 };
             return Ok(ExitCode::from(status));
         }
-        Command::ShellMissing => {
-            diagnosis::terminal_capture::shell_missing();
+        Command::ShellMissing { program } => {
+            diagnosis::terminal_capture::shell_missing(program.as_deref());
         }
         Command::Diagnose {
             program,
