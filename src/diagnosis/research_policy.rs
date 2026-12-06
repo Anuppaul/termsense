@@ -14,7 +14,7 @@ const LOCK_FILE: &str = "research-policy.lock";
 const SESSION_ENV: &str = "TERMSENSE_RESEARCH_SESSION";
 const OFFLINE_ENV: &str = "TERMSENSE_RESEARCH_OFFLINE";
 const MAX_SETTINGS_BYTES: u64 = 1024;
-const SCOPE_DESCRIPTION: &str = "Only fixed public error categories from supported commands are sent, such as a Git error or a Python exception class. Raw terminal output, arguments, paths, usernames, URLs, credentials and environment values stay local.";
+const SCOPE_DESCRIPTION: &str = "Only fixed public error categories from supported commands are sent, such as a Git error or a Python exception class. Raw terminal output, arguments, paths, usernames, URLs, credentials and environment values stay local, except the optional Brave Search API key sent only to Brave under expanded automatic consent.";
 
 fn provider_label(provider: Provider) -> &'static str {
     match provider {
