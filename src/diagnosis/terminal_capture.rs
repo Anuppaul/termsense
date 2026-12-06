@@ -420,7 +420,8 @@ fn render_model_free(
     }
     if let Some(issue) = report.diagnostic.as_deref() {
         for action in local_actions(program, issue, arguments.as_deref().unwrap_or_default(), text) {
-            human_line("  Next:", &action, width);
+            // Preserve shell quoting and literal whitespace in copied commands.
+            line(&format!("  Next: {action}"));
         }
     }
     if automatic {
