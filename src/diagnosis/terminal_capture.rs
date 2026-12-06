@@ -253,6 +253,29 @@ pub(super) fn human_line(prefix: &str, message: &str, width: usize) {
     line(&row);
 }
 
+/// Called after the native shell's command-not-found handler has run.
+pub fn shell_missing() {
+    if std::env::var_os("TERMSENSE_BYPASS").as_deref() == Some(std::ffi::OsStr::new("1"))
+        || std::env::var_os("TERMSENSE_OUTPUT").as_deref() == Some(std::ffi::OsStr::new("quiet"))
+        || !super::terminal_research::is_foreground_terminal()
+    {
+        return;
+    }
+    line("TermSense: Command not found.");
+    let width = terminal_width();
+    human_line(
+        " ",
+        "Check the spelling, PATH and whether the command is installed.",
+        width,
+    );
+    super::terminal_research::run_query(
+        "Linux shell command not found",
+        Some("shell.command_not_found"),
+        width,
+        None,
+    );
+}
+
 fn render_model_free(
     program: &str,
     arguments: &[OsString],
