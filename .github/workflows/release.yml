@@ -70,14 +70,17 @@ jobs:
           docker run --rm --user "$(id -u):$(id -g)" \
             -e CARGO_HOME=/tmp/cargo \
             -v "$PWD:/src:ro" -v "$portable:/out" -w /src rust:bookworm@sha256:49b7b30d7c9511319995d1d5f6ad7a1859588064d6d8cb67dac487c548d71d86 \
-            cargo build --release --locked --target-dir /out
+            bash -ec 'cargo build --release --locked --target-dir /out
+              cp "$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html" /out/'
           for image in ubuntu:24.04 debian:12 fedora:43 archlinux:base; do
             docker run --rm --network none \
               -v "$portable/release/termsense:/termsense:ro" \
               -v "$PWD/scripts/runtime-smoke.sh:/runtime-smoke.sh:ro" \
               --entrypoint /bin/bash "$image" /runtime-smoke.sh /termsense
           done
-          TERMSENSE_RELEASE_BINARY="$portable/release/termsense" bash scripts/package-release.sh dist
+          TERMSENSE_RELEASE_BINARY="$portable/release/termsense" \
+            TERMSENSE_RUST_LIBRARY_NOTICE="$portable/COPYRIGHT-library.html" \
+            bash scripts/package-release.sh dist
           (cd dist && sha256sum -c SHA256SUMS)
 
       - name: Upload verified release artifacts

@@ -1,5 +1,17 @@
 # Changelog
 
+## Debian 0.2.0~rc.1-13 — release preparation
+
+- Update README, compatibility scope, security notes and diagnostic release notes to describe the current implementation and experimental limitations.
+- Preserve the original MIT license and include locked dependency license/notice collection in Debian and portable packaging. Review the resulting inventory and original license texts before redistribution.
+- Verify notice bundle inclusion and deterministic agreement between package formats in the existing release readiness checks.
+
+## Debian 0.2.0~rc.1-12 — security and runtime fixes
+
+- Upgrade runtime and build serde_json to 1.0.157 for RUSTSEC-2026-0649 and RUSTSEC-2026-0650; verified through PR #28.
+- Add the conditional official-source-backed PEP 668 procedure for narrow explicit pip install captures.
+- Detect PATH shadowing and duplicate binary identities in doctor, retain absolute ls operands under Ubuntu's default alias, and suppress redundant generic warnings after a supported procedure.
+
 ## Debian 0.2.0~rc.1-12
 
 - Route unresolved terminal failures to public search concepts using verified public product metadata, bounded version prefixes and public error codes.

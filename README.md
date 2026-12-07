@@ -1,10 +1,80 @@
 # TermSense
 
-TermSense is a native Linux tool for diagnosing terminal command failures. The deterministic core runs offline and uses the program, exit status, and captured error text to identify supported symptoms and suggest manual checks. It requires no neural model, Python runtime, GPU, API key, or daemon. All repairs are manual.
+**A native, offline-first terminal error assistant for Linux.** TermSense explains supported command failures, corrects common syntax mistakes, and can research public documentation when local evidence is insufficient. It is written in Rust. The normal diagnostic core needs no neural model, Python runtime, GPU, API key, or daemon. It never applies a repair automatically.
+
+[MIT license](LICENSE) · [Releases](https://github.com/Anuppaul/termsense/releases) · [Compatibility](docs/COMPATIBILITY.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md)
+
+> **Release candidate: 0.2.0-rc.1.** The approved scope is local diagnostics, authorized online research, and a narrowly validated manual Python PEP 668 procedure. Broader evidence-driven repairs and legacy neural interfaces remain experimental. This version does not promise to solve every Linux error. The historical v0.1.0 autocomplete experience is no longer the primary product.
+
+## What TermSense does
+
+| Capability | Behavior |
+| --- | --- |
+| Command spelling | Finds a supported installed executable matching a typo and checks recognized arguments. |
+| Contextual syntax | Suggests a unique, compatible correction for supported rejected flags and subcommands; keeps other arguments intact. |
+| Local diagnosis | Explains supported native failures and provides context-specific manual checks. |
+| Dynamic command knowledge | Discovers installed Debian-family package identity, versions, and package-owned manuals/completion declarations without executing unknown tools for discovery. |
+| Scoped investigation | Performs bounded, read-only observations only with an explicitly authorized root; withholds unsupported repairs. |
+| Public research | Searches GitHub Issues, Stack Overflow, Ask Ubuntu and fixed official documentation; optional Brave discovery under extended authorization. |
+| Web-backed procedure | Offers the documented, conditional PEP 668 virtual-environment workflow for narrowly supported pip invocations. |
+| Cache and privacy | Reuses eligible private, expiring research evidence; respects offline mode and revocation. |
+| Installation doctor | Reports the active executable, Debian package and distinct PATH matches; never removes duplicate installations. |
+| Shell integration | Supported automatic Bash and Fish capture; configured Zsh; explicit capture for other command shapes. |
+
+## Quick examples
+
+```text
+$ gti status
+TermSense: Command not found.
+  Likely cause: Typographical error.
+  Suggested solution:
+    git status
+
+$ docker contaner ls
+TermSense: docker rejected a subcommand.
+  Suggested solution:
+    docker container ls
+
+$ python3 --versoin
+TermSense: python3 rejected an option.
+  Suggested solution:
+    python3 --version
+
+$ ls /nonexistent_directory_98765
+TermSense: The command could not locate the requested path or one of its parent directories.
+  Next: ls -ld -- '/nonexistent_directory_98765'
+  Next: ls -la -- '/'
+```
+
+These excerpts omit native command output and other evidence lines for readability. Corrections are suggestions, not command execution. A sufficiently supported local syntax correction avoids online research.
+
+## How it works
+
+```text
+Native command failure and original exit status
+    -> Local error context and supported syntax checks
+    -> Installed knowledge / authorized read-only observations (when applicable)
+    -> Privacy-safe public research if eligible and unresolved
+    -> Evidence-backed explanation, conditional manual procedure or abstention
+```
+
+Native output is preserved; diagnostic text is separate. When evidence conflicts or a safe correction cannot be established, TermSense reports the limitation rather than inventing a fix.
+
+## Verified platforms
+
+| Platform | Verified coverage on the diagnostic candidate |
+| --- | --- |
+| Debian 12, Ubuntu 24.04 and 26.04 (Linux amd64) | Debian package installation, interactive shell lifecycle and purge |
+| Fedora 43 and Arch Linux (Linux amd64) | Portable offline runtime smoke tests |
+| Bash and Fish | Supported package-managed startup |
+| Zsh | Guarded administrator-configured startup include |
+| Other architectures, distributions and shells | Not established by this candidate's verification |
+
+See [compatibility](docs/COMPATIBILITY.md) for command capture limits.
 
 ## Install and check
 
-For the Linux amd64 Debian package on Debian or Ubuntu, verify the publisher signature and file checksums before installation. See the [release handoff](docs/release-completion-handoff.md).
+For the Linux amd64 Debian package on Debian or Ubuntu, obtain the matching candidate from [GitHub Releases](https://github.com/Anuppaul/termsense/releases) when published. Verify the publisher signature and file checksums before installation. See the [release handoff](docs/release-completion-handoff.md). Do not treat the historical v0.1.0 assets as the diagnostic candidate.
 
 ```bash
 sudo apt install ./termsense_0.2.0-rc.1_amd64.deb
@@ -12,9 +82,20 @@ termsense --version
 termsense doctor
 ```
 
-Open a new interactive terminal after installing. Bash with the distribution startup files and Fish activate automatically. The replacement package has Debian revision `0.2.0~rc.1-12`, so APT can upgrade the earlier local candidate. The CLI version remains `0.2.0-rc.1`.
+Open a new interactive terminal after installing. Bash with the distribution startup files and Fish activate automatically. The security-fixed local package has Debian revision `0.2.0~rc.1-12`; packaging for the documentation/notice update uses revision `0.2.0~rc.1-13`. The CLI version remains `0.2.0-rc.1`. Reopen the terminal after upgrading. If `termsense doctor` reports a different executable earlier on PATH, inspect and back up the old installation before removing it from PATH. The doctor never deletes a file.
 
-For a portable install, extract `termsense_0.2.0-rc.1_linux_amd64.tar.gz` and run `./termsense-0.2.0-rc.1-linux-amd64/termsense --version`. You can place the executable on your PATH with `install -Dm755 termsense-0.2.0-rc.1-linux-amd64/termsense "$HOME/.local/bin/termsense"`. Keep the extracted `shell/` adapters where you can source them. From a source checkout, `bash scripts/install.sh` installs under `~/.local` by default.
+For a portable install, extract `termsense_0.2.0-rc.1_linux_amd64.tar.gz` and run `./termsense-0.2.0-rc.1-linux-amd64/termsense --version`. You can place the executable on your PATH with `install -Dm755 termsense-0.2.0-rc.1-linux-amd64/termsense "$HOME/.local/bin/termsense"`. Keep the extracted `shell/` adapters where you can source them. From a source checkout, `bash scripts/install.sh` installs under `~/.local` by default. Avoid unintentionally shadowing a Debian installation.
+
+To build from source (Rust/Cargo and Git required):
+
+```bash
+git clone https://github.com/Anuppaul/termsense.git
+cd termsense
+cargo build --release --locked
+bash scripts/install.sh --skip-build
+```
+
+Debian and portable release packaging additionally requires Python 3, Cargo with the locked dependency sources available, and the packaging tools documented in the [release process](docs/RELEASE_PROCESS.md).
 
 ## Diagnose a failure
 
@@ -73,13 +154,37 @@ For command-not-found errors, TermSense checks installed executables for nearby 
 
 Existing exact-query, session and persistent single-provider settings retain their scope, and earlier offline decisions stay offline. Settings from older unsupported scopes stay inactive. To explicitly enable extended automatic routing, run `termsense research-policy auto`. Extended mode also uses Brave Search if `TERMSENSE_BRAVE_API_KEY` is configured. Run `termsense research-policy revoke` to turn research off, or set `TERMSENSE_RESEARCH_OFFLINE=1` for a command or shell.
 
-Only fixed public phrases leave the machine. Captured text, file and repository paths, module names, command arguments, and credentials stay local, except the optional Brave API key used solely to authenticate to Brave. Retrieved links or manual checks appear only when they pass relevance and compatibility checks. A related report can provide a lead while the local diagnosis abstains. Online findings do not establish a cause or execute a repair.
+Automatic queries use code-owned public phrases or bounded, corroborated public product names, major/minor versions and allowlisted error codes. Captured text, file and repository paths, module names, command arguments, and credentials stay local, except the optional Brave API key used solely to authenticate to Brave. Retrieved links or manual checks appear only when they pass relevance and compatibility checks. A related report can provide a lead while the local diagnosis abstains. Online findings do not by themselves establish a local root cause, and never execute a repair. Downloaded pages are treated as untrusted evidence.
 
 To diagnose an externally managed Python error on Debian or Ubuntu, use `termsense run -- python3 -m pip install PACKAGE` in an interactive terminal. With a distribution-packaged interpreter, TermSense checks the Python Packaging specification and can display a conditional, manual procedure to create a virtual environment, retry the install, and check its dependencies. Supported targets are a single public package, optionally pinned to one version, or one local wheel with `--no-index --no-deps`. Review the package and prerequisites before copying any command. Complex pip invocations and broader web-derived repairs remain experimental.
 
-The automatic lookup uses a short deadline and a separate private cache under `${XDG_CACHE_HOME:-$HOME/.cache}/termsense-research-v1`. Cache entries expire. Removing this directory while TermSense is idle clears cached research without affecting reviewed memory. The earlier experimental terminal prompt setting is replaced by `research-policy ask`. The explicit `troubleshoot --approve-query` workflow remains available. [Security and privacy policy](SECURITY.md)
+The automatic lookup uses a short deadline and a separate private cache under `${XDG_CACHE_HOME:-$HOME/.cache}/termsense-research-v1`. Cache entries expire. To clear only the research cache while TermSense is idle:
+
+```bash
+rm -rf -- "${XDG_CACHE_HOME:-$HOME/.cache}/termsense-research-v1"
+```
+
+This does not revoke authorization or remove reviewed memory. For offline operation use `TERMSENSE_RESEARCH_OFFLINE=1`. To inspect the policy run `termsense research-policy status`. The earlier experimental terminal prompt setting is replaced by `research-policy ask`. The explicit `troubleshoot --approve-query` workflow remains available. [Security and privacy policy](SECURITY.md)
 
 Use `termsense memory-lookup --help` and `termsense memory-record --help` to inspect and maintain reviewed local notes. A recorded failed attempt can withhold that source from future plans for the same issue. `termsense research-assess --help` describes assessment of previously saved research results.
+
+## Validation and limitations
+
+The security-fixed source merged through [PR #28](https://github.com/Anuppaul/termsense/pull/28) at commit `6478d95`. Its tested development tree passed all 11 [branch CI jobs](https://github.com/Anuppaul/termsense/actions/runs/47824976982) and all 11 [PR CI jobs](https://github.com/Anuppaul/termsense/actions/runs/47825023254). The maintainer's local report records 405 passing Rust tests (four historical tests ignored), 71 passing Python tests, embedded checks, and installed shell lifecycle tests. Runtime and build dependencies use `serde_json 1.0.157` to address RUSTSEC-2026-0649 and RUSTSEC-2026-0650.
+
+On the maintainer's Ubuntu machine, all five tested syntax corrections, PATH diagnostics, absolute-path guidance and cached PEP 668 solution generation worked. A recorded cached PEP 668 run generated its solution in 184.067 ms with three cache hits and no live provider request; this is one local observation, not a general latency guarantee. Live PEP 668 procedures were reported verified on Debian 12 and Ubuntu 26.04.
+
+Broader repair acceptance remains unmet. The last examined 36-case regression replay reported 16/36 correct classifications, 3/36 supported root causes, 7/36 actionable diagnoses and 2/11 verified repairs. Those results are not fresh unseen accuracy estimates. The subsequent Python procedure was a narrow functional validation, not a new held-out benchmark. Independent field accuracy and arbitrary web-derived repair coverage remain unestablished.
+
+Run local verification from a clean source checkout:
+
+```bash
+bash scripts/release-readiness.sh
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s benchmarks/diagnosis
+cargo audit --deny warnings
+```
+
+See [security](SECURITY.md) and [release process](docs/RELEASE_PROCESS.md). All recommendations require operator review, especially package installation and commands with side effects.
 
 ## Uninstall
 
@@ -89,5 +194,7 @@ For a Debian install, run `sudo apt purge termsense`. New shells then start with
 
 - [Compatibility and shell behavior](docs/COMPATIBILITY.md)
 - [Release process](docs/RELEASE_PROCESS.md) and [changelog](CHANGELOG.md)
-- [Contributing](CONTRIBUTING.md) and [MIT license](LICENSE)
+- [Contributing](CONTRIBUTING.md), [code of conduct](CODE_OF_CONDUCT.md), [governance](GOVERNANCE.md), and [support](SUPPORT.md)
+- [MIT license](LICENSE) and [third-party notices and redistribution requirements](THIRD_PARTY_NOTICES.md)
+- [Diagnostic release candidate notes](RELEASE_NOTES_v0.2.0-rc.1.md)
 - [Historical v0.1.0 autocomplete release](RELEASE_NOTES_v0.1.0.md)
