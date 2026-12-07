@@ -1,3 +1,30 @@
+<p align="center">
+  <img src="assets/termsense-banner.svg" alt="TermSense — native, offline-first terminal error assistant for Linux" width="100%">
+</p>
+
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-147d69?style=flat-square" alt="MIT license"></a>
+  <a href="https://github.com/Anuppaul/termsense/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Anuppaul/termsense/ci.yml?branch=main&amp;style=flat-square&amp;label=Diagnostic%20CI" alt="Diagnostic CI status"></a>
+  <a href="https://github.com/Anuppaul/termsense/actions/workflows/release.yml"><img src="https://img.shields.io/github/actions/workflow/status/Anuppaul/termsense/release.yml?style=flat-square&amp;label=Release%20workflow" alt="Release workflow status"></a>
+  <a href="https://github.com/Anuppaul/termsense/releases"><img src="https://img.shields.io/github/v/release/Anuppaul/termsense?include_prereleases&amp;style=flat-square" alt="Published release version"></a>
+  <img src="https://img.shields.io/badge/Rust-native-b65c38?style=flat-square&amp;logo=rust" alt="Native Rust">
+  <img src="https://img.shields.io/badge/Linux-amd64-35678b?style=flat-square&amp;logo=linux&amp;logoColor=white" alt="Linux amd64">
+</p>
+
+<p align="center">
+  <strong>Understand the error. Find the evidence. Choose the fix.</strong>
+</p>
+
+<p align="center">
+  <a href="#install-and-check">Install</a> ·
+  <a href="#quick-examples">Demo</a> ·
+  <a href="#what-termsense-does">Features</a> ·
+  <a href="#how-it-works">Architecture</a> ·
+  <a href="#add-live-evidence-to-automatic-diagnosis">Research &amp; privacy</a> ·
+  <a href="#validation-and-limitations">Validation</a> ·
+  <a href="#project-references">Contribute</a>
+</p>
+
 # TermSense
 
 **A native, offline-first terminal error assistant for Linux.** TermSense explains supported command failures, corrects common syntax mistakes, and can research public documentation when local evidence is insufficient. It is written in Rust. The normal diagnostic core needs no neural model, Python runtime, GPU, API key, or daemon. It never applies a repair automatically.
@@ -22,6 +49,8 @@
 | Shell integration | Supported automatic Bash and Fish capture; configured Zsh; explicit capture for other command shapes. |
 
 ## Quick examples
+
+![Illustrative local correction and web-backed PEP 668 terminal output](assets/termsense-diagnostic-demo.svg)
 
 ```text
 $ gti status
@@ -49,6 +78,8 @@ TermSense: The command could not locate the requested path or one of its parent 
 These excerpts omit native command output and other evidence lines for readability. Corrections are suggestions, not command execution. A sufficiently supported local syntax correction avoids online research.
 
 ## How it works
+
+![Diagnostic flow: native failure, local evidence, eligible authorized research, manual guidance or abstention](assets/termsense-diagnostic-flow.svg)
 
 ```text
 Native command failure and original exit status
@@ -191,6 +222,8 @@ See [security](SECURITY.md) and [release process](docs/RELEASE_PROCESS.md). All 
 For a Debian install, run `sudo apt purge termsense`. New shells then start without TermSense. Existing wrappers fall back to native commands when the executable is removed. Remove any startup lines that you or an administrator added if you no longer need them. Package purge preserves user data and reviewed memory. For a portable install, remove the copied executable and the extracted bundle. For a source install, run `bash scripts/uninstall.sh` with the original `--prefix` if customized. The source uninstaller's optional `--purge` removes local TermSense cache, state, and configuration.
 
 ## Project references
+
+TermSense is open source under **MIT** (SPDX: `MIT`). Third-party dependencies retain their own licenses. See the original notices included in the packages. No OpenSSF certification is claimed. Contributions and vulnerability reports are welcome through the documented channels.
 
 - [Compatibility and shell behavior](docs/COMPATIBILITY.md)
 - [Release process](docs/RELEASE_PROCESS.md) and [changelog](CHANGELOG.md)
