@@ -396,9 +396,9 @@ _termsense_ubuntu_missing() {
 _termsense_missing_notice() {
     if [[ ${TERMSENSE_BYPASS:-0} != 1 && ${TERMSENSE_OUTPUT:-} != quiet &&
           -x ${_termsense_binary:-} ]] && _termsense_dev_terminal_ready; then
-        # The missing command name is local-only; arguments never leave this hook.
+        # Expanded arguments go to the local diagnostic, never to providers.
         # Keep stdin/stdout/stderr on the TTY for consent and progress.
-        if ! "$_termsense_binary" shell-missing -- "${1:-}"; then
+        if ! "$_termsense_binary" shell-missing -- "$@"; then
             printf '%s\n' 'TermSense: Command not found.' \
                 '  Check the spelling, PATH and whether the command is installed.' >&2
         fi
@@ -447,13 +447,13 @@ _termsense_watch_missing_auto() {
             fi
             local _termsense_missing_in_progress=1
             if _termsense_ubuntu_missing "$@"; then rc=0; else rc=$?; fi
-            _termsense_missing_notice "$1"
+            _termsense_missing_notice "$@"
             return "$rc"
         }
     else
         function command_not_found_handle {
             printf 'bash: %q: command not found\n' "$1" >&2
-            _termsense_missing_notice "$1"
+            _termsense_missing_notice "$@"
             return 127
         }
     fi

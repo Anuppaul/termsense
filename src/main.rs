@@ -29,7 +29,7 @@ enum Command {
     #[command(hide = true)]
     ShellMissing {
         #[arg(last = true)]
-        program: Option<String>,
+        command: Vec<std::ffi::OsString>,
     },
     /// Classify a supplied command outcome; reads bounded UTF-8 output from stdin.
     Diagnose {
@@ -505,8 +505,8 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                 };
             return Ok(ExitCode::from(status));
         }
-        Command::ShellMissing { program } => {
-            diagnosis::terminal_capture::shell_missing(program.as_deref());
+        Command::ShellMissing { command } => {
+            diagnosis::terminal_capture::shell_missing(&command);
         }
         Command::Diagnose {
             program,

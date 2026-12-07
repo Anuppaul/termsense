@@ -12,7 +12,7 @@ termsense --version
 termsense doctor
 ```
 
-Open a new interactive terminal after installing. Bash with the distribution startup files and Fish activate automatically. The replacement package has Debian revision `0.2.0~rc.1-5`, so APT can upgrade the earlier local candidate. The CLI version remains `0.2.0-rc.1`.
+Open a new interactive terminal after installing. Bash with the distribution startup files and Fish activate automatically. The replacement package has Debian revision `0.2.0~rc.1-6`, so APT can upgrade the earlier local candidate. The CLI version remains `0.2.0-rc.1`.
 
 For a portable install, extract `termsense_0.2.0-rc.1_linux_amd64.tar.gz` and run `./termsense-0.2.0-rc.1-linux-amd64/termsense --version`. You can place the executable on your PATH with `install -Dm755 termsense-0.2.0-rc.1-linux-amd64/termsense "$HOME/.local/bin/termsense"`. Keep the extracted `shell/` adapters where you can source them. From a source checkout, `bash scripts/install.sh` installs under `~/.local` by default.
 
@@ -59,7 +59,7 @@ The frozen controlled reference evaluation identified 68 of 68 known cases and a
 
 A fresh install enables local diagnosis and public-source research automatically in supported interactive terminals. An eligible failure prints its local explanation first, then starts the search. Installation and successful commands do not trigger research.
 
-Bash command-not-found events follow the same pipeline after the native Ubuntu suggestions, using a fixed error category. The router searches public GitHub Issues alongside the more relevant of Stack Overflow and Ask Ubuntu. If that Stack Exchange site has no usable finding, the other site can be tried within the same two-second transport deadline. TermSense also checks a fixed official-documentation catalog, displays search progress and merges compatible evidence with the local explanation. Accepted Stack Exchange answers are checked against the local symptom. A second fixed query may be attempted if the first search returns no usable finding.
+For command-not-found errors, TermSense checks installed executables for nearby spellings and uses recognized arguments to confirm a correction. A sufficiently supported correction is shown without a web lookup. If local evidence is insufficient, research uses a fixed error category after the native shell suggestions. The router searches public GitHub Issues alongside the more relevant of Stack Overflow and Ask Ubuntu. If that Stack Exchange site has no usable finding, the other site can be tried within the same two-second transport deadline. TermSense also checks a fixed official-documentation catalog, displays search progress and merges compatible evidence with the local explanation. Accepted Stack Exchange answers are checked against the local symptom. A second fixed query may be attempted if the first search returns no usable finding.
 
 Existing exact-query, session and persistent single-provider settings retain their scope, and earlier offline decisions stay offline. Settings from older unsupported scopes stay inactive. To explicitly enable extended automatic routing, run `termsense research-policy auto`. Extended mode also uses Brave Search if `TERMSENSE_BRAVE_API_KEY` is configured. Run `termsense research-policy revoke` to turn research off, or set `TERMSENSE_RESEARCH_OFFLINE=1` for a command or shell.
 

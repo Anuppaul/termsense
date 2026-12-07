@@ -225,12 +225,11 @@ function termsense_auto_start
             _termsense_fish_original_fish_command_not_found $argv
             set -l rc $status
             set -e _termsense_fish_in_missing_handler
-            # Fish invokes the native missing-command handler with internal
-            # input/output descriptors. The diagnostic only writes to stderr.
+            # Fish uses internal input/output descriptors for this handler.
+            # For standalone input, restore terminal I/O for the diagnostic.
             if set -q _termsense_fish_simple_input; and test "$TERMSENSE_BYPASS" != 1
                 and test "$TERMSENSE_OUTPUT" != quiet; and test -x "$_termsense_fish_binary"; and test -t 2
-                printf '%s\n' 'TermSense: The shell could not find the command.' \
-                    '  Check spelling, installation and PATH.' >&2
+                command "$_termsense_fish_binary" shell-missing -- $argv </dev/tty >&2
             end
             return $rc
         end

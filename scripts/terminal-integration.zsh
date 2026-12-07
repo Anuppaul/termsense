@@ -134,8 +134,7 @@ termsense_auto_start() {
                     printf 'zsh: command not found: %q\n' "$1" >&2
                     if [[ ${TERMSENSE_BYPASS:-0} != 1 && ${TERMSENSE_OUTPUT:-} != quiet &&
                           -x ${_termsense_zsh_binary:-} && -t 2 ]]; then
-                        printf '%s\n' 'TermSense: The shell could not find the command.' \
-                            '  Check spelling, installation and PATH.' >&2
+                        "$_termsense_zsh_binary" shell-missing -- "$@"
                     fi
                     return 127
                 }

@@ -363,7 +363,8 @@ fn local_actions(program: &str, issue: &str, args: &[String], text: &str) -> Vec
 }
 
 /// Called after the native shell's command-not-found handler has run.
-pub fn shell_missing(program: Option<&str>) {
+pub fn shell_missing(command: &[OsString]) {
+    let program = command.first().and_then(|name| name.to_str());
     if std::env::var_os("TERMSENSE_BYPASS").as_deref() == Some(std::ffi::OsStr::new("1"))
         || std::env::var_os("TERMSENSE_OUTPUT").as_deref() == Some(std::ffi::OsStr::new("quiet"))
         || !super::terminal_research::is_foreground_terminal()
@@ -372,6 +373,35 @@ pub fn shell_missing(program: Option<&str>) {
     }
     line("TermSense: Command not found.");
     let width = terminal_width();
+    if let Some((entered, correction)) = program.and_then(|name| {
+        let path = std::env::var_os("PATH")?;
+        super::command_typo::resolve(name, &command[1..], &path)
+            .map(|correction| (name, correction))
+    }) {
+        line("  Likely cause: Typographical error.");
+        line(&format!("  Entered command: {entered}"));
+        line(&format!("  Suggested command: {}", correction.command));
+        line("  Evidence:");
+        if correction.transposition {
+            line("    - Adjacent character transposition detected.");
+        } else {
+            line("    - Command names differ by one character edit.");
+        }
+        line(&format!(
+            "    - {} is executable on PATH.",
+            correction.command
+        ));
+        let mut suggestion = correction.command;
+        if let Some((context, argument)) = correction.context.zip(command.get(1)) {
+            let argument = argument.to_string_lossy();
+            line(&format!("    - {argument:?} is a {context}."));
+            suggestion.push(' ');
+            suggestion.push_str(&argument);
+        }
+        line("  Suggested solution:");
+        line(&format!("    {suggestion}"));
+        return;
+    }
     human_line(
         "  ",
         "Check the spelling, PATH and whether the command is installed.",

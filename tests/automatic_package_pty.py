@@ -136,6 +136,18 @@ def exercise(shell, purge, ubuntu):
     print(f"{shell}: real PTY {'post-purge' if purge else 'automatic integration'} PASS")
 
 
+def exercise_typo(shell):
+    status, output = shell_output(shell, "gti status", offline=False)
+    assert status == 127 and output.count("TermSense:") == 1, output
+    assert "Adjacent character transposition detected." in output, output
+    assert "    git status" in output and "Searching the web" not in output, output
+    status, output = shell_output(shell, "gti unsupported-subcommand", offline=False)
+    assert status == 127 and "TermSense: Command not found." in output, output
+    assert "Suggested solution:" not in output, output
+    assert "Searching the web" in output, output
+    print(f"{shell}: contextual typo correction and unsupported argument PASS")
+
+
 def exercise_research_policy():
     """Exercise real installed command capture in an offline disposable image."""
     with tempfile.TemporaryDirectory() as root:
@@ -216,5 +228,7 @@ if __name__ == "__main__":
     arguments = parser.parse_args()
     for shell in arguments.shells:
         exercise(shell, arguments.purged, arguments.ubuntu)
+        if not arguments.purged:
+            exercise_typo(shell)
     if "bash" in arguments.shells and not arguments.purged:
         exercise_research_policy()
