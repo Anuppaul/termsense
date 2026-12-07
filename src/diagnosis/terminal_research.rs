@@ -392,7 +392,13 @@ fn run_query_with_context(
     }
 
     if let Some(scope) = repair_scope {
-        let mut assessment = super::repair_web::Assessment::default();
+        let mut assessment = super::repair_web::Assessment {
+            isolated_install_source: official
+                .as_ref()
+                .filter(|result| result.isolated_install)
+                .map(|result| result.doc.url),
+            ..Default::default()
+        };
         for (provider, attempted_query, result) in &results {
             assessment.merge(research_assessment::collect_repair_evidence(
                 scope,
@@ -456,6 +462,7 @@ fn run_query_with_context(
             && assessment.conflicting_sources.is_empty()
             && assessment.option_claims.is_empty()
             && assessment.procedures.is_empty()
+            && assessment.isolated_install_source.is_none()
         {
             terminal_capture::line(
                 if results.is_empty() && official.is_none() && general.is_empty() {

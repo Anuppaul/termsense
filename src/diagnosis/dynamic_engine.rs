@@ -914,6 +914,85 @@ fn render_repair_plan(
     }
 }
 
+fn render_isolated_install(
+    context: &ErrorContext,
+    knowledge: &CommandKnowledge,
+    stderr: &str,
+    web: &super::repair_web::Assessment,
+) -> bool {
+    let Some(source) = web
+        .isolated_install_source
+        .filter(|_| web.conflicting_sources.is_empty())
+    else {
+        return false;
+    };
+    let package = knowledge
+        .package
+        .as_deref()
+        .and_then(|name| name.split(':').next())
+        .unwrap_or_default();
+    let packaged_python = package
+        .strip_prefix("python3.")
+        .map(|name| name.strip_suffix("-minimal").unwrap_or(name))
+        .is_some_and(|minor| !minor.is_empty() && minor.bytes().all(|byte| byte.is_ascii_digit()));
+    if !packaged_python
+        || !super::repair_web::externally_managed(
+            &context.executable,
+            &context.argv,
+            context.status as u8,
+            stderr,
+        )
+    {
+        return false;
+    }
+    let Some(args) = super::repair_web::isolated_install_arguments(&context.argv) else {
+        return false;
+    };
+    let Some(executable) = knowledge.executable.to_str() else {
+        return false;
+    };
+    let folder = "./.termsense-venv";
+    let setup = ["-m", "venv", folder].map(str::to_owned);
+    let mut retry = [
+        "PIP_CONFIG_FILE=/dev/null",
+        "./.termsense-venv/bin/python",
+        "-m",
+        "pip",
+        "--isolated",
+        "--require-virtualenv",
+        "install",
+    ]
+    .map(str::to_owned)
+    .to_vec();
+    retry.extend_from_slice(args);
+    let [Some(setup), Some(retry)] = [
+        portable_command(executable, &setup),
+        portable_command("env", &retry),
+    ] else {
+        return false;
+    };
+    terminal_capture::line(
+        "  Conditional solution (manual): Install into a project virtual environment.",
+    );
+    terminal_capture::line(
+        "  Why: pip reported that the current Python installation is managed by the distribution.",
+    );
+    terminal_capture::line("  Prerequisites: Use your normal project account, confirm the interpreter provides venv, and choose a new directory. If ./.termsense-venv already exists, substitute an unused path in all three commands.");
+    terminal_capture::line(if args.len() == 1 {
+        "  Confirm this package should come from public PyPI. This retry ignores pip configuration and may download and run package build code."
+    } else {
+        "  Review the local wheel and confirm it is the intended package. This retry uses no package index and installs no dependencies."
+    });
+    terminal_capture::line(&format!("    {setup}"));
+    terminal_capture::line(&format!("    {retry}"));
+    terminal_capture::line("  Verify: Confirm the install exits successfully, then check for broken dependencies in the new environment:");
+    terminal_capture::line(
+        "    ./.termsense-venv/bin/python -m pip --isolated --require-virtualenv check",
+    );
+    terminal_capture::line(&format!("  Source: {source}"));
+    true
+}
+
 fn render_active_action(action: &active_repairs::ManualAction) {
     let display = |value: &str| super::evidence_text::clean(value, 512, false);
     terminal_capture::line(&format!(
@@ -1000,7 +1079,13 @@ pub(super) fn render(
     };
     timing(timing_enabled, discovery_stage, discovery.elapsed());
     context.record_installed_environment(knowledge.version.clone(), installed_environment());
-    report_identity(&knowledge, &context);
+    if super::repair_web::externally_managed(executable, arguments, status, stderr) {
+        terminal_capture::line(
+            "TermSense: pip refused to install into an externally managed Python environment.",
+        );
+    } else {
+        report_identity(&knowledge, &context);
+    }
     let mut plan =
         super::repair_local::assess(&context, stderr, Some(&knowledge), observation_root);
     let mut claims = local_claims(&knowledge);
@@ -1148,6 +1233,8 @@ pub(super) fn render(
             }
         }
         SolutionDecision::Abstain(reason) => {
+            let conditional = active.action.is_none()
+                && render_isolated_install(&context, &knowledge, stderr, &web_repair);
             if active.action.is_none() && matches!(reason, dynamic_reason::Abstention::Unsafe) {
                 terminal_capture::line("  Candidate withheld because its effects or argument changes could not be verified safely.");
             }
@@ -1157,11 +1244,11 @@ pub(super) fn render(
                         render_active_action(action);
                     }
                 }
-                render_repair_plan(plan, &web_repair, active.action.is_some());
-            } else {
+                render_repair_plan(plan, &web_repair, active.action.is_some() || conditional);
+            } else if !conditional {
                 terminal_capture::line("  Insufficient compatible evidence for a manual repair.");
             }
-            if active.action.is_none() {
+            if active.action.is_none() && !conditional {
                 if let Some(check) = super::repair_local::diagnostic_command(&context, stderr) {
                     terminal_capture::line(&format!(
                         "  Diagnostic command (manual): {}",

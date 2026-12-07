@@ -604,9 +604,16 @@ fn render(
     let advanced = std::env::var("TERMSENSE_EXPERIMENTAL").as_deref() == Ok("1");
     let automatic = syntax || std::env::var("TERMSENSE_AUTO_DIAGNOSIS").as_deref() == Ok("1");
     if !advanced
-        && observation_root.is_some()
         && executable.to_str().is_some_and(|executable| {
-            super::dynamic_engine::render(executable, arguments, status, text, observation_root)
+            (observation_root.is_some()
+                || super::repair_web::externally_managed(executable, arguments, status, text))
+                && super::dynamic_engine::render(
+                    executable,
+                    arguments,
+                    status,
+                    text,
+                    observation_root,
+                )
         })
     {
         return;

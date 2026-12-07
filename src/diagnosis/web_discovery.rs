@@ -5,6 +5,9 @@ use super::{evidence_text, repair_web, research, research_assessment, research_c
 use serde_json::{json, Value};
 use std::time::Instant;
 
+const EXTERNALLY_MANAGED: &str =
+    "https://packaging.python.org/en/latest/specifications/externally-managed-environments/";
+
 #[derive(Clone, Copy)]
 pub(super) struct OfficialDoc {
     pub(super) url: &'static str,
@@ -15,13 +18,15 @@ pub(super) struct OfficialDoc {
 
 pub(super) struct OfficialResult {
     pub(super) doc: OfficialDoc,
+    pub(super) isolated_install: bool,
     content: Option<(ExtractedPage, EvidenceRef)>,
 }
 
 impl OfficialResult {
-    fn new(doc: OfficialDoc, content: Option<ExtractedPage>) -> Self {
+    fn new(doc: OfficialDoc, content: Option<ExtractedPage>, isolated_install: bool) -> Self {
         Self {
             doc,
+            isolated_install,
             content: content.map(|document| {
                 (
                     document,
@@ -123,7 +128,7 @@ fn document(issue: &str, query: &str) -> Option<OfficialDoc> {
             verification: None,
         },
         ("python.externally_managed", _) => OfficialDoc {
-            url: "https://packaging.python.org/en/latest/specifications/externally-managed-environments/",
+            url: EXTERNALLY_MANAGED,
             markers: &["externally-managed"],
             guidance: "Review the distribution-managed Python environment and virtual environment guidance.",
             verification: None,
@@ -150,6 +155,22 @@ fn document_matches(doc: OfficialDoc, bytes: &[u8]) -> bool {
     doc.markers.iter().all(|marker| visible.contains(marker))
 }
 
+fn supports_isolated_install(doc: OfficialDoc, bytes: &[u8]) -> bool {
+    if doc.url != EXTERNALLY_MANAGED {
+        return false;
+    }
+    let Ok(html) = std::str::from_utf8(bytes) else {
+        return false;
+    };
+    let visible = evidence_text::html_text(html)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_ascii_lowercase();
+    visible.contains("should instead guide the end user towards using virtual environments")
+        && visible.contains("create a virtual environment using python3 -m venv path/to/venv. then use path/to/venv/bin/python and path/to/venv/bin/pip")
+}
+
 pub(super) fn official(
     issue: Option<&str>,
     query: &str,
@@ -164,10 +185,14 @@ pub(super) fn official(
             if report["results"][0]["url"].as_str() != Some(doc.url) {
                 return None;
             }
-            if report["content_checked"].as_bool() == Some(true) {
+            if report["content_checked"].as_bool() == Some(true)
+                && (doc.url != EXTERNALLY_MANAGED || report["isolated_install"].is_boolean())
+            {
                 return Some(OfficialResult::new(
                     doc,
                     serde_json::from_value(report["content"].clone()).ok(),
+                    doc.url == EXTERNALLY_MANAGED
+                        && report["isolated_install"].as_bool() == Some(true),
                 ));
             }
         }
@@ -175,17 +200,23 @@ pub(super) fn official(
         research_cache::Lookup::Miss => (),
     }
     let outcome = research::supplemental_fetch(doc.url, None, deadline);
-    let (matched, content, retry) = outcome.map_or((false, None, 0), |(status, retry, body)| {
-        let matched = (200..300).contains(&status) && document_matches(doc, &body);
-        let content = matched
-            .then(|| {
-                std::str::from_utf8(&body)
-                    .ok()
-                    .map(super::dynamic_reason::extract_html)
-            })
-            .flatten();
-        (matched, content, retry)
-    });
+    let (matched, content, isolated_install, retry) =
+        outcome.map_or((false, None, false, 0), |(status, retry, body)| {
+            let matched = (200..300).contains(&status) && document_matches(doc, &body);
+            let content = matched
+                .then(|| {
+                    std::str::from_utf8(&body)
+                        .ok()
+                        .map(super::dynamic_reason::extract_html)
+                })
+                .flatten();
+            (
+                matched,
+                content,
+                matched && supports_isolated_install(doc, &body),
+                retry,
+            )
+        });
     let now = research::timestamp().ok()?;
     let report = matched.then(|| {
         let mut record = json!({
@@ -195,6 +226,9 @@ pub(super) fn official(
             "content_checked": true,
             "results": [{"url": doc.url}]
         });
+        if doc.url == EXTERNALLY_MANAGED {
+            record["isolated_install"] = json!(isolated_install);
+        }
         // Store bounded extracted evidence with the existing entry. Oversize
         // documents still provide the verified reference without evicting it.
         if let Some(value) = content
@@ -207,7 +241,7 @@ pub(super) fn official(
         record
     });
     let _ = cache.store("official-docs", doc.url, now, report.as_ref(), retry);
-    matched.then(|| OfficialResult::new(doc, content))
+    matched.then(|| OfficialResult::new(doc, content, isolated_install))
 }
 
 // Only safe, ordinary HTTPS DNS URLs are rendered. No IP literals, userinfo,
@@ -508,5 +542,24 @@ mod tests {
         assert!(!document_matches(doc, b"<script>--show-toplevel</script>"));
         assert!(!document_matches(doc, b"<p>Unrelated page</p>"));
         assert!(document("unknown", "").is_none());
+    }
+
+    #[test]
+    fn isolated_install_requires_visible_affirmative_guidance() {
+        let doc = document("python.externally_managed", "").unwrap();
+        let rule =
+            "The installer should instead guide the end user towards using virtual environments.";
+        let steps = "Create a virtual environment using <code>python3 -m venv path/to/venv</code>. Then use <code>path/to/venv/bin/python</code> and <code>path/to/venv/bin/pip</code>.";
+        let content = format!("<p>{rule}</p><p>{steps}</p>");
+        assert!(supports_isolated_install(doc, content.as_bytes()));
+        assert!(!supports_isolated_install(doc, rule.as_bytes()));
+        assert!(!supports_isolated_install(
+            doc,
+            format!("<p>{rule}</p><script>{steps}</script>").as_bytes()
+        ));
+        assert!(!supports_isolated_install(
+            document("git.repository_missing", "").unwrap(),
+            content.as_bytes()
+        ));
     }
 }

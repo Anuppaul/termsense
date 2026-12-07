@@ -183,6 +183,8 @@ pub(super) struct Assessment {
     pub(super) procedures: Vec<ProcedureEvidence>,
     #[serde(skip)]
     pub(super) option_claims: Vec<OptionClaim>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) isolated_install_source: Option<&'static str>,
 }
 
 impl Assessment {
@@ -217,7 +219,82 @@ impl Assessment {
             self.record_procedure(procedure);
         }
         self.option_claims.extend(other.option_claims);
+        self.isolated_install_source = self
+            .isolated_install_source
+            .or(other.isolated_install_source);
     }
+}
+
+/// Bind the package tool's native refusal to a directly invoked interpreter.
+pub(super) fn externally_managed(
+    program: &str,
+    args: &[impl AsRef<std::ffi::OsStr>],
+    status: u8,
+    stderr: &str,
+) -> bool {
+    let name = Path::new(program)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or_default();
+    status == 1
+        && (matches!(name, "python" | "python3")
+            || name.strip_prefix("python3.").is_some_and(|minor| {
+                !minor.is_empty()
+                    && minor.len() <= 3
+                    && minor.bytes().all(|byte| byte.is_ascii_digit())
+            }))
+        && args.get(..3).is_some_and(|args| {
+            args.iter()
+                .zip(["-m", "pip", "install"])
+                .all(|(arg, expected)| arg.as_ref() == expected)
+        })
+        && stderr.lines().find(|line| !line.trim().is_empty())
+            == Some("error: externally-managed-environment")
+}
+
+/// Retain a deliberately narrow install shape. In particular, URLs, alternate
+/// destinations, configuration overrides, requirements files and editable
+/// installs require the operator to adapt the original invocation themselves.
+pub(super) fn isolated_install_arguments(args: &[String]) -> Option<&[String]> {
+    let args = args.get(3..)?;
+    let target = match args {
+        [target] if !target.ends_with(".whl") => {
+            let (name, version) = target
+                .split_once("==")
+                .map_or((target.as_str(), None), |(name, version)| {
+                    (name, Some(version))
+                });
+            if !name
+                .as_bytes()
+                .first()
+                .is_some_and(u8::is_ascii_alphanumeric)
+                || !name
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || b"-_.".contains(&byte))
+                || version.is_some_and(|version| {
+                    !version.as_bytes().first().is_some_and(u8::is_ascii_digit)
+                        || !version
+                            .bytes()
+                            .all(|byte| byte.is_ascii_alphanumeric() || b".+-".contains(&byte))
+                })
+            {
+                return None;
+            }
+            target
+        }
+        [first, second, wheel]
+            if ((first == "--no-index" && second == "--no-deps")
+                || (first == "--no-deps" && second == "--no-index"))
+                && wheel.ends_with(".whl")
+                && wheel
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || b"./_-+".contains(&byte)) =>
+        {
+            wheel
+        }
+        _ => return None,
+    };
+    (!target.starts_with('-') && target.len() <= 255).then_some(args)
 }
 
 impl CheckKind {
@@ -907,6 +984,28 @@ pub(super) fn assess<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn isolated_install_preserves_supported_targets_and_rejects_overrides() {
+        for (operands, supported) in [
+            (&["requests==2.32.5"][..], true),
+            (
+                &["--no-index", "--no-deps", "./pkg-1.0-py3-none-any.whl"][..],
+                true,
+            ),
+            (&["https://example.org/package.whl"][..], false),
+            (&["-e", "."][..], false),
+            (&["--target", "/usr/lib", "requests"][..], false),
+            (&["--no-index", "--no-deps", "--unsafe.whl"][..], false),
+        ] {
+            let args: Vec<_> = ["-m", "pip", "install"]
+                .into_iter()
+                .chain(operands.iter().copied())
+                .map(str::to_owned)
+                .collect();
+            assert_eq!(isolated_install_arguments(&args).is_some(), supported);
+        }
+    }
     use crate::diagnosis::dynamic_reason::{extract_html, Compatibility, EvidenceKind};
 
     fn scope() -> Scope<'static> {

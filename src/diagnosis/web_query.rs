@@ -215,6 +215,16 @@ pub(super) fn repair_route(
     if !(1..=128).contains(&context.status) || stderr.is_empty() || stderr.len() > 32 * 1024 {
         return None;
     }
+    if super::repair_web::externally_managed(
+        &context.executable,
+        &context.argv,
+        context.status as u8,
+        stderr,
+    ) {
+        let issue = "python.externally_managed";
+        return query_for_issue(&context.executable, issue)
+            .map(|query| (Cow::Borrowed(query), Some(issue)));
+    }
     let message = stderr.to_ascii_lowercase();
     let issue = match context.category {
         MissingResource => "filesystem.path_missing",
