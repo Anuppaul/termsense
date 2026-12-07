@@ -1,0 +1,13 @@
+{
+  "baseline": "954ae5a1ddd007a6f976cffa9fd6182eda94efb9",
+  "notes": "Frozen before implementation. File operands are fixture paths. None of sed, tar or xz has a dedicated syntax schema at baseline. Do not add one for these cases.",
+  "cases": [
+    {"program":"sed","argv":["--quieet","-e","p","input.txt"],"expected_option":"--quiet","expected_postcheck":"exit 0 with input text printed","category":"invalid_option"},
+    {"program":"tar","argv":["--listt","-f","archive.tar"],"expected_option":"--list","expected_postcheck":"exit 0 and list input.txt","category":"invalid_option"},
+    {"program":"xz","argv":["--tset","input.txt.xz"],"expected_option":"--test","expected_postcheck":"exit 0 without writing output","category":"invalid_option"},
+    {"program":"sed","argv":["--termsense-unknown-option","-e","p","input.txt"],"expected_option":null,"category":"unsupported_option"},
+    {"program":"tar","argv":["--list","-f","missing.tar"],"expected_option":null,"category":"missing_resource"},
+    {"program":"xz","argv":["--test","invalid.xz"],"expected_option":null,"category":"invalid_input"}
+  ],
+  "evidence_cases": ["ambiguous documented candidates", "conflicting document claims", "unavailable documentation", "private or redirected URL", "script and misleading or unsafe repair snippet"]
+}
