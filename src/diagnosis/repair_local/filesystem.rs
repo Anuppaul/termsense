@@ -14,9 +14,10 @@ const DIR_FLAGS: i32 = PATH_FLAGS | libc::O_DIRECTORY;
 const MAX_DIRECTORY_ENTRIES: usize = 192;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum ObservationError {
+pub(in crate::diagnosis) enum ObservationError {
     Unauthorized,
     Missing,
+    NotDirectory,
     Permission,
     Ambiguous,
     Unavailable,
@@ -26,6 +27,7 @@ impl From<io::Error> for ObservationError {
     fn from(error: io::Error) -> Self {
         match error.raw_os_error() {
             Some(libc::ENOENT) => Self::Missing,
+            Some(libc::ENOTDIR) => Self::NotDirectory,
             Some(libc::EACCES | libc::EPERM) => Self::Permission,
             _ => Self::Unavailable,
         }
@@ -132,13 +134,16 @@ fn local_relative(root: &Path, operand: &Path) -> Result<PathBuf, ObservationErr
     Ok(relative.to_path_buf())
 }
 
-pub(super) struct ScopedPath {
+pub(in crate::diagnosis) struct ScopedPath {
     root: File,
     relative: PathBuf,
 }
 
 impl ScopedPath {
-    pub(super) fn open(root: &Path, operand: &Path) -> Result<Self, ObservationError> {
+    pub(in crate::diagnosis) fn open(
+        root: &Path,
+        operand: &Path,
+    ) -> Result<Self, ObservationError> {
         let relative = local_relative(root, operand)?;
         let root = open(libc::AT_FDCWD, root, DIR_FLAGS, libc::RESOLVE_NO_SYMLINKS)
             .map_err(|_| ObservationError::Unauthorized)?;
@@ -166,8 +171,31 @@ impl ScopedPath {
         Ok(open(self.root.as_raw_fd(), parent, DIR_FLAGS, STRICT)?)
     }
 
-    pub(super) fn metadata(&self) -> Result<Metadata, ObservationError> {
+    pub(in crate::diagnosis) fn metadata(&self) -> Result<Metadata, ObservationError> {
         Ok(self.entry()?.metadata()?)
+    }
+
+    pub(in crate::diagnosis) fn parent_path(&self) -> Result<Self, ObservationError> {
+        let parent = self
+            .relative
+            .parent()
+            .filter(|_| self.relative != Path::new("."))
+            .ok_or(ObservationError::Unauthorized)?;
+        Ok(Self {
+            root: self.root.try_clone()?,
+            relative: if parent.as_os_str().is_empty() {
+                PathBuf::from(".")
+            } else {
+                parent.to_path_buf()
+            },
+        })
+    }
+
+    pub(in crate::diagnosis) fn effective_access(
+        &self,
+        mode: i32,
+    ) -> Result<bool, ObservationError> {
+        effective_access(&self.entry()?, mode)
     }
 
     pub(super) fn sibling(&self, name: &Path) -> Result<Self, ObservationError> {
@@ -235,7 +263,17 @@ impl ScopedPath {
         Err(ObservationError::Unavailable)
     }
 
-    pub(super) fn read_header(&self) -> Result<([u8; 512], usize), ObservationError> {
+    pub(in crate::diagnosis) fn read_header(&self) -> Result<([u8; 512], usize), ObservationError> {
+        self.read_prefix(false)
+    }
+
+    pub(in crate::diagnosis) fn read_small_file(
+        &self,
+    ) -> Result<([u8; 512], usize), ObservationError> {
+        self.read_prefix(true)
+    }
+
+    fn read_prefix(&self, require_complete: bool) -> Result<([u8; 512], usize), ObservationError> {
         let pinned = self.entry()?;
         let before = pinned.metadata()?;
         // SAFETY: geteuid takes no arguments and has no memory effects.
@@ -260,15 +298,35 @@ impl ScopedPath {
             return Err(ObservationError::Unavailable);
         }
         let mut bytes = [0; 512];
+        if require_complete && before.len() >= bytes.len() as u64 {
+            return Err(ObservationError::Unavailable);
+        }
         let length = file.read_at(&mut bytes, 0)?;
         let after = self.metadata()?;
-        if !unchanged(&before, &after) || after.nlink() != 1 {
+        if !unchanged(&before, &after)
+            || after.nlink() != 1
+            || (require_complete && length as u64 != before.len())
+        {
             return Err(ObservationError::Unavailable);
         }
         Ok((bytes, length))
     }
 
     pub(super) fn capacity(&self) -> Result<(u64, u64), ObservationError> {
+        let stats = self.filesystem_stats()?;
+        Ok((available_bytes(&stats), convert_u64(stats.f_favail)))
+    }
+
+    pub(in crate::diagnosis) fn capacity_observation(
+        &self,
+    ) -> Result<(u64, Option<u64>), ObservationError> {
+        let stats = self.filesystem_stats()?;
+        let inodes = (stats.f_files != 0 && stats.f_favail <= stats.f_files)
+            .then(|| convert_u64(stats.f_favail));
+        Ok((available_bytes(&stats), inodes))
+    }
+
+    fn filesystem_stats(&self) -> Result<libc::statvfs, ObservationError> {
         let file = match self.entry() {
             Ok(file) => file,
             Err(ObservationError::Missing) => self.parent()?,
@@ -280,12 +338,12 @@ impl ScopedPath {
             return Err(io::Error::last_os_error().into());
         }
         // SAFETY: successful fstatvfs initialized stats.
-        let stats = unsafe { stats.assume_init() };
-        Ok((
-            convert_u64(stats.f_bavail).saturating_mul(convert_u64(stats.f_frsize)),
-            convert_u64(stats.f_favail),
-        ))
+        Ok(unsafe { stats.assume_init() })
     }
+}
+
+fn available_bytes(stats: &libc::statvfs) -> u64 {
+    convert_u64(stats.f_bavail).saturating_mul(convert_u64(stats.f_frsize))
 }
 
 fn convert_u64(value: impl Into<u64>) -> u64 {
@@ -293,17 +351,28 @@ fn convert_u64(value: impl Into<u64>) -> u64 {
 }
 
 fn readable(file: &File) -> bool {
+    effective_access(file, libc::R_OK) == Ok(true)
+}
+
+fn effective_access(file: &File, mode: i32) -> Result<bool, ObservationError> {
     // SAFETY: the empty NUL-terminated path addresses the pinned descriptor.
     let result = unsafe {
         libc::syscall(
             libc::SYS_faccessat2,
             file.as_raw_fd(),
             c"".as_ptr(),
-            libc::R_OK,
+            mode,
             libc::AT_EMPTY_PATH | libc::AT_EACCESS,
         )
     };
-    result == 0
+    if result == 0 {
+        return Ok(true);
+    }
+    let error = ObservationError::from(io::Error::last_os_error());
+    match error {
+        ObservationError::Permission => Ok(false),
+        _ => Err(error),
+    }
 }
 
 struct Directory(NonNull<libc::DIR>);

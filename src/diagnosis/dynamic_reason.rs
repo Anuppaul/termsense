@@ -292,6 +292,7 @@ fn error_code(message: &str) -> Option<&str> {
                         | "EEXIST"
                         | "EINVAL"
                         | "EIO"
+                        | "EISDIR"
                         | "ENOENT"
                         | "ENOTDIR"
                         | "EPERM"
@@ -475,7 +476,8 @@ fn resource_category(message: &str) -> ErrorCategory {
         "bad magic",
         "invalid byte",
         "inappropriate ioctl",
-    ]) || matches!(error_code(message), Some("ENOEXEC" | "EINVAL"))
+        "is a directory",
+    ]) || matches!(error_code(message), Some("ENOEXEC" | "EINVAL" | "EISDIR"))
     {
         InvalidInput
     } else {
@@ -576,9 +578,8 @@ pub(super) fn analyze(
         let category = resource_category(message);
         (category != ErrorCategory::Unknown).then_some(category)
     });
-    let problem = problems
-        .next()
-        .filter(|first| problems.all(|next| next == *first));
+    let first_problem = problems.next();
+    let problem = first_problem.filter(|first| problems.all(|next| next == *first));
     let (category, hypothesis) = if status == 0 {
         (ErrorCategory::Success, None)
     } else if status >= 128 {
@@ -646,24 +647,32 @@ pub(super) fn analyze(
         (ErrorCategory::Unknown, None)
     };
 
-    let resource = problem
-        .filter(|_| status > 0 && status < 128)
-        .and_then(|category| {
+    // Absence of a known category does not remove the original operand from
+    // the investigation. A conflict or parser-specific rejection still withholds
+    // resource binding, as do multiple equally plausible argv operands.
+    let resource = (status > 0
+        && status < 128
+        && report.is_none()
+        && (first_problem.is_none() || problem.is_some())
+        && argv.len() <= 64)
+        .then(|| {
             let resources: BTreeSet<_> = argv
                 .iter()
                 .filter(|argument| {
-                    !argument.starts_with('-')
+                    !argument.is_empty()
+                        && argument.len() <= 512
+                        && !argument.starts_with('-')
                         && native.iter().any(|message| {
-                            resource_category(message) == category && has_literal(message, argument)
+                            problem.is_none_or(|category| resource_category(message) == category)
+                                && has_literal(message, argument)
                         })
                 })
                 .collect();
-            if resources.len() == 1 {
-                resources.first().map(|value| (*value).clone())
-            } else {
-                None
-            }
-        });
+            (resources.len() == 1)
+                .then(|| resources.first().map(|value| (*value).clone()))
+                .flatten()
+        })
+        .flatten();
     let mut missing_evidence = Vec::new();
     if version.is_none()
         && !matches!(
@@ -1772,5 +1781,19 @@ mod tests {
             analyze("reader", &[], "reader: permission denied", 0, None, None).category,
             ErrorCategory::Success
         );
+    }
+    #[test]
+    fn unknown_native_failures_can_bind_one_literal_without_asserting_a_cause() {
+        let report = analyze(
+            "reader",
+            &["project.data".into(), "other.data".into()],
+            "reader: project.data: the index signature did not agree",
+            1,
+            None,
+            None,
+        );
+        assert_eq!(report.category, ErrorCategory::Unknown);
+        assert_eq!(report.resource.as_deref(), Some("project.data"));
+        assert!(report.hypothesis.is_none());
     }
 }

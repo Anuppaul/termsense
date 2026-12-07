@@ -1,5 +1,11 @@
 # Changelog
 
+## Debian 0.2.0~rc.1-10
+
+- Test competing failure hypotheses with a bounded read-only investigation. Structured diagnostics include the observations, stop condition and missing evidence.
+- Add typed manual actions for verified missing output parents and confirmed owner-read issues. Actions report prerequisites, likely effects, side effects and verification.
+- Separate web checks, possible causes, prerequisites, procedure references and verification statements. Web content never supplies executable repair instructions.
+
 ## Debian 0.2.0~rc.1-9
 
 - Separate native failure observations, confirmed local facts, diagnostic checks and manual repairs for non-syntax errors.

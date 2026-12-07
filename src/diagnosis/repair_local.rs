@@ -1,6 +1,6 @@
 //! Local post-failure reasoning. Observations and proposed operand changes are
 //! clearly distinguished from the historical failure and are never executed.
-mod filesystem;
+pub(super) mod filesystem;
 
 use super::dynamic_knowledge::{ArgumentRequirement, CommandKnowledge};
 use super::dynamic_reason::{self, Compatibility, ErrorCategory, ErrorContext};
@@ -192,7 +192,7 @@ fn diagnostic(category: ErrorCategory) -> (CheckKind, &'static str) {
     }
 }
 
-fn safe_resource(value: &str) -> bool {
+pub(super) fn safe_resource(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 512
         && !value.starts_with('-')
@@ -200,7 +200,7 @@ fn safe_resource(value: &str) -> bool {
         && evidence_text::clean(value, 512, false) == value
 }
 
-fn safe_operand_name(path: &Path) -> bool {
+pub(super) fn safe_operand_name(path: &Path) -> bool {
     !path.as_os_str().as_encoded_bytes().ends_with(b"/")
         && path
             .file_name()
@@ -212,7 +212,7 @@ fn safe_operand_name(path: &Path) -> bool {
             })
 }
 
-fn native_messages<'a>(context: &ErrorContext, stderr: &'a str) -> Vec<&'a str> {
+pub(super) fn native_messages<'a>(context: &ErrorContext, stderr: &'a str) -> Vec<&'a str> {
     let name = Path::new(&context.executable)
         .file_name()
         .and_then(|value| value.to_str())
@@ -233,7 +233,7 @@ fn native_messages<'a>(context: &ErrorContext, stderr: &'a str) -> Vec<&'a str> 
         .collect()
 }
 
-fn resource_report(
+pub(super) fn resource_report(
     messages: &[&str],
     resource: &str,
     matches: impl Fn(&str) -> bool,
@@ -252,7 +252,7 @@ fn resource_report(
     bound.all(|other| other == first).then_some(first)
 }
 
-fn missing_path_message(message: &str) -> bool {
+pub(super) fn missing_path_message(message: &str) -> bool {
     let lower = message.to_ascii_lowercase();
     [
         "no such file or directory",
@@ -268,7 +268,7 @@ fn missing_path_message(message: &str) -> bool {
     }) || dynamic_reason::has_literal(message, "ENOENT")
 }
 
-fn mutating_words(text: &str) -> bool {
+pub(super) fn mutating_words(text: &str) -> bool {
     let lower = text.to_ascii_lowercase();
     [
         "in place",
@@ -290,7 +290,7 @@ fn mutating_words(text: &str) -> bool {
     .any(|word| lower.contains(word))
 }
 
-fn explicitly_reads(message: &str) -> bool {
+pub(super) fn explicitly_reads(message: &str) -> bool {
     let lower = message.to_ascii_lowercase();
     [
         "for reading",
@@ -306,12 +306,12 @@ fn explicitly_reads(message: &str) -> bool {
     .any(|kind| lower.contains(kind))
 }
 
-struct Operand {
+pub(super) struct Operand {
     index: usize,
     documented_input: bool,
 }
 
-fn input_operand(
+pub(super) fn input_operand(
     context: &ErrorContext,
     resource: &str,
     knowledge: Option<&CommandKnowledge>,
@@ -440,7 +440,7 @@ impl FileFormat {
         (Self::Tar, "tar", b"ustar\0"),
     ];
 
-    fn detect(bytes: &[u8]) -> Option<Self> {
+    pub(super) fn detect(bytes: &[u8]) -> Option<Self> {
         match bytes {
             [b'P', b'K', 5, 6, ..] => return Some(Self::Zip),
             [b'G', b'I', b'F', b'8', b'9', b'a', ..] => return Some(Self::Gif),
@@ -455,7 +455,7 @@ impl FileFormat {
         })
     }
 
-    fn expected(message: &str) -> Option<Self> {
+    pub(super) fn expected(message: &str) -> Option<Self> {
         let lowercase = message.to_ascii_lowercase();
         let mut required = None;
         for (prefix, kind) in [

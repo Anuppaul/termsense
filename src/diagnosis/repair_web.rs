@@ -7,7 +7,8 @@ use super::research_assessment::contains_phrase;
 use super::solutions::evidence_clauses;
 use std::path::Path;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
 pub(super) enum CheckKind {
     Path,
     Format,
@@ -37,10 +38,31 @@ pub(super) struct Page<'a> {
     pub(super) source: &'a EvidenceRef,
 }
 
-#[derive(Default)]
+/// A classified statement is a reference for the investigator. It carries
+/// no webpage-controlled command, configuration value, or permission.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum ProcedureKind {
+    DiagnosticCheck,
+    PossibleCause,
+    PrerequisiteToVerify,
+    ProcedureReference,
+    Verification,
+    Contradiction,
+}
+
+#[derive(Clone, Debug, serde::Serialize)]
+pub(super) struct ProcedureEvidence {
+    pub(super) kind: ProcedureKind,
+    pub(super) family: CheckKind,
+    pub(super) source: EvidenceRef,
+}
+
+#[derive(Default, serde::Serialize)]
 pub(super) struct Assessment {
     pub(super) compatible_sources: Vec<EvidenceRef>,
     pub(super) conflicting_sources: Vec<EvidenceRef>,
+    pub(super) procedures: Vec<ProcedureEvidence>,
 }
 
 impl Assessment {
@@ -50,12 +72,27 @@ impl Assessment {
         }
     }
 
+    fn record_procedure(&mut self, procedure: ProcedureEvidence) {
+        if self.procedures.len() < 24
+            && !self.procedures.iter().any(|item| {
+                item.kind == procedure.kind
+                    && item.family == procedure.family
+                    && item.source.location == procedure.source.location
+            })
+        {
+            self.procedures.push(procedure);
+        }
+    }
+
     pub(super) fn merge(&mut self, other: Self) {
         for source in other.compatible_sources {
             Self::record(&mut self.compatible_sources, source);
         }
         for source in other.conflicting_sources {
             Self::record(&mut self.conflicting_sources, source);
+        }
+        for procedure in other.procedures {
+            self.record_procedure(procedure);
         }
     }
 }
@@ -361,7 +398,7 @@ fn compatible_page(
         || page.text.len() >= 32 * 1024
         || [&page.title, &page.text]
             .iter()
-            .any(|text| unsafe_prose(text) || prerequisites_unproven(text))
+            .any(|text| unsafe_prose(text))
         || page.code_blocks.iter().any(|block| unsafe_prose(block))
     {
         return None;
@@ -403,6 +440,56 @@ fn canonical_source(source: &EvidenceRef, compatibility: Compatibility) -> Optio
     })
 }
 
+fn classify_procedure(scope: &Scope<'_>, original: &str) -> Option<ProcedureKind> {
+    use ProcedureKind::*;
+    let clause = original.to_ascii_lowercase();
+    if clause.contains(['?', ';', '|', '&', '>', '<', '$', '\\'])
+        || !target_matches(scope, original, &clause)
+    {
+        return None;
+    }
+    if prerequisites_unproven(&clause) {
+        return Some(PrerequisiteToVerify);
+    }
+    if let Some((negative, target)) = check_directive(&clause) {
+        if !target_matches(scope, original, target) {
+            return None;
+        }
+        return Some(if negative {
+            Contradiction
+        } else if clause.starts_with("verify ") {
+            Verification
+        } else {
+            DiagnosticCheck
+        });
+    }
+    if [
+        "select ",
+        "use the ",
+        "specify ",
+        "restore the ",
+        "set the ",
+    ]
+    .iter()
+    .any(|verb| clause.starts_with(verb))
+    {
+        return Some(ProcedureReference);
+    }
+    if [
+        " can cause ",
+        " may cause ",
+        " typically means ",
+        " can fail when ",
+        " may fail when ",
+    ]
+    .iter()
+    .any(|marker| clause.contains(marker))
+    {
+        return Some(PossibleCause);
+    }
+    None
+}
+
 pub(super) fn assess<'a>(
     scope: &Scope<'_>,
     pages: impl IntoIterator<Item = Page<'a>>,
@@ -436,18 +523,30 @@ pub(super) fn assess<'a>(
                 .sections
                 .first()
                 .is_some_and(|section| names_program(&section.heading));
+        let gated =
+            prerequisites_unproven(&document.title) || prerequisites_unproven(&document.text);
         let mut supported = false;
         let mut disputed = false;
         for original in evidence_clauses(&document.text) {
-            let clause = original.to_ascii_lowercase();
-            if let Some((negative, target)) = check_directive(&clause) {
-                if (title_has_program || names_program(original))
-                    && target_matches(scope, original, target)
-                {
-                    disputed |= negative;
-                    supported |= !negative;
-                }
+            if !(title_has_program || names_program(original)) {
+                continue;
             }
+            let Some(kind) = classify_procedure(scope, original) else {
+                continue;
+            };
+            if gated && kind != ProcedureKind::PrerequisiteToVerify {
+                continue;
+            }
+            disputed |= kind == ProcedureKind::Contradiction;
+            supported |= matches!(
+                kind,
+                ProcedureKind::DiagnosticCheck | ProcedureKind::Verification
+            );
+            assessment.record_procedure(ProcedureEvidence {
+                kind,
+                family: scope.family,
+                source: source.clone(),
+            });
         }
         if disputed {
             Assessment::record(&mut assessment.conflicting_sources, source);
@@ -579,5 +678,38 @@ mod tests {
             assert!(assessment.compatible_sources.is_empty(), "{html}");
             assert!(assessment.conflicting_sources.is_empty(), "{html}");
         }
+    }
+    #[test]
+    fn classifies_procedure_references_without_importing_actions() {
+        let source = source("recovery", EvidenceKind::OfficialDocumentation);
+        let document = page("Quartz 3.4.0", "<p>An incorrect affected path can cause a failure.</p><p>Select the affected path used by Quartz.</p><p>Verify that the affected path exists.</p>");
+        let report = assess(
+            &scope(),
+            [Page {
+                document: &document,
+                source: &source,
+            }],
+        );
+        assert!(report
+            .procedures
+            .iter()
+            .any(|item| item.kind == ProcedureKind::ProcedureReference));
+        assert!(report
+            .procedures
+            .iter()
+            .any(|item| item.kind == ProcedureKind::Verification));
+        let conditional = page("Quartz 3.4.0", "<p>Check that the affected path exists.</p><p>Continue only if the affected path exists locally.</p>");
+        let report = assess(
+            &scope(),
+            [Page {
+                document: &conditional,
+                source: &source,
+            }],
+        );
+        assert!(report.compatible_sources.is_empty());
+        assert!(report
+            .procedures
+            .iter()
+            .any(|item| item.kind == ProcedureKind::PrerequisiteToVerify));
     }
 }

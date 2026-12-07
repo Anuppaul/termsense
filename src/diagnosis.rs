@@ -1,6 +1,8 @@
 //! Pure, conservative classification of explicitly supplied command outcomes.
 //! No subprocesses, persistence, network access or repair execution.
 
+mod active_investigation;
+mod active_repairs;
 mod assertion;
 mod command_syntax;
 mod command_typo;

@@ -12,7 +12,7 @@ termsense --version
 termsense doctor
 ```
 
-Open a new interactive terminal after installing. Bash with the distribution startup files and Fish activate automatically. The replacement package has Debian revision `0.2.0~rc.1-9`, so APT can upgrade the earlier local candidate. The CLI version remains `0.2.0-rc.1`.
+Open a new interactive terminal after installing. Bash with the distribution startup files and Fish activate automatically. The replacement package has Debian revision `0.2.0~rc.1-10`, so APT can upgrade the earlier local candidate. The CLI version remains `0.2.0-rc.1`.
 
 For a portable install, extract `termsense_0.2.0-rc.1_linux_amd64.tar.gz` and run `./termsense-0.2.0-rc.1-linux-amd64/termsense --version`. You can place the executable on your PATH with `install -Dm755 termsense-0.2.0-rc.1-linux-amd64/termsense "$HOME/.local/bin/termsense"`. Keep the extracted `shell/` adapters where you can source them. From a source checkout, `bash scripts/install.sh` installs under `~/.local` by default.
 
@@ -60,6 +60,8 @@ The frozen controlled reference evaluation identified 68 of 68 known cases and a
 Use `termsense run -- PROGRAM ARGS` to capture a command outside the shell adapters. TermSense can discover Debian package identity, installed version, and documented options and subcommands from local package files. Inspect those sources with `termsense command-knowledge PROGRAM`.
 
 For a failed input path, `termsense run --observe-root /absolute/project -- PROGRAM ARGS` authorizes read-only checks within that directory. TermSense may identify a uniquely plausible existing input and describe how to select it manually. It reports when the native failure or observation does not establish a repair. `dynamic-diagnose --observe-root /absolute/project` adds the same structured reasoning to supplied stderr. Neither entry point applies a repair.
+
+The structured report includes an `investigation` graph when a deeper diagnosis is needed and a `manual_action` when the evidence supports one. Local checks stop when the observation budget or deadline is reached. Network and service checks outside the filesystem grant are listed for manual verification.
 
 For explicit public documentation research, export the token from `termsense research-policy webpage-session https://HOST` as `TERMSENSE_RESEARCH_WEBPAGE_SESSION`, then use `termsense command-knowledge PROGRAM --official` or `termsense dynamic-diagnose --official --status CODE -- PROGRAM ARGS` with the captured stderr on stdin. Use the verified documentation origin in the local knowledge report. The grant covers only that HTTPS origin. The usual offline switch and policy revocation also cover these requests. Official discovery defaults to a two-second budget. Set `TERMSENSE_WEBPAGE_TIMEOUT_MS` from 250 to 5000 to change that budget.
 

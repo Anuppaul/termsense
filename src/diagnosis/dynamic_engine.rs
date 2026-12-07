@@ -5,6 +5,7 @@ use super::dynamic_reason::{
     self, Compatibility, ErrorCategory, ErrorContext, EvidenceKind, EvidenceRef, ExtractedPage,
     OptionClaim, SolutionDecision, SubcommandClaim,
 };
+use super::{active_investigation, active_repairs};
 use super::{research, research_cache, terminal_capture, terminal_research};
 use std::ffi::OsString;
 use std::time::{Duration, Instant};
@@ -467,6 +468,52 @@ pub fn inspect(executable: &str, official: bool) -> Result<serde_json::Value, St
     Ok(output)
 }
 
+const INVESTIGATION_BUDGET: Duration = Duration::from_millis(350);
+
+struct ActiveOutcome {
+    investigation: Option<active_investigation::InvestigationReport>,
+    action: Option<active_repairs::ManualAction>,
+}
+
+fn investigate_failure(
+    context: &ErrorContext,
+    stderr: &str,
+    knowledge: Option<&CommandKnowledge>,
+    observation_root: Option<&std::path::Path>,
+    plan: Option<&super::repair_local::RepairReport>,
+    syntax: &SolutionDecision,
+) -> ActiveOutcome {
+    if !(1..128).contains(&context.status) || context.category == ErrorCategory::ExpectedNonMatch {
+        return ActiveOutcome {
+            investigation: None,
+            action: None,
+        };
+    }
+    if let SolutionDecision::Recommend(repair) = syntax {
+        return ActiveOutcome {
+            investigation: None,
+            action: Some(active_repairs::from_command_repair(context, repair)),
+        };
+    }
+    if let Some(action) = plan.and_then(active_repairs::from_local_repair) {
+        return ActiveOutcome {
+            investigation: None,
+            action: Some(action),
+        };
+    }
+
+    let deadline = Instant::now() + INVESTIGATION_BUDGET;
+    let investigation =
+        active_investigation::investigate(context, stderr, knowledge, observation_root, deadline);
+    let action = (Instant::now() < deadline)
+        .then(|| active_repairs::for_failure(context, stderr, knowledge, observation_root))
+        .flatten();
+    ActiveOutcome {
+        investigation: Some(investigation),
+        action,
+    }
+}
+
 pub fn inspect_failure(
     status: u8,
     command: &[OsString],
@@ -529,6 +576,17 @@ pub fn inspect_failure(
     if matches!(decision, SolutionDecision::Recommend(_)) {
         context.missing_evidence.clear();
     }
+    let mut active = investigate_failure(
+        &context,
+        &stderr,
+        knowledge.as_ref(),
+        observation_root,
+        plan.as_ref(),
+        &decision,
+    );
+    if web_repair.as_ref().is_some_and(authoritative_web_conflict) {
+        active.action = None;
+    }
     let network_used = web
         .as_ref()
         .is_some_and(|evidence| evidence.network_attempted);
@@ -537,11 +595,10 @@ pub fn inspect_failure(
         "knowledge": knowledge,
         "decision": decision,
         "repair_reasoning": plan,
+        "investigation": active.investigation,
+        "manual_action": active.action,
         "official_evidence": web,
-        "web_repair_evidence": web_repair.map(|assessment| serde_json::json!({
-            "compatible_sources": assessment.compatible_sources,
-            "conflicting_sources": assessment.conflicting_sources,
-        })),
+        "web_repair_evidence": web_repair,
         "network_used": network_used,
         "repair_executed": false
     }))
@@ -625,11 +682,8 @@ fn portable_command(executable: &str, args: &[String]) -> Option<String> {
         .map(|words| words.join(" "))
 }
 
-fn apply_web_conflict(
-    report: &mut super::repair_local::RepairReport,
-    assessment: &super::repair_web::Assessment,
-) {
-    let authoritative = assessment.conflicting_sources.iter().any(|source| {
+fn authoritative_web_conflict(assessment: &super::repair_web::Assessment) -> bool {
+    assessment.conflicting_sources.iter().any(|source| {
         matches!(
             source.kind,
             EvidenceKind::OfficialDocumentation
@@ -639,8 +693,14 @@ fn apply_web_conflict(
             source.compatibility,
             Compatibility::Exact | Compatibility::Installed
         )
-    });
-    if authoritative && report.manual_repair.take().is_some() {
+    })
+}
+
+fn apply_web_conflict(
+    report: &mut super::repair_local::RepairReport,
+    assessment: &super::repair_web::Assessment,
+) {
+    if authoritative_web_conflict(assessment) && report.manual_repair.take().is_some() {
         report.expected_outcome = None;
         report.post_repair_verification = None;
         report.abstention = Some(super::repair_local::RepairAbstention::ConflictingEvidence);
@@ -650,6 +710,7 @@ fn apply_web_conflict(
 fn render_repair_plan(
     plan: &super::repair_local::RepairReport,
     web: &super::repair_web::Assessment,
+    has_active_action: bool,
 ) {
     use super::repair_local::{ConfirmedFact, ManualRepair, RepairSourceKind};
     let display = |value: &str| super::evidence_text::clean(value, 512, false);
@@ -706,6 +767,31 @@ fn render_repair_plan(
         ));
     }
     if web.conflicting_sources.is_empty() {
+        use super::repair_web::ProcedureKind;
+        for procedure in web
+            .procedures
+            .iter()
+            .filter(|item| {
+                matches!(
+                    item.kind,
+                    ProcedureKind::PrerequisiteToVerify
+                        | ProcedureKind::ProcedureReference
+                        | ProcedureKind::Verification
+                )
+            })
+            .take(3)
+        {
+            let role = match procedure.kind {
+                ProcedureKind::PrerequisiteToVerify => "prerequisite to check",
+                ProcedureKind::ProcedureReference => "procedure reference",
+                ProcedureKind::Verification => "verification reference",
+                _ => continue,
+            };
+            terminal_capture::line(&format!(
+                "  Source ({role}): {}",
+                display(&procedure.source.location)
+            ));
+        }
         for source in &web.compatible_sources {
             terminal_capture::line(&format!(
                 "  Compatible source for a diagnostic check: {}",
@@ -720,9 +806,38 @@ fn render_repair_plan(
             ));
         }
     }
-    if plan.manual_repair.is_none() {
+    if plan.manual_repair.is_none() && !has_active_action {
         terminal_capture::line("  Insufficient compatible evidence for a manual repair.");
     }
+}
+
+fn render_active_action(action: &active_repairs::ManualAction) {
+    let display = |value: &str| super::evidence_text::clean(value, 512, false);
+    terminal_capture::line(&format!(
+        "  Recommended solution (manual): {}",
+        display(&action.description())
+    ));
+    for requirement in action.prerequisites {
+        terminal_capture::line(&format!("  Before making the change: {requirement}"));
+    }
+    for evidence in &action.supporting_evidence {
+        terminal_capture::line(&format!(
+            "  Why this solution: {} [{}]",
+            display(&evidence.observation),
+            display(&evidence.source)
+        ));
+    }
+    terminal_capture::line(&format!(
+        "  Expected effect: {}",
+        display(&action.expected_effect)
+    ));
+    for effect in action.possible_side_effects {
+        terminal_capture::line(&format!("  Possible side effect: {effect}"));
+    }
+    terminal_capture::line(&format!(
+        "  Verification: {}",
+        display(&action.verification)
+    ));
 }
 
 fn elapsed(started: Instant) -> f64 {
@@ -758,8 +873,10 @@ pub(super) fn render(
     let mut context = dynamic_reason::analyze(executable, &argv, stderr, status.into(), None, None);
     if matches!(
         context.category,
-        ErrorCategory::Unknown | ErrorCategory::Success | ErrorCategory::ExpectedNonMatch
-    ) {
+        ErrorCategory::Success | ErrorCategory::ExpectedNonMatch
+    ) || (context.category == ErrorCategory::Unknown
+        && (observation_root.is_none() || context.resource.is_none()))
+    {
         return false;
     }
     timing(timing_enabled, "local_context", started.elapsed());
@@ -779,13 +896,40 @@ pub(super) fn render(
         super::repair_local::assess(&context, stderr, Some(&knowledge), observation_root);
     let mut claims = local_claims(&knowledge);
     let mut decision = resolve(&context, Some(&knowledge), &claims);
+    let active_start = Instant::now();
+    let mut active = investigate_failure(
+        &context,
+        stderr,
+        Some(&knowledge),
+        observation_root,
+        plan.as_ref(),
+        &decision,
+    );
+    let supported_cause = active
+        .action
+        .as_ref()
+        .and_then(active_repairs::ManualAction::root_cause)
+        .or_else(|| {
+            active
+                .investigation
+                .as_ref()
+                .and_then(active_investigation::InvestigationReport::supported_cause)
+        });
+    if let Some(cause) = supported_cause {
+        terminal_capture::line(&format!("  Root cause: {cause}"));
+    }
+    if active.investigation.is_some() {
+        timing(
+            timing_enabled,
+            "active_investigation",
+            active_start.elapsed(),
+        );
+    }
     let mut web_repair = super::repair_web::Assessment::default();
     let repair_scope = repair_scope(&context, Some(&knowledge), stderr);
 
     if matches!(decision, SolutionDecision::Abstain(_))
-        && plan
-            .as_ref()
-            .is_none_or(|report| report.manual_repair.is_none())
+        && active.action.is_none()
         && terminal_research::is_foreground_terminal()
     {
         if let Some(root) = knowledge
@@ -847,6 +991,9 @@ pub(super) fn render(
     if let Some(plan) = &mut plan {
         apply_web_conflict(plan, &web_repair);
     }
+    if authoritative_web_conflict(&web_repair) {
+        active.action = None;
+    }
     match decision {
         SolutionDecision::Recommend(repair) => {
             if let Some(command) = portable_command(executable, &repair.argv) {
@@ -874,7 +1021,12 @@ pub(super) fn render(
         }
         SolutionDecision::Abstain(_) => {
             if let Some(plan) = &plan {
-                render_repair_plan(plan, &web_repair);
+                if plan.manual_repair.is_none() {
+                    if let Some(action) = &active.action {
+                        render_active_action(action);
+                    }
+                }
+                render_repair_plan(plan, &web_repair, active.action.is_some());
             } else {
                 terminal_capture::line("  Insufficient compatible evidence for a manual repair.");
             }

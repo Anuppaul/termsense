@@ -3,7 +3,7 @@ name: Diagnostic CI
 on:
   pull_request:
   push:
-    branches: [main, feat/diagnostic-core]
+    branches: [main, feat/diagnostic-core, feat/dynamic-knowledge-engine]
 
 permissions:
   contents: read
@@ -94,6 +94,7 @@ jobs:
             -e TERMSENSE_PTY_ACCEPTANCE=/tests/automatic_package_pty.py \
             -e TERMSENSE_DYNAMIC_PTY_ACCEPTANCE=/tests/dynamic_knowledge_package_pty.py \
             -e TERMSENSE_REPAIR_PTY_ACCEPTANCE=/tests/repair_reasoning_package_pty.py \
+            -e TERMSENSE_ACTIVE_PTY_ACCEPTANCE=/tests/active_investigation_package_pty.py \
             -v "$PWD/tests:/tests:ro" -v "$PWD/${packages[0]}:/package.deb:ro" \
             termsense-shell-lifecycle bash /tests/packaged_shell_lifecycle.sh /package.deb
   install-embedded:
