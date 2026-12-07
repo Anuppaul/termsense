@@ -2,6 +2,7 @@
 """Collect original notices from Cargo's locked dependency sources for distribution."""
 import argparse
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -92,8 +93,18 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path, help="new output directory")
     args = parser.parse_args()
+    rust_notice = os.environ.get("TERMSENSE_RUST_LIBRARY_NOTICE")
+    if rust_notice:
+        rust_notice = Path(rust_notice)
+    else:
+        sysroot = subprocess.check_output(
+            [os.environ.get("RUSTC", "rustc"), "--print", "sysroot"], cwd=ROOT, text=True
+        ).strip()
+        rust_notice = Path(sysroot) / "share/doc/rust/COPYRIGHT-library.html"
+    standard_library_notice = rust_notice.read_bytes()
     metadata = json.loads(subprocess.check_output(["cargo", "metadata", "--locked", "--format-version", "1"], cwd=ROOT))
     collect(metadata, args.output)
+    (args.output / "RUST-COPYRIGHT-library.html").write_bytes(standard_library_notice)
 
 
 if __name__ == "__main__":
