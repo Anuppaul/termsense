@@ -16,6 +16,8 @@ TERMSENSE_RELEASE_BINARY=/absolute/path/to/portable/termsense \
 (cd /absolute/path/to/new-output && sha256sum -c --strict SHA256SUMS)
 ```
 
+Packaging requires Python 3 and the locked Cargo dependency sources. Both formats include the original MIT license and a generated third-party inventory and notice directory. Before signing or distributing, review the actual generated files, `REVIEW_REQUIRED.txt`, and the exact upstream versions for any missing licenses, native code notices or source obligations. Follow [third-party notices](../THIRD_PARTY_NOTICES.md). If the review finds omissions, correct the collection and rebuild/verify both formats before signing.
+
 Stage the standalone executable alongside the archives, release notes, and provenance. Include these files in the final manifest. Keep embedded-model builds outside the primary artifact set.
 
 ## Publish the candidate after owner approval

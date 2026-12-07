@@ -121,6 +121,8 @@ install -m 0755 "$binary" "$stage/usr/bin/termsense"
 install -m 0644 README.md "$stage/usr/share/doc/termsense/README.md"
 install -m 0644 CHANGELOG.md "$stage/usr/share/doc/termsense/CHANGELOG.md"
 install -m 0644 LICENSE "$stage/usr/share/doc/termsense/copyright"
+install -m 0644 THIRD_PARTY_NOTICES.md "$stage/usr/share/doc/termsense/THIRD_PARTY_NOTICES.md"
+python3 scripts/collect-third-party-licenses.py "$stage/usr/share/doc/termsense/third-party-licenses"
 for shell in bash zsh fish; do
   install -m 0644 "scripts/terminal-integration.$shell" "$stage/usr/share/termsense/terminal-integration.$shell"
 done
@@ -131,7 +133,7 @@ install -m 0644 scripts/shell-startup/termsense.fish "$stage/usr/share/fish/vend
 ln -s /usr/share/termsense/startup.bash "$stage/etc/profile.d/termsense.sh"
 ln -s /usr/share/termsense/startup.bash "$stage/etc/bash_completion.d/termsense"
 # The integrated-research candidate supersedes the earlier local package.
-deb_version=${version/-/\~}-12
+deb_version=${version/-/\~}-13
 glibc=$(readelf --version-info "$binary" | awk '
   { while (match($0, /GLIBC_[0-9]+(\.[0-9]+)+/)) {
     print substr($0,RSTART+6,RLENGTH-6); $0=substr($0,RSTART+RLENGTH)

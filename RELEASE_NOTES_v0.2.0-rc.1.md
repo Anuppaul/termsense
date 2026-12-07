@@ -1,9 +1,33 @@
 # TermSense v0.2.0-rc.1
 
-This replacement diagnostic candidate activates on a fresh stock Debian/Ubuntu Bash or Fish terminal after package installation. Zsh supports an administrator-managed startup include. Debian revision `0.2.0~rc.1-4` upgrades the previous local candidate without changing the CLI version. Run `termsense doctor` to check compatibility. Use `termsense run -- PROGRAM ARGS` to capture a command and `termsense run --passthrough -- PROGRAM ARGS` for interactive terminal access.
+**Prerelease — diagnostic-only Linux terminal assistant.** This candidate replaces the historical autocomplete-focused release. It does not execute suggested repairs. Broader repair intelligence remains experimental.
 
-Supported automatic captures use model-free structured diagnosis. In an explicit `termsense run --` invocation, set `TERMSENSE_EXPERIMENTAL=1 TERMSENSE_INTERPRET=1 TERMSENSE_CONTEXT_ROOT=/absolute/root` only when you authorize supported metadata inspection under that root. The interpreter can abstain, presents possible causes as unconfirmed, and suggests manual verification. Repairs are always manual. Eligible failures can append assessed evidence from GitHub Issues, Stack Overflow, or Ask Ubuntu after displaying the local result. The first eligible failure offers a one-time decision. Accepting it starts automatic research for that failure and later failures without a separate command. Previous declines and revocations remain offline. Queries use fixed public error phrases, and repeated requests use a bounded expiring cache.
+## Highlights
 
-The frozen controlled evaluation classified 68/68 known cases and accepted 0/63 unknown cases across 12 domains and 25 fixture families. It recorded zero unsupported cause confirmations, automatic repairs, or production overrides. Matched half-CPU runs met the 5 ms P95 gate in all eight repeats. These results cover the recorded evaluation and benchmark workloads. Independent field accuracy remains unmeasured, with 349 pending observations and zero human approvals. Legacy neural interfaces remain research-only.
+- Local command, subcommand and option typo correction with native rejection evidence and original arguments preserved.
+- Supported context-specific Git, Python, filesystem, APT, Docker, Cargo and systemd diagnostics; native command exit status and terminal passthrough preserved.
+- Installed Debian package and manual-page discovery, scoped read-only investigation, typed manual suggestions and safe abstention.
+- Privacy-safe, authorized public research through GitHub Issues, Stack Overflow, Ask Ubuntu and official documentation; optional extended Brave discovery.
+- Bounded expiring research cache, progress display, origin-scoped page authorization, source attribution, offline mode and revocation.
+- Conditional PEP 668 solution for a directly captured distribution-managed Python invocation installing one public package (optionally pinned) or one local wheel with `--no-index --no-deps`. Review prerequisites, create a new virtual environment, retry manually and verify with pip check.
+- Doctor reports the active binary, Debian-installed binary and distinct PATH matches without changing installations. Fixed default Ubuntu ls alias operand handling and redundant generic PEP 668 warnings.
+- Runtime and build `serde_json` upgraded to 1.0.157; RustSec RUSTSEC-2026-0649 and RUSTSEC-2026-0650 resolved on the tested tree.
+- Packaging collects original dependency license and notice files from Cargo's locked sources; see [third-party notices](THIRD_PARTY_NOTICES.md).
 
-Linux amd64 artifacts include the standalone executable, Debian package, and portable archive. Offline portable smoke coverage includes Debian 12, Ubuntu 24.04, Fedora 43, and Arch Linux. Package install and purge coverage includes Debian 12 and Ubuntu 24.04. Consult the [install and removal guide](https://github.com/Anuppaul/termsense/blob/v0.2.0-rc.1/README.md) and authenticate the signed manifest before installing.
+## Validation and supported scope
+
+PR #28 merged the security-fixed tested tree into main at `6478d95`, with 11/11 development CI jobs and 11/11 PR CI jobs successful. The local report records 405 Rust tests, 71 Python tests, embedded checks, and installed shell lifecycle checks. Debian 12 and Ubuntu 24.04/26.04 package coverage; Bash and Fish automatic startup; Zsh with configured include. Fedora 43 and Arch Linux have portable runtime smoke coverage. The primary Linux amd64 bundle includes no neural model.
+
+The last examined regression replay achieved 16/36 classification, 3/36 supported root causes, 7/36 actionable diagnoses and 2/11 verified repairs. No new independent held-out accuracy score was established. The validated PEP 668 procedure is deliberately narrow; arbitrary online repairs and legacy neural research are not promoted to stable.
+
+## Install and verify
+
+Use only the exact signed candidate bundle from the [release page](https://github.com/Anuppaul/termsense/releases). Authenticate its publisher and verify all SHA-256 manifest entries. The CLI reports `0.2.0-rc.1`. The documentation/notice packaging update uses Debian revision `0.2.0~rc.1-13`, superseding the local security-fixed `-12` build.
+
+```bash
+sudo apt install ./termsense_0.2.0-rc.1_amd64.deb
+termsense doctor
+termsense --version
+```
+
+Open a new interactive terminal. Use `termsense run -- PROGRAM ARGS` when a command is outside automatic capture. Use `termsense research-policy revoke` or `TERMSENSE_RESEARCH_OFFLINE=1` to disable research. For complete usage, privacy, cache cleanup, compatibility and removal instructions, see the [README](README.md). The candidate must follow the [owner-signed release handoff](docs/release-completion-handoff.md); this note does not assert that publication has occurred.

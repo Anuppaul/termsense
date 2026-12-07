@@ -26,9 +26,10 @@ trap 'rm -rf -- "$stage"' EXIT
 name="termsense-${version}-linux-${arch}"
 mkdir -p "$stage/$name/shell"
 install -m 0755 "$binary" "$stage/$name/termsense"
-for file in README.md CHANGELOG.md LICENSE; do
+for file in README.md CHANGELOG.md LICENSE THIRD_PARTY_NOTICES.md; do
   install -m 0644 "$repo/$file" "$stage/$name/$file"
 done
+python3 "$repo/scripts/collect-third-party-licenses.py" "$stage/$name/third-party-licenses"
 for shell in bash zsh fish; do
   install -m 0644 "$repo/scripts/terminal-integration.$shell" "$stage/$name/shell/"
 done

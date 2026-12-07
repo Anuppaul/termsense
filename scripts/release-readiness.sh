@@ -4,6 +4,7 @@ cd "$(dirname -- "${BASH_SOURCE[0]}")/.."
 git diff --check
 git ls-files --error-unmatch Cargo.lock >/dev/null
 test -s LICENSE
+test -s THIRD_PARTY_NOTICES.md
 test -s CHANGELOG.md
 lock_before=$(sha256sum Cargo.lock)
 bash scripts/check-local.sh
@@ -25,6 +26,10 @@ for shell in bash zsh fish; do
 done
 tar -xzf "$tmp/dist/"*.tar.gz -C "$tmp"
 cmp "$tmp/extracted/usr/bin/termsense" "$tmp"/termsense-*/termsense
+cmp THIRD_PARTY_NOTICES.md "$tmp/extracted/usr/share/doc/termsense/THIRD_PARTY_NOTICES.md"
+cmp THIRD_PARTY_NOTICES.md "$tmp"/termsense-*/THIRD_PARTY_NOTICES.md
+test -s "$tmp/extracted/usr/share/doc/termsense/third-party-licenses/inventory.json"
+diff -r "$tmp/extracted/usr/share/doc/termsense/third-party-licenses" "$tmp"/termsense-*/third-party-licenses
 "$tmp/extracted/usr/bin/termsense" status
 printf '%s\n' 'E: Unable to locate package fixture' |
   "$tmp/extracted/usr/bin/termsense" diagnose apt --status 100 |

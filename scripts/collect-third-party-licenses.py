@@ -1,0 +1,80 @@
+#!/usr/bin/env python3
+"""Collect original notices from Cargo's locked dependency sources for distribution."""
+import argparse
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+NOTICE = re.compile(r"^(?:licen[cs]es?|copying|copyrights?|notices?|unlicense|authors?|contributors?|patents?|third[-_ ]party[-_ ](?:notices?|licen[cs]es?))(?:[. _-]|$)", re.I)
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def collect(metadata, output):
+    output = Path(output)
+    output.mkdir(parents=True, exist_ok=False)
+    resolved = {node["id"] for node in metadata["resolve"]["nodes"]}
+    packages = sorted(
+        (p for p in metadata["packages"] if p["id"] in resolved and p["source"]),
+        key=lambda p: (p["name"], p["version"], p["source"]),
+    )
+    if not packages:
+        raise ValueError("No resolved third-party packages")
+    inventory = []
+    review = []
+    for package in packages:
+        name, version = package["name"], package["version"]
+        label = f"{name}-{version}"
+        if not re.fullmatch(r"[A-Za-z0-9_.+\-]+", label) or label in {".", ".."}:
+            raise ValueError(f"Unsupported package identity: {label!r}")
+        root = Path(package["manifest_path"]).resolve().parent
+        destination = output / label
+        destination.mkdir()
+        selected = set()
+        declared = package.get("license_file")
+        if declared:
+            path = (root / declared).resolve()
+            if not path.is_relative_to(root) or not path.is_file():
+                raise ValueError(f"Invalid declared license file for {label}")
+            selected.add(path.relative_to(root))
+        for path in root.rglob("*"):
+            if not path.is_file() or path.is_symlink():
+                continue
+            relative = path.relative_to(root)
+            if any(NOTICE.match(part) for part in relative.parts):
+                if not path.resolve().is_relative_to(root):
+                    raise ValueError(f"Notice escapes package root: {label}/{relative}")
+                selected.add(relative)
+        files = []
+        for relative in sorted(selected):
+            target = destination / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes((root / relative).read_bytes())
+            files.append(relative.as_posix())
+        license_expression = package.get("license")
+        if not license_expression and not declared:
+            review.append(f"{label}: no declared license expression or license-file")
+        if not files:
+            review.append(f"{label}: no recognizable notice file; inspect upstream source")
+        inventory.append({
+            "name": name, "version": version, "source": package["source"],
+            "license": license_expression, "license_file": declared and Path(declared).name,
+            "authors": package.get("authors", []), "repository": package.get("repository"),
+            "notice_files": files,
+        })
+    (output / "inventory.json").write_text(json.dumps(inventory, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    (output / "REVIEW_REQUIRED.txt").write_text("\n".join(review) + ("\n" if review else ""), encoding="utf-8")
+    print(f"Collected notice files for {len(packages)} locked dependencies; {len(review)} review flags", file=sys.stderr)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output", type=Path, help="new output directory")
+    args = parser.parse_args()
+    metadata = json.loads(subprocess.check_output(["cargo", "metadata", "--locked", "--format-version", "1"], cwd=ROOT))
+    collect(metadata, args.output)
+
+
+if __name__ == "__main__":
+    main()
