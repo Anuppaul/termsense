@@ -1,5 +1,7 @@
 # Changelog
 
+- Release policy: the owner approved the model-free diagnostic prerelease without detached publisher signing. CI, RustSec, license review, provenance and SHA-256 verification remain required.
+
 ## Debian 0.2.0~rc.1-13 — release preparation
 
 - Update README, compatibility scope, security notes and diagnostic release notes to describe the current implementation and experimental limitations.

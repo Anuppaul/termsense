@@ -24,7 +24,7 @@ The last examined regression replay achieved 16/36 classification, 3/36 supporte
 
 ## Install and verify
 
-Use only the exact signed candidate bundle from the [release page](https://github.com/Anuppaul/termsense/releases). Authenticate its publisher and verify all SHA-256 manifest entries. The CLI reports `0.2.0-rc.1`. The documentation/notice packaging update uses Debian revision `0.2.0~rc.1-13`, superseding the local security-fixed `-12` build.
+Use the candidate bundle from the official [release page](https://github.com/Anuppaul/termsense/releases). Verify every entry in `SHA256SUMS` before installing. The owner has approved publication without a detached publisher signature; checksums are not independent publisher authentication. The CLI reports `0.2.0-rc.1`. The documentation/notice packaging update uses Debian revision `0.2.0~rc.1-13`, superseding the local security-fixed `-12` build.
 
 ```bash
 sudo apt install ./termsense_0.2.0-rc.1_amd64.deb
@@ -32,4 +32,4 @@ termsense doctor
 termsense --version
 ```
 
-Open a new interactive terminal. Use `termsense run -- PROGRAM ARGS` when a command is outside automatic capture. Use `termsense research-policy revoke` or `TERMSENSE_RESEARCH_OFFLINE=1` to disable research. For complete usage, privacy, cache cleanup, compatibility and removal instructions, see the [README](README.md). The candidate must follow the [owner-signed release handoff](docs/release-completion-handoff.md); this note does not assert that publication has occurred.
+Open a new interactive terminal. Use `termsense run -- PROGRAM ARGS` when a command is outside automatic capture. Use `termsense research-policy revoke` or `TERMSENSE_RESEARCH_OFFLINE=1` to disable research. For complete usage, privacy, cache cleanup, compatibility and removal instructions, see the [README](README.md). See the [release handoff](docs/release-completion-handoff.md) for the CI, provenance, license and checksum requirements.
