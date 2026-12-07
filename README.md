@@ -12,7 +12,7 @@ termsense --version
 termsense doctor
 ```
 
-Open a new interactive terminal after installing. Bash with the distribution startup files and Fish activate automatically. The replacement package has Debian revision `0.2.0~rc.1-7`, so APT can upgrade the earlier local candidate. The CLI version remains `0.2.0-rc.1`.
+Open a new interactive terminal after installing. Bash with the distribution startup files and Fish activate automatically. The replacement package has Debian revision `0.2.0~rc.1-8`, so APT can upgrade the earlier local candidate. The CLI version remains `0.2.0-rc.1`.
 
 For a portable install, extract `termsense_0.2.0-rc.1_linux_amd64.tar.gz` and run `./termsense-0.2.0-rc.1-linux-amd64/termsense --version`. You can place the executable on your PATH with `install -Dm755 termsense-0.2.0-rc.1-linux-amd64/termsense "$HOME/.local/bin/termsense"`. Keep the extracted `shell/` adapters where you can source them. From a source checkout, `bash scripts/install.sh` installs under `~/.local` by default.
 
@@ -54,6 +54,12 @@ TERMSENSE_EXPERIMENTAL=1 TERMSENSE_INTERPRET=1 TERMSENSE_CONTEXT_ROOT=/dev \
 For saved evidence, `termsense interpret PROGRAM --status CODE` reads stdin. Supply original operands with `--arg=VALUE` and use `--context-root DIRECTORY` only when you authorize local inspection. Reports distinguish observed symptoms, current local observations, and unconfirmed hypotheses. The interpreter abstains when it lacks sufficient evidence. Follow the suggested manual verification before acting. [Diagnostic scope and report contract](docs/evidence-analysis.md) · [Controlled evaluation](docs/verification/2026-12-06-accuracy-closure.md)
 
 The frozen controlled reference evaluation identified 68 of 68 known cases and accepted 0 of 63 unknown cases across 25 fixture families and 12 domains. Independent field accuracy remains unmeasured. Legacy neural inference remains available through explicit research interfaces and has not passed independent field validation. Primary packages ship without a model.
+
+## Investigate unfamiliar commands
+
+Use `termsense run -- PROGRAM ARGS` to capture a command outside the shell adapters. TermSense can discover Debian package identity, installed version, and documented options and subcommands from local package files. Inspect those sources with `termsense command-knowledge PROGRAM`.
+
+For explicit public documentation research, export the token from `termsense research-policy webpage-session https://HOST` as `TERMSENSE_RESEARCH_WEBPAGE_SESSION`, then use `termsense command-knowledge PROGRAM --official` or `termsense dynamic-diagnose --official --status CODE -- PROGRAM ARGS` with the captured stderr on stdin. Use the verified documentation origin in the local knowledge report. The grant covers only that HTTPS origin. The usual offline switch and policy revocation also cover these requests. Official discovery defaults to a two-second budget. Set `TERMSENSE_WEBPAGE_TIMEOUT_MS` from 250 to 5000 to change that budget.
 
 ## Add live evidence to automatic diagnosis
 

@@ -1,5 +1,5 @@
 //! Optional broad-web discovery and fixed first-party documentation checks.
-//! No result URL is fetched, no search snippet is printed, and no command runs.
+//! Search excerpts remain local. Public result content requires a separate exact-origin grant.
 use super::{evidence_text, research, research_assessment, research_cache};
 use serde_json::{json, Value};
 use std::time::Instant;
@@ -243,12 +243,18 @@ fn links(
     links
 }
 
+pub(super) struct GeneralLead {
+    pub(super) url: String,
+    pub(super) check: Option<&'static str>,
+    pub(super) content_verified: bool,
+}
+
 pub(super) fn general(
     query: &'static str,
     issue: Option<&str>,
     facts: &research_assessment::LocalEvidence,
     deadline: Instant,
-) -> Vec<String> {
+) -> Vec<GeneralLead> {
     let Ok(token) = std::env::var("TERMSENSE_BRAVE_API_KEY") else {
         return Vec::new();
     };
@@ -297,7 +303,48 @@ pub(super) fn general(
         None,
         retry,
     );
+    let mut budget = super::dynamic_fetch::PageBudget::new(deadline, 1);
+    let mut analyzed = false;
     results
+        .into_iter()
+        .filter_map(|url| {
+            let destination = super::dynamic_fetch::PublicPageUrl::parse(&url).ok();
+            let access = destination.as_ref().and_then(|destination| {
+                (!analyzed)
+                    .then(|| super::dynamic_fetch::PageBudget::authorize(destination).ok())
+                    .flatten()
+            });
+            let Some(access) = access else {
+                return Some(GeneralLead {
+                    url,
+                    check: None,
+                    content_verified: false,
+                });
+            };
+            analyzed = true;
+            let Ok(public_page) = budget.fetch(&access) else {
+                return Some(GeneralLead {
+                    url,
+                    check: None,
+                    content_verified: false,
+                });
+            };
+            let body = std::str::from_utf8(&public_page.body).ok()?;
+            let page = super::dynamic_reason::extract_html(body);
+            if !relevant(query, issue, &page.title, &page.text)
+                || !facts.compatible_web(&page.title, &page.text)
+            {
+                return None;
+            }
+            let check =
+                issue.and_then(|issue| research_assessment::public_manual_check(issue, &page.text));
+            Some(GeneralLead {
+                url,
+                check,
+                content_verified: true,
+            })
+        })
+        .collect()
 }
 
 #[cfg(test)]

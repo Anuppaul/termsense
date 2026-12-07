@@ -1,5 +1,11 @@
 # Changelog
 
+## Debian 0.2.0~rc.1-8
+
+- Discover Debian package identity, versions, CLI declarations, and upstream documentation for unfamiliar tools.
+- Use matching native errors and versioned local documentation to propose manual corrections with source attribution. Keep ambiguous findings as abstentions.
+- Add separate origin-scoped HTTPS grants, bounded page extraction, and cached official documentation evidence. Compatible general search results remain eligible when the error category is known.
+
 ## Debian 0.2.0~rc.1-7
 
 - Correct common subcommand and long-option typos when the native parser confirms the rejected token. Keep original arguments and exit status.

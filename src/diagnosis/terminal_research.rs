@@ -155,6 +155,36 @@ impl Drop for Progress {
     }
 }
 
+pub(super) fn with_page_progress<T: Send>(work: impl FnOnce() -> T + Send) -> Option<T> {
+    if !is_foreground_terminal() {
+        return None;
+    }
+    let _interrupt = InterruptGuard::install()?;
+    let mut progress = Progress::start(80);
+    let value = std::thread::scope(|scope| {
+        let (sender, receiver) = std::sync::mpsc::sync_channel(1);
+        std::thread::Builder::new()
+            .name("termsense-public-docs".into())
+            .spawn_scoped(scope, move || {
+                let _ = sender.send(work());
+            })
+            .ok()?;
+        loop {
+            match receiver.recv_timeout(Duration::from_millis(80)) {
+                Ok(result) => return Some(result),
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => progress.tick(),
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return None,
+            }
+        }
+    });
+    drop(progress);
+    if INTERRUPTED.load(Ordering::Relaxed) {
+        terminal_capture::line("  Web research cancelled; local diagnosis retained.");
+        return None;
+    }
+    value
+}
+
 type Attempt = (research::Provider, &'static str, research::ResearchResult);
 
 // The two Stack Exchange sites share a cache bucket and rate-limit scope.
@@ -372,7 +402,14 @@ fn run_query_with_context(
             || finding.kind == research_assessment::FindingKind::Corroborating
             || finding.kind == research_assessment::FindingKind::Conflicting
     });
-    let general = if issue.is_some() { Vec::new() } else { general };
+    let general = if finding
+        .as_ref()
+        .is_some_and(|finding| finding.kind == research_assessment::FindingKind::Conflicting)
+    {
+        Vec::new()
+    } else {
+        general
+    };
     let synchronization = sync.elapsed();
     if let Some(doc) = official {
         terminal_capture::line(&format!("  Official documentation: {}", doc.url));
@@ -393,8 +430,16 @@ fn run_query_with_context(
             }
         }
     }
-    for url in &general {
-        terminal_capture::line(&format!("  Unverified web lead: {url}"));
+    for lead in &general {
+        if let Some(check) = lead.check {
+            terminal_capture::human_line("  Source-backed manual check:", check, width);
+        }
+        let label = if lead.content_verified {
+            "Compatible webpage:"
+        } else {
+            "Unverified web lead:"
+        };
+        terminal_capture::line(&format!("  {label} {}", lead.url));
     }
     if let Some(finding) = finding {
         if finding.kind == research_assessment::FindingKind::Corroborating {

@@ -34,6 +34,11 @@ run_acceptance() {
   runuser -u "$test_user" -- env -i HOME="$test_home" USER="$test_user" \
     LOGNAME="$test_user" PATH=/usr/bin:/bin \
     python3 "$TERMSENSE_PTY_ACCEPTANCE" bash zsh fish "${flags[@]}"
+  if [[ $# == 0 && -n ${TERMSENSE_DYNAMIC_PTY_ACCEPTANCE:-} ]]; then
+    runuser -u "$test_user" -- env -i HOME="$test_home" USER="$test_user" \
+      LOGNAME="$test_user" PATH=/usr/bin:/bin PYTHONDONTWRITEBYTECODE=1 \
+      python3 "$TERMSENSE_DYNAMIC_PTY_ACCEPTANCE" bash zsh fish
+  fi
 }
 
 check_startup() {

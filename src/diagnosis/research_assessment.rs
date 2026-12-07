@@ -275,6 +275,19 @@ fn extracted_check(issue: &str, body: &str) -> Option<Check> {
     })
 }
 
+pub(super) fn public_manual_check(issue: &str, body: &str) -> Option<&'static str> {
+    // Code-owned manual checks only. An independent webpage can corroborate
+    // a diagnostic check but never supply an executable repair.
+    if !safe_text(body, 32 * 1024) {
+        return None;
+    }
+    let check = extracted_check(issue, body)?;
+    if disputes_check(&check, &body.to_ascii_lowercase()) {
+        return None;
+    }
+    check.verification
+}
+
 struct Repair {
     cause_signals: &'static [&'static str],
     repair_signals: &'static [&'static str],

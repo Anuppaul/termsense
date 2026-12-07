@@ -1,0 +1,1471 @@
+//! Structured interpretation of native failures and conservative, attributed
+//! recommendations. Retrieved code is retained as evidence and never executed.
+
+use super::evidence_text;
+use ring::digest;
+use scraper::{ElementRef, Html, Node, Selector};
+use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
+use std::collections::BTreeSet;
+use std::path::Path;
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum ErrorCategory {
+    InvalidOption,
+    InvalidSubcommand,
+    UnsupportedOption,
+    MissingResource,
+    InvalidInput,
+    PermissionDenied,
+    ResourceConflict,
+    Unknown,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub(super) struct ErrorContext {
+    pub(super) executable: String,
+    pub(super) argv: Vec<String>,
+    pub(super) status: i32,
+    pub(super) version: Option<String>,
+    pub(super) environment: Option<String>,
+    pub(super) category: ErrorCategory,
+    pub(super) rejected_argument: Option<String>,
+    pub(super) parser_signature: Option<String>,
+    pub(super) error_code: Option<String>,
+    pub(super) resource: Option<String>,
+    pub(super) hypothesis: Option<String>,
+    pub(super) missing_evidence: Vec<String>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum EvidenceKind {
+    LocalDocumentation,
+    OfficialDocumentation,
+    AcceptedAnswer,
+    Question,
+    Comment,
+    Other,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum Compatibility {
+    Installed,
+    Exact,
+    Generic,
+    Incompatible,
+    Unknown,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub(super) struct EvidenceRef {
+    pub(super) location: String,
+    pub(super) section: Option<String>,
+    pub(super) kind: EvidenceKind,
+    pub(super) compatibility: Compatibility,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub(super) struct OptionClaim {
+    pub(super) option: String,
+    pub(super) takes_value: bool,
+    pub(super) safe: bool,
+    pub(super) description: String,
+    pub(super) source: EvidenceRef,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub(super) struct SubcommandClaim {
+    pub(super) name: String,
+    pub(super) description: String,
+    pub(super) source: EvidenceRef,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub(super) struct ManualRepair {
+    pub(super) argv: Vec<String>,
+    pub(super) replacement: String,
+    pub(super) root_cause: String,
+    pub(super) verification: String,
+    pub(super) expected_outcome: String,
+    pub(super) sources: Vec<EvidenceRef>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum Abstention {
+    UnconfirmedParserRejection,
+    MissingDocumentation,
+    UnsupportedOption,
+    UnsupportedSubcommand,
+    Ambiguous,
+    Conflicting,
+    Unsafe,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum SolutionDecision {
+    Recommend(ManualRepair),
+    Abstain(Abstention),
+}
+
+fn option_name(value: &str) -> bool {
+    let Some(name) = value.strip_prefix("--") else {
+        return false;
+    };
+    (1..=63).contains(&name.len())
+        && name.as_bytes()[0].is_ascii_alphabetic()
+        && name
+            .as_bytes()
+            .last()
+            .is_some_and(u8::is_ascii_alphanumeric)
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum ArgumentKind {
+    Option,
+    Subcommand,
+}
+
+#[derive(Eq, PartialEq)]
+struct ParserReport<'a> {
+    kind: ArgumentKind,
+    signature: &'static str,
+    token: Cow<'a, str>,
+}
+
+fn subcommand_name(value: &str) -> bool {
+    value.len() <= 64
+        && value
+            .as_bytes()
+            .first()
+            .is_some_and(u8::is_ascii_alphabetic)
+        && value
+            .as_bytes()
+            .last()
+            .is_some_and(u8::is_ascii_alphanumeric)
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+}
+
+fn parser_report(message: &str) -> Option<ParserReport<'_>> {
+    use ArgumentKind::{Option as Flag, Subcommand};
+    let message = message.strip_prefix("error: ").unwrap_or(message);
+    for (signature, kind) in [
+        ("unrecognized option", Flag),
+        ("unrecognised option", Flag),
+        ("unknown option", Flag),
+        ("invalid option", Flag),
+        ("illegal option", Flag),
+        ("unsupported option", Flag),
+        ("unknown flag", Flag),
+        ("no such option", Flag),
+        ("unexpected argument", Flag),
+        ("unrecognized subcommand", Subcommand),
+        ("unrecognised subcommand", Subcommand),
+        ("unknown subcommand", Subcommand),
+        ("invalid subcommand", Subcommand),
+        ("no such subcommand", Subcommand),
+    ] {
+        let Some(argument) = message.strip_prefix(signature).and_then(|suffix| {
+            suffix
+                .strip_prefix(' ')
+                .or_else(|| suffix.strip_prefix(": "))
+        }) else {
+            continue;
+        };
+        let argument = argument.trim_start();
+        let (argument, separate_short_name) = if kind == Flag {
+            argument
+                .strip_prefix("-- ")
+                .map_or((argument, false), |name| (name, true))
+        } else {
+            (argument, false)
+        };
+        let token = match argument.chars().next()? {
+            '\'' => argument[1..].split_once('\'')?.0,
+            '"' => argument[1..].split_once('"')?.0,
+            '`' => argument[1..].split_once(['`', '\''])?.0,
+            '‘' => argument['‘'.len_utf8()..].split_once('’')?.0,
+            _ => argument.split_whitespace().next()?,
+        };
+        let token = match kind {
+            Flag if separate_short_name
+                && token.len() == 1
+                && token.as_bytes()[0].is_ascii_alphanumeric() =>
+            {
+                Cow::Owned(format!("-{token}"))
+            }
+            Flag if option_name(token)
+                || matches!(token.as_bytes(), [b'-', byte] if byte.is_ascii_alphanumeric()) =>
+            {
+                Cow::Borrowed(token)
+            }
+            Subcommand if subcommand_name(token) => Cow::Borrowed(token),
+            _ => return None,
+        };
+        return Some(ParserReport {
+            kind,
+            signature,
+            token,
+        });
+    }
+    None
+}
+
+fn has_literal(message: &str, value: &str) -> bool {
+    fn delimiter(character: char) -> bool {
+        character.is_whitespace()
+            || matches!(
+                character,
+                '\'' | '"' | '`' | '‘' | '’' | ':' | '(' | ')' | ',' | '[' | ']'
+            )
+    }
+
+    !value.is_empty()
+        && message.match_indices(value).any(|(start, _)| {
+            message[..start].chars().next_back().is_none_or(delimiter)
+                && message[start + value.len()..]
+                    .chars()
+                    .next()
+                    .is_none_or(delimiter)
+        })
+}
+
+fn error_code(message: &str) -> Option<&str> {
+    message
+        .split(|character: char| !character.is_ascii_alphanumeric() && character != '_')
+        .find(|word| {
+            let Some(suffix) = word.strip_prefix('E') else {
+                return false;
+            };
+            (suffix.len() == 4 && suffix.bytes().all(|byte| byte.is_ascii_digit()))
+                || matches!(
+                    *word,
+                    "EACCES"
+                        | "EADDRINUSE"
+                        | "ECONNREFUSED"
+                        | "EEXIST"
+                        | "EINVAL"
+                        | "EIO"
+                        | "ENOENT"
+                        | "ENOSPC"
+                        | "ENOTDIR"
+                        | "EPERM"
+                        | "EROFS"
+                        | "ETIMEDOUT"
+                )
+                || suffix.starts_with("RR_")
+        })
+}
+
+fn resource_category(message: &str) -> ErrorCategory {
+    let lowercase = message.to_ascii_lowercase();
+    if [
+        "no such file or directory",
+        "file not found",
+        "path not found",
+        "enoent",
+    ]
+    .iter()
+    .any(|marker| lowercase.contains(marker))
+    {
+        ErrorCategory::MissingResource
+    } else if [
+        "permission denied",
+        "operation not permitted",
+        "eacces",
+        "eperm",
+    ]
+    .iter()
+    .any(|marker| lowercase.contains(marker))
+    {
+        ErrorCategory::PermissionDenied
+    } else if [
+        "already exists",
+        "address already in use",
+        "eaddrinuse",
+        "eexist",
+    ]
+    .iter()
+    .any(|marker| lowercase.contains(marker))
+    {
+        ErrorCategory::ResourceConflict
+    } else if [
+        "file format not recognized",
+        "file format not recognised",
+        "invalid input",
+        "invalid data",
+        "corrupt",
+        "unexpected end of input",
+        "unexpected end of file",
+        "not a valid",
+    ]
+    .iter()
+    .any(|marker| lowercase.contains(marker))
+    {
+        ErrorCategory::InvalidInput
+    } else {
+        ErrorCategory::Unknown
+    }
+}
+
+pub(super) fn analyze(
+    executable: &str,
+    argv: &[String],
+    stderr: &str,
+    status: i32,
+    version: Option<&str>,
+    environment: Option<&str>,
+) -> ErrorContext {
+    let basename = Path::new(executable)
+        .file_name()
+        .and_then(|value| value.to_str())
+        .unwrap_or(executable);
+    let native: Vec<_> = stderr
+        .lines()
+        .take(24)
+        .filter(|line| line.len() <= 2048)
+        .filter_map(|line| {
+            line.strip_prefix(basename)
+                .or_else(|| line.strip_prefix(executable))
+                .and_then(|value| value.strip_prefix(':'))
+                .map(str::trim_start)
+        })
+        .collect();
+    let mut reports = native.iter().filter_map(|message| parser_report(message));
+    let report = reports
+        .next()
+        .filter(|first| reports.all(|next| next.kind == first.kind && next.token == first.token));
+    let rejected_argument = report
+        .as_ref()
+        .filter(|report| match report.kind {
+            ArgumentKind::Option => {
+                argv.iter()
+                    .take_while(|argument| *argument != "--")
+                    .filter(|argument| argument.as_str() == report.token.as_ref())
+                    .count()
+                    == 1
+            }
+            ArgumentKind::Subcommand => argv
+                .first()
+                .is_some_and(|argument| argument == report.token.as_ref()),
+        })
+        .map(|report| report.token.to_string());
+    let problem = native.iter().find_map(|message| {
+        let category = resource_category(message);
+        (category != ErrorCategory::Unknown).then_some((category, *message))
+    });
+    let (category, hypothesis) = if status == 0 || status >= 128 {
+        (ErrorCategory::Unknown, None)
+    } else if rejected_argument.is_some() {
+        match report.as_ref().map(|report| report.kind) {
+            Some(ArgumentKind::Option) => (
+                ErrorCategory::InvalidOption,
+                Some(
+                    "The executable explicitly rejected an option present in the original command.",
+                ),
+            ),
+            Some(ArgumentKind::Subcommand) => (
+                ErrorCategory::InvalidSubcommand,
+                Some("The executable explicitly rejected the original subcommand."),
+            ),
+            None => unreachable!(),
+        }
+    } else if report
+        .as_ref()
+        .is_some_and(|report| report.kind == ArgumentKind::Option)
+    {
+        (
+            ErrorCategory::UnsupportedOption,
+            Some("The executable reported an option rejection, but the argument could not be uniquely identified."),
+        )
+    } else if let Some((category, _)) = problem {
+        let hypothesis = match category {
+            ErrorCategory::MissingResource => "The executable reported a missing resource.",
+            ErrorCategory::InvalidInput => {
+                "The executable reported invalid or unreadable input data."
+            }
+            ErrorCategory::PermissionDenied => "The executable reported insufficient access.",
+            ErrorCategory::ResourceConflict => "The executable reported a resource already in use.",
+            _ => unreachable!(),
+        };
+        (category, Some(hypothesis))
+    } else {
+        (ErrorCategory::Unknown, None)
+    };
+
+    let resource = problem.and_then(|(_, message)| {
+        let resources: BTreeSet<_> = argv
+            .iter()
+            .filter(|argument| !argument.starts_with('-') && has_literal(message, argument))
+            .collect();
+        if resources.len() == 1 {
+            resources.first().map(|value| (*value).clone())
+        } else {
+            None
+        }
+    });
+    let mut missing_evidence = Vec::new();
+    if version.is_none() {
+        missing_evidence.push("Installed version".to_owned());
+    }
+    match category {
+        ErrorCategory::InvalidOption | ErrorCategory::InvalidSubcommand => {
+            missing_evidence.push("A unique, compatible documented replacement".to_owned());
+        }
+        ErrorCategory::Unknown => {
+            missing_evidence.push("A corroborated failure signature".to_owned())
+        }
+        _ => {}
+    }
+    ErrorContext {
+        executable: executable.to_owned(),
+        argv: argv.to_vec(),
+        status,
+        version: version.map(str::to_owned),
+        environment: environment.map(str::to_owned),
+        category,
+        rejected_argument,
+        parser_signature: report.map(|report| report.signature.to_owned()),
+        error_code: native
+            .iter()
+            .find_map(|message| error_code(message))
+            .map(str::to_owned),
+        resource,
+        hypothesis: hypothesis.map(str::to_owned),
+        missing_evidence,
+    }
+}
+
+fn one_edit(left: &str, right: &str) -> bool {
+    let (left, right) = (left.as_bytes(), right.as_bytes());
+    if left.len().abs_diff(right.len()) > 1 || left == right {
+        return false;
+    }
+    let prefix = left.iter().zip(right).take_while(|(a, b)| a == b).count();
+    let (left, right) = (&left[prefix..], &right[prefix..]);
+    match left.len().cmp(&right.len()) {
+        std::cmp::Ordering::Less => left == &right[1..],
+        std::cmp::Ordering::Greater => &left[1..] == right,
+        std::cmp::Ordering::Equal => {
+            left[1..] == right[1..]
+                || (left.len() >= 2
+                    && left[0] == right[1]
+                    && left[1] == right[0]
+                    && left[2..] == right[2..])
+        }
+    }
+}
+
+pub(super) fn safe_option(option: &str, description: &str) -> bool {
+    if !option_name(option) || matches!(option, "--help" | "--version" | "--usage") {
+        return false;
+    }
+    let option = option.to_ascii_lowercase();
+    let description = description.to_ascii_lowercase();
+    if option.split(['-', '_']).any(|word| {
+        matches!(
+            word,
+            "allow"
+                | "apply"
+                | "bypass"
+                | "chmod"
+                | "chown"
+                | "create"
+                | "delete"
+                | "destroy"
+                | "disable"
+                | "erase"
+                | "execute"
+                | "force"
+                | "format"
+                | "ignore"
+                | "insecure"
+                | "install"
+                | "kill"
+                | "overwrite"
+                | "purge"
+                | "reboot"
+                | "remove"
+                | "reset"
+                | "run"
+                | "shutdown"
+                | "uninstall"
+                | "update"
+                | "upload"
+                | "wipe"
+                | "write"
+        )
+    }) || option.contains("in-place")
+    {
+        return false;
+    }
+    let first = description.trim_start_matches(|character: char| !character.is_ascii_alphabetic());
+    ![
+        "allow ",
+        "apply ",
+        "bypass ",
+        "change permission",
+        "create ",
+        "delete ",
+        "destroy ",
+        "disable ",
+        "edit ",
+        "erase ",
+        "execute ",
+        "install ",
+        "modify ",
+        "overwrite ",
+        "remove ",
+        "run ",
+        "skip verification",
+        "write ",
+    ]
+    .iter()
+    .any(|action| first.starts_with(action))
+        && ![
+            "bypass authentication",
+            "disable verification",
+            "without verification",
+            "ignore certificate",
+            "ignore errors",
+            "ignore warnings",
+            "and create ",
+            "and delete ",
+            "and destroy ",
+            "and disable ",
+            "and erase ",
+            "and execute ",
+            "and install ",
+            "and modify ",
+            "and overwrite ",
+            "and remove ",
+            "and write ",
+        ]
+        .iter()
+        .any(|phrase| description.contains(phrase))
+}
+
+fn authoritative(source: &EvidenceRef) -> bool {
+    matches!(
+        (source.kind, source.compatibility),
+        (EvidenceKind::LocalDocumentation, Compatibility::Installed)
+            | (EvidenceKind::OfficialDocumentation, Compatibility::Exact)
+    ) && !source.location.is_empty()
+}
+
+fn considered(source: &EvidenceRef) -> bool {
+    authoritative(source)
+        || (source.kind == EvidenceKind::OfficialDocumentation
+            && source.compatibility == Compatibility::Generic)
+}
+
+struct Candidate<'a> {
+    name: &'a str,
+    takes_value: bool,
+    safe: bool,
+    source: &'a EvidenceRef,
+}
+
+pub(super) fn reason(context: &ErrorContext, claims: &[OptionClaim]) -> SolutionDecision {
+    let Some(rejected) = context.rejected_argument.as_deref().filter(|rejected| {
+        context.category == ErrorCategory::InvalidOption && option_name(rejected)
+    }) else {
+        return SolutionDecision::Abstain(Abstention::UnconfirmedParserRejection);
+    };
+    let matching_indices: Vec<_> = context
+        .argv
+        .iter()
+        .enumerate()
+        .take_while(|(_, argument)| *argument != "--")
+        .filter_map(|(index, argument)| (argument == rejected).then_some(index))
+        .collect();
+    let [index] = matching_indices.as_slice() else {
+        return SolutionDecision::Abstain(Abstention::UnconfirmedParserRejection);
+    };
+    let candidates = claims
+        .iter()
+        .filter(|claim| option_name(&claim.option))
+        .map(|claim| Candidate {
+            name: &claim.option,
+            takes_value: claim.takes_value,
+            safe: claim.safe
+                && claim.option.len() >= 6
+                && safe_option(&claim.option, &claim.description),
+            source: &claim.source,
+        });
+    reason_replacement(context, *index, candidates, ArgumentKind::Option)
+}
+
+pub(super) fn reason_subcommand(
+    context: &ErrorContext,
+    claims: &[SubcommandClaim],
+) -> SolutionDecision {
+    if context.category != ErrorCategory::InvalidSubcommand
+        || !context
+            .argv
+            .first()
+            .zip(context.rejected_argument.as_ref())
+            .is_some_and(|(original, rejected)| original == rejected && subcommand_name(rejected))
+    {
+        return SolutionDecision::Abstain(Abstention::UnconfirmedParserRejection);
+    }
+    let candidates = claims
+        .iter()
+        .filter(|claim| subcommand_name(&claim.name))
+        .map(|claim| {
+            let action = claim.name.split(['-', '_']).next().unwrap_or_default();
+            Candidate {
+                name: &claim.name,
+                takes_value: false,
+                safe: matches!(
+                    action,
+                    "check"
+                        | "describe"
+                        | "display"
+                        | "inspect"
+                        | "list"
+                        | "print"
+                        | "report"
+                        | "show"
+                        | "status"
+                        | "verify"
+                        | "view"
+                ) && !claim.description.trim().is_empty()
+                    && safe_option(&format!("--{}", claim.name), &claim.description),
+                source: &claim.source,
+            }
+        });
+    reason_replacement(context, 0, candidates, ArgumentKind::Subcommand)
+}
+
+fn reason_replacement<'a>(
+    context: &ErrorContext,
+    index: usize,
+    candidates: impl Iterator<Item = Candidate<'a>>,
+    kind: ArgumentKind,
+) -> SolutionDecision {
+    use SolutionDecision::Abstain;
+    let rejected = &context.argv[index];
+    let mut has_authoritative_documentation = false;
+    let plausible: Vec<_> = candidates
+        .filter(|candidate| {
+            has_authoritative_documentation |= authoritative(candidate.source);
+            considered(candidate.source)
+                && (candidate.name == rejected || one_edit(rejected, candidate.name))
+        })
+        .collect();
+    if plausible.iter().any(|candidate| candidate.name == rejected) {
+        return Abstain(Abstention::Conflicting);
+    }
+    let names: BTreeSet<_> = plausible.iter().map(|candidate| candidate.name).collect();
+    if names.len() > 1 {
+        return Abstain(Abstention::Ambiguous);
+    }
+    let Some(first) = plausible
+        .iter()
+        .find(|candidate| authoritative(candidate.source))
+    else {
+        return Abstain(
+            match (names.is_empty(), has_authoritative_documentation, kind) {
+                (true, true, ArgumentKind::Option) => Abstention::UnsupportedOption,
+                (true, true, ArgumentKind::Subcommand) => Abstention::UnsupportedSubcommand,
+                _ => Abstention::MissingDocumentation,
+            },
+        );
+    };
+    if plausible
+        .iter()
+        .any(|candidate| candidate.takes_value != first.takes_value || candidate.safe != first.safe)
+    {
+        return Abstain(Abstention::Conflicting);
+    }
+    let replacement = first.name;
+    if !first.safe
+        || first.takes_value
+        || (kind == ArgumentKind::Option
+            && context.argv.iter().any(|argument| argument == replacement))
+    {
+        return Abstain(Abstention::Unsafe);
+    }
+    let mut argv = context.argv.clone();
+    argv[index] = replacement.to_owned();
+    let mut sources = Vec::new();
+    for candidate in plausible {
+        if authoritative(candidate.source) && !sources.contains(candidate.source) {
+            sources.push(candidate.source.clone());
+        }
+    }
+    let argument = match kind {
+        ArgumentKind::Option => "option",
+        ArgumentKind::Subcommand => "subcommand",
+    };
+    SolutionDecision::Recommend(ManualRepair {
+        argv,
+        replacement: replacement.to_owned(),
+        root_cause: format!("The executable rejected {rejected}. The installed {argument} spelling is likely {replacement}."),
+        verification: "Review the original operation before rerunning it manually. Check that it completes with its expected result and exits successfully.".to_owned(),
+        expected_outcome: format!("The parser accepts the replacement {argument} and proceeds with the original operands."),
+        sources,
+    })
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub(super) struct ExtractedSection {
+    pub(super) heading: String,
+    pub(super) id: Option<String>,
+    pub(super) text: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub(super) struct ExtractedLink {
+    pub(super) href: String,
+    pub(super) label: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+struct OptionDefinition {
+    option: String,
+    takes_value: bool,
+    description: String,
+    section: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+pub(super) struct ExtractedPage {
+    pub(super) title: String,
+    pub(super) text: String,
+    pub(super) sections: Vec<ExtractedSection>,
+    pub(super) code_blocks: Vec<String>,
+    pub(super) accepted_answer: bool,
+    pub(super) fingerprint: String,
+    pub(super) links: Vec<ExtractedLink>,
+    definitions: Vec<OptionDefinition>,
+}
+
+const MAX_HTML_BYTES: usize = 512 * 1024;
+const MAX_TEXT_BYTES: usize = 32 * 1024;
+const MAX_NODES: usize = 16 * 1024;
+const MAX_DEPTH: usize = 80;
+
+fn excluded(element: ElementRef<'_>) -> bool {
+    let element = element.value();
+    matches!(
+        element.name(),
+        "aside"
+            | "button"
+            | "canvas"
+            | "details"
+            | "dialog"
+            | "footer"
+            | "form"
+            | "iframe"
+            | "input"
+            | "math"
+            | "nav"
+            | "noscript"
+            | "object"
+            | "script"
+            | "select"
+            | "style"
+            | "svg"
+            | "template"
+            | "textarea"
+    ) || element.attr("hidden").is_some()
+        || element.attr("inert").is_some()
+        || element
+            .classes()
+            .any(|class| matches!(class, "hidden" | "d-none" | "visually-hidden" | "sr-only"))
+        || element
+            .attr("aria-hidden")
+            .is_some_and(|value| value.trim().eq_ignore_ascii_case("true"))
+        || element.attr("style").is_some_and(|value| {
+            if value.len() > 4096 || value.contains("/*") || value.contains('\\') {
+                return true;
+            }
+            let normalized: String = value
+                .chars()
+                .filter(|character| !character.is_ascii_whitespace())
+                .flat_map(char::to_lowercase)
+                .collect();
+            normalized.contains("display:none") || normalized.contains("visibility:hidden")
+        })
+}
+
+fn visible_within(element: ElementRef<'_>, root: ElementRef<'_>) -> bool {
+    std::iter::once(element)
+        .chain(element.ancestors().filter_map(ElementRef::wrap))
+        .take(MAX_DEPTH)
+        .find(|ancestor| *ancestor == root || excluded(*ancestor))
+        .is_some_and(|ancestor| ancestor == root && !excluded(ancestor))
+}
+
+fn normalize(value: &str) -> String {
+    value.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn append(output: &mut String, text: &str, maximum: usize) {
+    let text = evidence_text::clean(text, maximum.saturating_sub(output.len()), true);
+    let mut end = maximum.saturating_sub(output.len()).min(text.len());
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    output.push_str(&text[..end]);
+}
+
+fn content(element: ElementRef<'_>, maximum: usize) -> String {
+    let mut output = String::new();
+    for node in element.descendants().take(MAX_NODES) {
+        if output.len() >= maximum {
+            break;
+        }
+        if let Node::Text(text) = node.value() {
+            if node
+                .parent()
+                .and_then(ElementRef::wrap)
+                .is_some_and(|parent| visible_within(parent, element))
+            {
+                append(&mut output, text, maximum);
+            }
+        }
+    }
+    output
+}
+
+fn safe_href(value: &str) -> bool {
+    let value = value.trim();
+    !value.is_empty()
+        && value.len() <= 2048
+        && !value.starts_with(['#', '\\'])
+        && !value.starts_with("//")
+        && !value.contains(['\\', '\u{0}'])
+        && !value
+            .chars()
+            .any(|character| character.is_control() || character.is_whitespace())
+        && (value.starts_with("https://") || !value.contains(':'))
+}
+
+fn definition_terms(term: &str) -> impl Iterator<Item = (&str, bool)> {
+    term.split(',').filter_map(|part| {
+        let part = part.trim();
+        let end = part
+            .char_indices()
+            .find(|(_, character)| {
+                !character.is_ascii_alphanumeric() && !matches!(*character, '-' | '_')
+            })
+            .map_or(part.len(), |(index, _)| index);
+        let option = &part[..end];
+        option_name(option).then_some((option, !part[end..].trim().is_empty()))
+    })
+}
+
+fn version_label(value: &str) -> Option<&str> {
+    let value = value.trim().strip_prefix('v').unwrap_or(value.trim());
+    let (major, rest) = value.split_once('.')?;
+    if major.is_empty()
+        || rest.is_empty()
+        || !major.bytes().all(|byte| byte.is_ascii_digit())
+        || !rest.as_bytes()[0].is_ascii_digit()
+        || !value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-' | b'+'))
+        || !value
+            .as_bytes()
+            .last()
+            .is_some_and(u8::is_ascii_alphanumeric)
+    {
+        return None;
+    }
+    Some(value)
+}
+
+/// Interpret explicit software versions in the title and first heading. The
+/// caller separately establishes the document's upstream identity.
+pub(super) fn page_version_compatibility(
+    program: &str,
+    installed: Option<&str>,
+    page: &ExtractedPage,
+) -> Compatibility {
+    let Some(installed) = installed.and_then(version_label) else {
+        return Compatibility::Unknown;
+    };
+    if program.is_empty() {
+        return Compatibility::Unknown;
+    }
+    let program = program.to_ascii_lowercase();
+    let mut explicit = BTreeSet::new();
+    for heading in std::iter::once(page.title.as_str()).chain(
+        page.sections
+            .first()
+            .map(|section| section.heading.as_str()),
+    ) {
+        let heading = heading.to_ascii_lowercase();
+        for (start, _) in heading.match_indices(&program) {
+            let before = heading[..start].chars().next_back();
+            let suffix = &heading[start + program.len()..];
+            if before.is_some_and(|character| character.is_ascii_alphanumeric())
+                || !suffix.starts_with([' ', ','])
+            {
+                continue;
+            }
+            let mut words = suffix.trim_start_matches([',', ' ']).split_whitespace();
+            let Some(marker) = words.next() else { continue };
+            let version = if matches!(marker, "version" | "release") {
+                words.next().unwrap_or_default()
+            } else {
+                marker
+            };
+            if let Some(version) = version_label(version.trim_end_matches([',', ':', ';', ')'])) {
+                explicit.insert(version.to_owned());
+            }
+        }
+    }
+    let introduction =
+        normalize(&page.text.chars().take(1400).collect::<String>()).to_ascii_lowercase();
+    if let Some((_, release)) = introduction.split_once("documents version ") {
+        if let Some((version, subject)) = release.split_once(" of ") {
+            let subject = subject.trim_start_matches("gnu ");
+            if subject.starts_with(&program)
+                && subject[program.len()..]
+                    .chars()
+                    .next()
+                    .is_none_or(|character| !character.is_ascii_alphanumeric())
+            {
+                if let Some(version) = version_label(version.trim()) {
+                    explicit.insert(version.to_owned());
+                }
+            }
+        }
+    }
+    match (
+        explicit.len(),
+        explicit.contains(&installed.to_ascii_lowercase()),
+    ) {
+        (0, _) => Compatibility::Generic,
+        (1, true) => Compatibility::Exact,
+        (1, false) => Compatibility::Incompatible,
+        _ => Compatibility::Unknown,
+    }
+}
+
+// Some upstream manuals are semantic web pages rendered inside a single
+// preformatted block. Require the manual structure before treating it as
+// prose, and read only option declarations and their adjacent descriptions.
+fn extract_preformatted_manual(block: &str, page: &mut ExtractedPage) -> bool {
+    if !page.title.ends_with("(1)") && !page.title.ends_with("(8)") {
+        return false;
+    }
+    let mut headings = block.lines().map(str::trim);
+    if !headings.any(|line| line == "NAME")
+        || !headings.any(|line| line == "SYNOPSIS")
+        || !headings.any(|line| line == "OPTIONS")
+    {
+        return false;
+    }
+    let mut options = false;
+    let mut terms = Vec::new();
+    for line in block.lines() {
+        let trimmed = line.trim();
+        if line == "OPTIONS" {
+            options = true;
+            continue;
+        }
+        if !options || trimmed.is_empty() {
+            continue;
+        }
+        if line == trimmed && trimmed.bytes().all(|b| b.is_ascii_uppercase() || b == b' ') {
+            break;
+        }
+        if trimmed.starts_with('-') && line.len() - line.trim_start().len() <= 12 {
+            terms = definition_terms(trimmed)
+                .take(8)
+                .map(|(name, value)| (name.to_owned(), value))
+                .collect();
+            continue;
+        }
+        if line.len() - line.trim_start().len() > 12 {
+            let description = normalize(trimmed);
+            for (option, takes_value) in terms.drain(..) {
+                if page.definitions.len() < 128 {
+                    page.definitions.push(OptionDefinition {
+                        option,
+                        takes_value,
+                        description: description.clone(),
+                        section: Some("OPTIONS".into()),
+                    });
+                }
+            }
+        } else {
+            terms.clear();
+        }
+    }
+    append(&mut page.text, block, MAX_TEXT_BYTES);
+    true
+}
+
+pub(super) fn extract_html(html: &str) -> ExtractedPage {
+    let mut page = ExtractedPage::default();
+    if html.len() > MAX_HTML_BYTES {
+        return page;
+    }
+    let document = Html::parse_document(html);
+    let select = |value| Selector::parse(value).expect("static HTML selector");
+    if let Some(title) = document.select(&select("title")).next() {
+        page.title = normalize(&content(title, 512));
+    }
+    let root = ["main", "[role=main]", "article", "body"]
+        .iter()
+        .find_map(|selector| {
+            document
+                .select(&select(selector))
+                .take(MAX_NODES)
+                .find(|element| visible_within(*element, document.root_element()))
+        });
+    let Some(root) = root else { return page };
+    let mut section_start = 0;
+    let mut section = None::<ExtractedSection>;
+    let mut last_terms = Vec::new();
+    let mut definition_parent = None;
+
+    for node in root.descendants().take(MAX_NODES) {
+        match node.value() {
+            Node::Element(_) => {
+                let Some(element) =
+                    ElementRef::wrap(node).filter(|element| visible_within(*element, root))
+                else {
+                    continue;
+                };
+                let attributes = element.value();
+                let name = attributes.name();
+                let in_pre = element
+                    .ancestors()
+                    .filter_map(ElementRef::wrap)
+                    .take(MAX_DEPTH)
+                    .any(|ancestor| ancestor.value().name() == "pre");
+                if in_pre {
+                    continue;
+                }
+                if (attributes.has_class(
+                    "accepted-answer",
+                    scraper::CaseSensitivity::AsciiCaseInsensitive,
+                ) || attributes.attr("itemprop") == Some("acceptedAnswer")
+                    || attributes.attr("data-accepted-answer") == Some("true"))
+                    && !matches!(name, "a" | "pre" | "code")
+                {
+                    page.accepted_answer = true;
+                }
+                match name {
+                    "h1" | "h2" | "h3" | "h4" | "h5" | "h6" if page.sections.len() < 64 => {
+                        if let Some(mut previous) = section.take() {
+                            previous.text = normalize(&page.text[section_start..]);
+                            page.sections.push(previous);
+                        }
+                        section_start = page.text.len();
+                        let heading = normalize(&content(element, 256));
+                        let id = attributes
+                            .id()
+                            .filter(|id| {
+                                id.len() <= 128
+                                    && !id.is_empty()
+                                    && id.bytes().all(|byte| {
+                                        byte.is_ascii_alphanumeric()
+                                            || matches!(byte, b'-' | b'_' | b'.' | b':')
+                                    })
+                            })
+                            .map(str::to_owned);
+                        section = Some(ExtractedSection {
+                            heading,
+                            id,
+                            text: String::new(),
+                        });
+                    }
+                    "pre" if page.code_blocks.len() < 16 => {
+                        let looks_like_manual =
+                            page.title.ends_with("(1)") || page.title.ends_with("(8)");
+                        let block = content(
+                            element,
+                            if looks_like_manual {
+                                MAX_TEXT_BYTES
+                            } else {
+                                2048
+                            },
+                        );
+                        if !block.trim().is_empty()
+                            && !extract_preformatted_manual(&block, &mut page)
+                        {
+                            page.code_blocks
+                                .push(block.trim().chars().take(2048).collect());
+                        }
+                    }
+                    "a" if page.links.len() < 64 => {
+                        if let Some(href) = attributes.attr("href").filter(|href| safe_href(href)) {
+                            let label = normalize(&content(element, 256));
+                            if !label.is_empty() && !page.links.iter().any(|link| link.href == href)
+                            {
+                                page.links.push(ExtractedLink {
+                                    href: href.to_owned(),
+                                    label,
+                                });
+                            }
+                        }
+                    }
+                    "dt" => {
+                        let parent = element.parent().map(|parent| parent.id());
+                        if parent != definition_parent {
+                            last_terms.clear();
+                            definition_parent = parent;
+                        }
+                        let term = normalize(&content(element, 1024));
+                        last_terms.extend(
+                            definition_terms(&term)
+                                .take(8)
+                                .map(|(option, takes_value)| (option.to_owned(), takes_value)),
+                        );
+                        last_terms.truncate(16);
+                    }
+                    "dd" if element.parent().map(|parent| parent.id()) == definition_parent => {
+                        let description = normalize(&content(element, 1024));
+                        if !description.is_empty() {
+                            let section = section.as_ref().and_then(|section| {
+                                section.id.clone().or_else(|| Some(section.heading.clone()))
+                            });
+                            for (option, takes_value) in last_terms.drain(..) {
+                                if page.definitions.len() >= 128 {
+                                    break;
+                                }
+                                page.definitions.push(OptionDefinition {
+                                    option,
+                                    takes_value,
+                                    description: description.clone(),
+                                    section: section.clone(),
+                                });
+                            }
+                        }
+                        last_terms.clear();
+                        definition_parent = None;
+                    }
+                    _ => {}
+                }
+                if matches!(
+                    name,
+                    "p" | "br"
+                        | "div"
+                        | "section"
+                        | "li"
+                        | "dt"
+                        | "dd"
+                        | "h1"
+                        | "h2"
+                        | "h3"
+                        | "h4"
+                        | "h5"
+                        | "h6"
+                ) && !page.text.ends_with('\n')
+                    && page.text.len() < MAX_TEXT_BYTES
+                {
+                    page.text.push('\n');
+                }
+            }
+            Node::Text(text) => {
+                let Some(parent) = node.parent().and_then(ElementRef::wrap) else {
+                    continue;
+                };
+                if visible_within(parent, root)
+                    && !std::iter::once(parent)
+                        .chain(parent.ancestors().filter_map(ElementRef::wrap))
+                        .take(MAX_DEPTH)
+                        .any(|element| element.value().name() == "pre")
+                {
+                    append(&mut page.text, text, MAX_TEXT_BYTES);
+                }
+            }
+            _ => {}
+        }
+    }
+    if let Some(mut section) = section {
+        section.text = normalize(&page.text[section_start..]);
+        page.sections.push(section);
+    }
+    page.text = page.text.trim().to_owned();
+    let mut fingerprint = digest::Context::new(&digest::SHA256);
+    fingerprint.update(normalize(&page.text).as_bytes());
+    for code in &page.code_blocks {
+        fingerprint.update(b"\0");
+        fingerprint.update(normalize(code).as_bytes());
+    }
+    for byte in fingerprint.finish().as_ref() {
+        use std::fmt::Write;
+        write!(&mut page.fingerprint, "{byte:02x}").expect("writing to a String");
+    }
+    page
+}
+
+pub(super) fn documented_options(page: &ExtractedPage, evidence: &EvidenceRef) -> Vec<OptionClaim> {
+    page.definitions
+        .iter()
+        .map(|definition| {
+            let mut source = evidence.clone();
+            source.section = definition.section.clone().or(source.section);
+            let description = definition.description.to_ascii_lowercase();
+            let observational = [
+                "check ",
+                "display ",
+                "list ",
+                "print ",
+                "read ",
+                "report ",
+                "show ",
+                "suppress ",
+                "test ",
+                "verify ",
+                "do not print ",
+                "don't print ",
+            ]
+            .iter()
+            .any(|verb| description.starts_with(verb));
+            OptionClaim {
+                option: definition.option.clone(),
+                takes_value: definition.takes_value,
+                safe: observational && safe_option(&definition.option, &definition.description),
+                description: definition.description.clone(),
+                source,
+            }
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn failed(option: &str) -> ErrorContext {
+        let argv = vec![option.to_owned(), "/tmp/original operand".to_owned()];
+        analyze(
+            "unknown-tool",
+            &argv,
+            &format!("unknown-tool: unrecognized option '{option}'"),
+            2,
+            Some("1.2.3"),
+            Some("linux"),
+        )
+    }
+
+    fn claim(option: &str) -> OptionClaim {
+        OptionClaim {
+            option: option.to_owned(),
+            takes_value: false,
+            safe: true,
+            description: "List input names.".to_owned(),
+            source: EvidenceRef {
+                location: "/usr/share/man/man1/unknown-tool.1".to_owned(),
+                section: Some("OPTIONS".to_owned()),
+                kind: EvidenceKind::LocalDocumentation,
+                compatibility: Compatibility::Installed,
+            },
+        }
+    }
+
+    #[test]
+    fn repairs_only_a_uniquely_documented_parser_rejection() {
+        let context = failed("--lsit");
+        assert_eq!(context.category, ErrorCategory::InvalidOption);
+        assert_eq!(context.rejected_argument.as_deref(), Some("--lsit"));
+        let SolutionDecision::Recommend(repair) = reason(&context, &[claim("--list")]) else {
+            panic!("expected a manual repair");
+        };
+        assert_eq!(repair.argv, ["--list", "/tmp/original operand"]);
+        assert_eq!(repair.sources, [claim("--list").source]);
+    }
+
+    #[test]
+    fn abstains_on_ambiguous_conflicting_and_unsupported_claims() {
+        let context = failed("--listt");
+        assert_eq!(
+            reason(&context, &[claim("--list"), claim("--lists")]),
+            SolutionDecision::Abstain(Abstention::Ambiguous)
+        );
+        let mut conflict = claim("--list");
+        conflict.takes_value = true;
+        assert_eq!(
+            reason(&context, &[claim("--list"), conflict]),
+            SolutionDecision::Abstain(Abstention::Conflicting)
+        );
+        assert!(matches!(
+            reason(&failed("--unknown-option"), &[claim("--list")]),
+            SolutionDecision::Abstain(_)
+        ));
+    }
+
+    #[test]
+    fn unsafe_or_community_claims_cannot_authorize_a_repair() {
+        let mut unsafe_definition = claim("--list");
+        unsafe_definition.description = "List and delete files.".to_owned();
+        assert_eq!(
+            reason(&failed("--lsit"), &[unsafe_definition]),
+            SolutionDecision::Abstain(Abstention::Unsafe),
+        );
+
+        let mut community = claim("--list");
+        community.source.kind = EvidenceKind::AcceptedAnswer;
+        community.source.compatibility = Compatibility::Exact;
+        assert_eq!(
+            reason(&failed("--lsit"), &[community]),
+            SolutionDecision::Abstain(Abstention::MissingDocumentation),
+        );
+    }
+
+    #[test]
+    fn an_accepted_marker_and_normalized_content_fingerprint_are_extracted() {
+        let one = extract_html(
+            "<main><article itemprop=acceptedAnswer><p>Read the docs.</p></article></main>",
+        );
+        let duplicate = extract_html(
+            "<main><article class=accepted-answer><p>Read   the docs.</p></article></main>",
+        );
+        assert!(one.accepted_answer && duplicate.accepted_answer);
+        assert_eq!(one.fingerprint, duplicate.fingerprint);
+        let different = extract_html("<main><p>Read other docs.</p></main>");
+        assert_ne!(one.fingerprint, different.fingerprint);
+    }
+
+    #[test]
+    fn confirms_dispatch_role_only_at_the_first_argument() {
+        let argv = vec!["lsit".to_owned(), "operand".to_owned()];
+        let source = claim("--list").source;
+        let candidates = [SubcommandClaim {
+            name: "list".to_owned(),
+            description: "List input names.".to_owned(),
+            source,
+        }];
+        let stderr = "unknown-tool: unrecognized subcommand 'lsit'";
+        let context = analyze("unknown-tool", &argv, stderr, 2, None, None);
+        assert_eq!(context.category, ErrorCategory::InvalidSubcommand);
+        assert_eq!(
+            context.parser_signature.as_deref(),
+            Some("unrecognized subcommand")
+        );
+        let SolutionDecision::Recommend(repair) = reason_subcommand(&context, &candidates) else {
+            panic!("expected a manual repair");
+        };
+        assert_eq!(repair.argv, ["list", "operand"]);
+
+        let mut undocumented = candidates[0].clone();
+        undocumented.description.clear();
+        assert_eq!(
+            reason_subcommand(&context, &[undocumented]),
+            SolutionDecision::Abstain(Abstention::Unsafe)
+        );
+
+        let argv = vec!["--mode".to_owned(), "lsit".to_owned()];
+        let context = analyze("unknown-tool", &argv, stderr, 2, None, None);
+        assert!(matches!(
+            reason_subcommand(&context, &candidates),
+            SolutionDecision::Abstain(_)
+        ));
+    }
+
+    #[test]
+    fn recognizes_exact_resources_and_native_short_option_errors() {
+        let stderr = "unknown-tool: 'private file': No such file or directory (ENOENT)";
+        let argv = vec!["private file".to_owned()];
+        let context = analyze("/usr/bin/unknown-tool", &argv, stderr, 2, None, None);
+        assert_eq!(context.category, ErrorCategory::MissingResource);
+        assert_eq!(context.error_code.as_deref(), Some("ENOENT"));
+        assert_eq!(context.resource.as_deref(), Some("private file"));
+
+        let argv = vec!["-Z".to_owned()];
+        let context = analyze(
+            "unknown-tool",
+            &argv,
+            "unknown-tool: invalid option -- 'Z'",
+            2,
+            None,
+            None,
+        );
+        assert_eq!(context.category, ErrorCategory::InvalidOption);
+        assert_eq!(context.rejected_argument.as_deref(), Some("-Z"));
+        assert!(matches!(
+            reason(&context, &[claim("--list")]),
+            SolutionDecision::Abstain(_)
+        ));
+    }
+
+    #[test]
+    fn differentiates_wrong_generic_and_exact_document_versions() {
+        let wrong = extract_html("<title>Unfamiliar-tool version 1.3.0</title><h1>Manual</h1>");
+        assert_eq!(
+            page_version_compatibility("unfamiliar-tool", Some("1.2.3"), &wrong),
+            Compatibility::Incompatible
+        );
+        let exact = extract_html("<title>Unfamiliar-tool version 1.2.3</title><h1>Manual</h1>");
+        assert_eq!(
+            page_version_compatibility("unfamiliar-tool", Some("1.2.3"), &exact),
+            Compatibility::Exact
+        );
+        let generic = extract_html("<title>Unfamiliar-tool manual</title><p>This example uses unfamiliar-tool version 1.2.3</p>");
+        assert_eq!(
+            page_version_compatibility("unfamiliar-tool", Some("1.2.3"), &generic),
+            Compatibility::Generic
+        );
+        let mut older = claim("--list");
+        older.source.kind = EvidenceKind::OfficialDocumentation;
+        older.source.compatibility = Compatibility::Incompatible;
+        assert_eq!(
+            reason(&failed("--lsit"), &[older]),
+            SolutionDecision::Abstain(Abstention::MissingDocumentation)
+        );
+    }
+
+    #[test]
+    fn document_extraction_keeps_code_and_hidden_content_out_of_claims() {
+        let page = extract_html(
+            r#"<title>Tool reference</title><nav>Outside</nav><main>
+            <h2 id="switches">Options</h2><dl><dt><code>--list</code></dt><dd>List file names.</dd></dl>
+            <div hidden>hidden command</div>
+            <script>dangerous code</script><pre><code>sh -c 'bad'</code></pre>
+            <a href="/docs/1.2.3/">User manual</a>
+            <a href="javascript:alert(1)">not a link</a>
+            </main>"#,
+        );
+        assert_eq!(page.title, "Tool reference");
+        assert!(page.text.contains("List file names."));
+        for banned in ["Outside", "sh -c", "hidden command", "dangerous code"] {
+            assert!(!page.text.contains(banned));
+        }
+        assert_eq!(page.code_blocks, ["sh -c 'bad'"]);
+        assert_eq!(page.links[0].href, "/docs/1.2.3/");
+        assert_eq!(page.links.len(), 1);
+        let mut source = claim("--list").source;
+        source.kind = EvidenceKind::OfficialDocumentation;
+        source.compatibility = Compatibility::Exact;
+        let claims = documented_options(&page, &source);
+        assert_eq!(claims.len(), 1);
+        assert_eq!(claims[0].option, "--list");
+        assert_eq!(claims[0].source.section.as_deref(), Some("switches"));
+    }
+    #[test]
+    fn preformatted_manpages_yield_documented_options_but_code_examples_do_not() {
+        let page = extract_html("<title>DEMO(1)</title><main><pre>TABLE OF CONTENTS\n       NAME\n       SYNOPSIS\n       OPTIONS\nNAME\n       demo\nSYNOPSIS\n       demo file\nOPTIONS\n       -t, --test\n              Test input integrity.\nEXAMPLES\n       demo --dangerous\n</pre></main>");
+        let claims = documented_options(
+            &page,
+            &EvidenceRef {
+                location: "https://docs.example.com/demo/manual".into(),
+                section: None,
+                kind: EvidenceKind::OfficialDocumentation,
+                compatibility: Compatibility::Exact,
+            },
+        );
+        assert_eq!(claims.len(), 1);
+        assert_eq!(claims[0].option, "--test");
+        assert!(claims[0].safe);
+        assert!(page.code_blocks.is_empty());
+    }
+}

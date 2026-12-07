@@ -255,7 +255,7 @@ pub(super) fn human_line(prefix: &str, message: &str, width: usize) {
 
 // Quote only bounded printable local operands. Never interpolate captured text
 // into shell syntax, never evaluate the generated commands.
-fn shell_word(value: &str) -> Option<String> {
+pub(super) fn shell_word(value: &str) -> Option<String> {
     if value.is_empty()
         || value.len() > 512
         || value.chars().any(|c| {
@@ -576,7 +576,14 @@ fn render_syntax_failure(program: &str, args: &[OsString], status: u8, text: &st
     true
 }
 
-fn render(program: &str, arguments: &[OsString], status: u8, capture: Capture, syntax: bool) {
+fn render(
+    executable: &std::ffi::OsStr,
+    program: &str,
+    arguments: &[OsString],
+    status: u8,
+    capture: Capture,
+    syntax: bool,
+) {
     if !capture.complete {
         line("TermSense: incomplete stderr; diagnosis withheld.");
         return;
@@ -641,6 +648,17 @@ fn render(program: &str, arguments: &[OsString], status: u8, capture: Capture, s
         fallback = reasoning::analyze(program, i32::from(status), text, true, arguments, true);
         &fallback
     };
+    if !advanced
+        && matches!(
+            report.outcome,
+            Outcome::Unknown | Outcome::KnowledgeUnavailable
+        )
+        && executable.to_str().is_some_and(|executable| {
+            super::dynamic_engine::render(executable, arguments, status, text)
+        })
+    {
+        return;
+    }
     match report.outcome {
         Outcome::Success | Outcome::ExpectedNonMatch => {}
         Outcome::Incomplete => line("TermSense: incomplete stderr; diagnosis withheld."),
@@ -810,7 +828,7 @@ fn run_with_capture(args: &[OsString], syntax: bool) -> u8 {
     let code = exit_code(&status);
     if let Some(capture) = capture {
         if code != 0 && status.signal().is_none() {
-            render(program, arguments, code, capture, syntax);
+            render(executable, program, arguments, code, capture, syntax);
         }
     }
     finish_status(status)

@@ -44,6 +44,24 @@ enum Command {
         #[arg(long)]
         incomplete: bool,
     },
+    /// Discover trusted installed command metadata without launching the executable.
+    #[command(name = "command-knowledge")]
+    Knowledge {
+        executable: String,
+        /// Inspect package-verified documentation using an active webpage-session grant.
+        #[arg(long)]
+        official: bool,
+    },
+    /// Analyze supplied stderr against dynamically discovered local command knowledge.
+    DynamicDiagnose {
+        #[arg(long)]
+        status: u8,
+        /// Inspect package-verified documentation using an active webpage-session grant.
+        #[arg(long)]
+        official: bool,
+        #[arg(required = true, last = true)]
+        command: Vec<OsString>,
+    },
     /// Produce a structured reasoning report from bounded stderr supplied on stdin.
     Analyze(AnalyzeArgs),
     /// Explain experimental catalog evidence and manual checks without a model.
@@ -532,6 +550,27 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             println!(
                 "{}",
                 serde_json::to_string(&result).map_err(|e| e.to_string())?
+            );
+        }
+        Command::Knowledge {
+            executable,
+            official,
+        } => {
+            let report = diagnosis::dynamic_engine::inspect(&executable, official)?;
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&report).map_err(|err| err.to_string())?
+            );
+        }
+        Command::DynamicDiagnose {
+            status,
+            official,
+            command,
+        } => {
+            let report = diagnosis::dynamic_engine::inspect_failure(status, &command, official)?;
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&report).map_err(|err| err.to_string())?
             );
         }
         Command::Analyze(AnalyzeArgs {
