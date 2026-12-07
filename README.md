@@ -12,7 +12,7 @@ termsense --version
 termsense doctor
 ```
 
-Open a new interactive terminal after installing. Bash with the distribution startup files and Fish activate automatically. The replacement package has Debian revision `0.2.0~rc.1-11`, so APT can upgrade the earlier local candidate. The CLI version remains `0.2.0-rc.1`.
+Open a new interactive terminal after installing. Bash with the distribution startup files and Fish activate automatically. The replacement package has Debian revision `0.2.0~rc.1-12`, so APT can upgrade the earlier local candidate. The CLI version remains `0.2.0-rc.1`.
 
 For a portable install, extract `termsense_0.2.0-rc.1_linux_amd64.tar.gz` and run `./termsense-0.2.0-rc.1-linux-amd64/termsense --version`. You can place the executable on your PATH with `install -Dm755 termsense-0.2.0-rc.1-linux-amd64/termsense "$HOME/.local/bin/termsense"`. Keep the extracted `shell/` adapters where you can source them. From a source checkout, `bash scripts/install.sh` installs under `~/.local` by default.
 

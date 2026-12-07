@@ -1,6 +1,8 @@
 //! Local post-failure reasoning. Observations and proposed operand changes are
 //! clearly distinguished from the historical failure and are never executed.
+mod diagnostic_command;
 pub(super) mod filesystem;
+pub(super) use diagnostic_command::diagnostic_command;
 
 use super::dynamic_knowledge::{ArgumentRequirement, CommandKnowledge};
 use super::dynamic_reason::{self, Compatibility, ErrorCategory, ErrorContext};

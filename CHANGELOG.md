@@ -1,5 +1,11 @@
 # Changelog
 
+## Debian 0.2.0~rc.1-12
+
+- Route unresolved terminal failures to public search concepts using verified public product metadata, bounded version prefixes and public error codes.
+- Evaluate actual official and accepted-answer content, and require a separate origin grant to fetch a discovered result page.
+- Validate exact-version web option evidence against installed declarations and native rejection. Render scoped read-only diagnostic commands when a repair remains unconfirmed.
+
 ## Debian 0.2.0~rc.1-11
 
 - Bind source operands in documented read-only coreutils modes and verify unique scoped filename corrections, including extension typos.

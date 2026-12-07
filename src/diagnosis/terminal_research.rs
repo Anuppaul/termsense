@@ -185,19 +185,19 @@ pub(super) fn with_page_progress<T: Send>(work: impl FnOnce() -> T + Send) -> Op
     value
 }
 
-type Attempt = (research::Provider, &'static str, research::ResearchResult);
+type Attempt<'a> = (research::Provider, &'a str, research::ResearchResult);
 
 // The two Stack Exchange sites share a cache bucket and rate-limit scope.
 // Search the selected site first, then consider the other only if the
 // primary supplied no usable candidates and the shared deadline permits.
-fn research_chain(
+fn research_chain<'a>(
     providers: &[research::Provider],
-    query: &'static str,
+    query: &'a str,
     deadline: Instant,
     issue: Option<&str>,
     facts: &research_assessment::LocalEvidence,
     refine: bool,
-) -> Vec<Attempt> {
+) -> Vec<Attempt<'a>> {
     let mut results = Vec::new();
     for &provider in providers {
         if INTERRUPTED.load(Ordering::Relaxed) || Instant::now() >= deadline {
@@ -271,7 +271,7 @@ pub(super) fn run(
 }
 
 pub(super) fn run_query(
-    query: &'static str,
+    query: &str,
     issue: Option<&str>,
     width: usize,
     local_time: Option<Duration>,
@@ -280,16 +280,16 @@ pub(super) fn run_query(
 }
 
 pub(super) fn collect_for_repair(
-    query: &'static str,
-    issue: &'static str,
+    query: &str,
+    issue: Option<&str>,
     width: usize,
     repair_scope: &super::repair_web::Scope<'_>,
 ) -> super::repair_web::Assessment {
-    run_query_with_context(query, Some(issue), width, None, None, Some(repair_scope))
+    run_query_with_context(query, issue, width, None, None, Some(repair_scope))
 }
 
 fn run_query_with_context(
-    query: &'static str,
+    query: &str,
     issue: Option<&str>,
     width: usize,
     local_time: Option<Duration>,
@@ -406,12 +406,70 @@ fn run_query_with_context(
         }
         assessment.merge(super::repair_web::assess(
             scope,
-            general.iter().filter_map(|lead| lead.repair_page()),
+            official
+                .iter()
+                .filter_map(|result| result.repair_page())
+                .chain(general.iter().filter_map(|lead| lead.repair_page())),
         ));
-        if assessment.compatible_sources.is_empty() && assessment.conflicting_sources.is_empty() {
+        if assessment.compatible_sources.is_empty()
+            && assessment.conflicting_sources.is_empty()
+            && assessment.option_claims.is_empty()
+        {
+            // Provider APIs already supply bodies. If a relevant result needs
+            // more content, only an independently granted origin is eligible.
+            let mut budget = super::dynamic_fetch::PageBudget::new(deadline, 1);
+            'sources: for (provider, attempted_query, result) in &results {
+                for mut source in research_assessment::repair_page_sources(
+                    scope,
+                    *provider,
+                    attempted_query,
+                    issue,
+                    &result.report,
+                    &facts,
+                    result.cached,
+                ) {
+                    let Ok(url) = super::dynamic_fetch::PublicPageUrl::parse(&source.location)
+                    else {
+                        continue;
+                    };
+                    let Ok(access) = super::dynamic_fetch::PageBudget::authorize(&url) else {
+                        continue;
+                    };
+                    if let Ok(page) = budget.fetch(&access) {
+                        if let Ok(body) = std::str::from_utf8(&page.body) {
+                            let document = super::dynamic_reason::extract_html(body);
+                            source.location = page.url;
+                            assessment.merge(super::repair_web::assess(
+                                scope,
+                                [super::repair_web::Page {
+                                    document: &document,
+                                    source: &source,
+                                }],
+                            ));
+                        }
+                    }
+                    break 'sources;
+                }
+            }
+        }
+        if assessment.compatible_sources.is_empty()
+            && assessment.conflicting_sources.is_empty()
+            && assessment.option_claims.is_empty()
+            && assessment.procedures.is_empty()
+        {
             terminal_capture::line(
-                "  Web research: no source met the repair evidence requirements.",
+                if results.is_empty() && official.is_none() && general.is_empty() {
+                    "  Web research: no provider returned usable public evidence."
+                } else {
+                    "  Web research: returned content did not establish a compatible repair."
+                },
             );
+        }
+        if let Some(result) = &official {
+            terminal_capture::line(&format!("  Official documentation: {}", result.doc.url));
+            if assessment.conflicting_sources.is_empty() {
+                terminal_capture::human_line("  Documented check:", result.doc.guidance, width);
+            }
         }
         if std::env::var_os("TERMSENSE_RESEARCH_TIMINGS").as_deref()
             == Some(std::ffi::OsStr::new("1"))
@@ -465,7 +523,8 @@ fn run_query_with_context(
         general
     };
     let synchronization = sync.elapsed();
-    if let Some(doc) = official {
+    if let Some(result) = &official {
+        let doc = result.doc;
         terminal_capture::line(&format!("  Official documentation: {}", doc.url));
         if !finding
             .as_ref()

@@ -13,6 +13,35 @@ pub(super) struct OfficialDoc {
     pub(super) verification: Option<&'static str>,
 }
 
+pub(super) struct OfficialResult {
+    pub(super) doc: OfficialDoc,
+    content: Option<(ExtractedPage, EvidenceRef)>,
+}
+
+impl OfficialResult {
+    fn new(doc: OfficialDoc, content: Option<ExtractedPage>) -> Self {
+        Self {
+            doc,
+            content: content.map(|document| {
+                (
+                    document,
+                    EvidenceRef {
+                        location: doc.url.into(),
+                        section: None,
+                        kind: EvidenceKind::OfficialDocumentation,
+                        compatibility: Compatibility::Generic,
+                    },
+                )
+            }),
+        }
+    }
+
+    pub(super) fn repair_page(&self) -> Option<repair_web::Page<'_>> {
+        let (document, source) = self.content.as_ref()?;
+        Some(repair_web::Page { document, source })
+    }
+}
+
 fn document(issue: &str, query: &str) -> Option<OfficialDoc> {
     Some(match (issue, query) {
         ("rust.type_mismatch", "Rust E0308 mismatched types") => OfficialDoc {
@@ -81,6 +110,12 @@ fn document(issue: &str, query: &str) -> Option<OfficialDoc> {
             guidance: "Review upstream tracking configuration before changing it; the documentation describes --set-upstream.",
             verification: None,
         },
+        ("git.numeric_configuration", _) => OfficialDoc {
+            url: "https://git-scm.com/docs/git-config",
+            markers: &["--show-origin", "--name-only", "type specifier"],
+            guidance: "Use Git's configuration query mode to identify which file supplies the setting, then compare its value with the requested integer type.",
+            verification: None,
+        },
         ("python.module_missing", _) => OfficialDoc {
             url: "https://docs.python.org/3/library/venv.html",
             markers: &["virtual environment"],
@@ -115,36 +150,64 @@ fn document_matches(doc: OfficialDoc, bytes: &[u8]) -> bool {
     doc.markers.iter().all(|marker| visible.contains(marker))
 }
 
-pub(super) fn official(issue: Option<&str>, query: &str, deadline: Instant) -> Option<OfficialDoc> {
+pub(super) fn official(
+    issue: Option<&str>,
+    query: &str,
+    deadline: Instant,
+) -> Option<OfficialResult> {
     let doc = document(issue.unwrap_or(""), query)?;
     let directory = research_cache::location()?;
     let mut cache = research_cache::Cache::open(&directory, "official-docs")?;
     let now = research::timestamp().ok()?;
     match cache.lookup("official-docs", doc.url, now) {
         research_cache::Lookup::Hit(report) => {
-            return (report["results"][0]["url"].as_str() == Some(doc.url)).then_some(doc);
+            if report["results"][0]["url"].as_str() != Some(doc.url) {
+                return None;
+            }
+            if report["content_checked"].as_bool() == Some(true) {
+                return Some(OfficialResult::new(
+                    doc,
+                    serde_json::from_value(report["content"].clone()).ok(),
+                ));
+            }
         }
         research_cache::Lookup::Suppressed => return None,
         research_cache::Lookup::Miss => (),
     }
     let outcome = research::supplemental_fetch(doc.url, None, deadline);
-    let (matched, retry) = outcome.map_or((false, 0), |(status, retry, body)| {
-        (
-            (200..300).contains(&status) && document_matches(doc, &body),
-            retry,
-        )
+    let (matched, content, retry) = outcome.map_or((false, None, 0), |(status, retry, body)| {
+        let matched = (200..300).contains(&status) && document_matches(doc, &body);
+        let content = matched
+            .then(|| {
+                std::str::from_utf8(&body)
+                    .ok()
+                    .map(super::dynamic_reason::extract_html)
+            })
+            .flatten();
+        (matched, content, retry)
     });
     let now = research::timestamp().ok()?;
     let report = matched.then(|| {
-        json!({
+        let mut record = json!({
             "provider": "official-docs",
             "retrieved_at_unix": now,
             "network_used": true,
+            "content_checked": true,
             "results": [{"url": doc.url}]
-        })
+        });
+        // Store bounded extracted evidence with the existing entry. Oversize
+        // documents still provide the verified reference without evicting it.
+        if let Some(value) = content
+            .as_ref()
+            .and_then(|page| serde_json::to_value(page).ok())
+            .filter(|page| page.to_string().len() <= 16 * 1024)
+        {
+            record["content"] = value;
+        }
+        record
     });
     let _ = cache.store("official-docs", doc.url, now, report.as_ref(), retry);
-    matched.then_some(doc)
+    matched.then(|| OfficialResult::new(doc, content))
 }
 
 // Only safe, ordinary HTTPS DNS URLs are rendered. No IP literals, userinfo,
@@ -259,7 +322,7 @@ impl GeneralLead {
 }
 
 pub(super) fn general(
-    query: &'static str,
+    query: &str,
     issue: Option<&str>,
     facts: &research_assessment::LocalEvidence,
     deadline: Instant,

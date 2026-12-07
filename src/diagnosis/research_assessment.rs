@@ -84,6 +84,7 @@ pub(super) fn symptom_markers(issue: &str) -> &'static [&'static str] {
         ],
         "git.unrelated_histories" => &["refusing to merge unrelated histories"],
         "git.upstream_missing" => &["no upstream branch", "has no upstream"],
+        "git.numeric_configuration" => &["bad numeric config value", "invalid unit"],
         "python.module_missing" => &["modulenotfounderror", "no module named"],
         "python.externally_managed" => &[
             "externally managed environment",
@@ -631,7 +632,7 @@ fn assess_candidate<'e>(
 
 pub(super) fn synchronize<'e>(
     provider: Provider,
-    query: &'static str,
+    query: &str,
     issue: Option<&str>,
     evidence: &'e Value,
     local: &LocalEvidence,
@@ -686,12 +687,64 @@ fn linked_accepted_answer(provider: Provider, report: &[Value], answer: &Value) 
     })
 }
 
+fn repair_source(
+    scope: &repair_web::Scope<'_>,
+    provider: Provider,
+    query: &str,
+    issue: Option<&str>,
+    local: &LocalEvidence,
+    items: &[Value],
+    item: &Value,
+) -> Option<EvidenceRef> {
+    let url = item["url"].as_str()?;
+    let body = item["evidence"].as_str()?;
+    let title = item["title"].as_str()?;
+    let kind = item["source_type"].as_str()?;
+    let matched = assess_candidate(provider, query, issue, item, local);
+    let source_kind = match matched.as_ref().map(|finding| finding.authority) {
+        Some(Authority::ProjectIssue) => EvidenceKind::UpstreamIssue,
+        Some(Authority::AcceptedAnswer) if linked_accepted_answer(provider, items, item) => {
+            EvidenceKind::AcceptedAnswer
+        }
+        // An unfamiliar subject has no fixed marker catalog. The provider's
+        // accepted-answer linkage and the locally bound tool must still match.
+        _ if issue.is_none()
+            && kind == "answer"
+            && item["is_accepted"].as_bool() == Some(true)
+            && linked_accepted_answer(provider, items, item)
+            && canonical_source(provider, url, kind)
+            && local.compatible_web(title, body) =>
+        {
+            let tool = Path::new(scope.executable)
+                .file_name()?
+                .to_str()?
+                .to_ascii_lowercase();
+            if !subject_matches(&tool, &title.to_ascii_lowercase())
+                || local
+                    .memory
+                    .as_ref()
+                    .is_some_and(|refs| refs.withheld.iter().any(|item| item == url))
+            {
+                return None;
+            }
+            EvidenceKind::AcceptedAnswer
+        }
+        _ => return None,
+    };
+    Some(EvidenceRef {
+        location: url.into(),
+        section: None,
+        kind: source_kind,
+        compatibility: Compatibility::Generic,
+    })
+}
+
 /// Reassess normalized reports supplied by the existing authorized runner.
 /// Search titles and question posts alone are insufficient for repair evidence.
 pub(super) fn collect_repair_evidence(
     scope: &repair_web::Scope<'_>,
     provider: Provider,
-    query: &'static str,
+    query: &str,
     issue: Option<&str>,
     evidence: &Value,
     local: &LocalEvidence,
@@ -702,15 +755,8 @@ pub(super) fn collect_repair_evidence(
         return assessment;
     };
     for item in items.iter().take(5) {
-        let Some(finding) = assess_candidate(provider, query, issue, item, local) else {
+        let Some(source) = repair_source(scope, provider, query, issue, local, items, item) else {
             continue;
-        };
-        let kind = match finding.authority {
-            Authority::ProjectIssue => EvidenceKind::UpstreamIssue,
-            Authority::AcceptedAnswer if linked_accepted_answer(provider, items, item) => {
-                EvidenceKind::AcceptedAnswer
-            }
-            _ => continue,
         };
         let (Some(title), Some(body)) = (item["title"].as_str(), item["evidence"].as_str()) else {
             continue;
@@ -723,12 +769,6 @@ pub(super) fn collect_repair_evidence(
         let mut document = ExtractedPage::default();
         document.title = title.to_owned();
         document.text = body.to_owned();
-        let source = EvidenceRef {
-            location: finding.sources[0].to_owned(),
-            section: None,
-            kind,
-            compatibility: Compatibility::Generic,
-        };
         assessment.merge(repair_web::assess(
             scope,
             [repair_web::Page {
@@ -738,6 +778,27 @@ pub(super) fn collect_repair_evidence(
         ));
     }
     assessment
+}
+
+/// Candidates for a separately authorized origin fetch. A URL alone never
+/// contributes evidence, and the fetcher rechecks the grant and destination.
+pub(super) fn repair_page_sources(
+    scope: &repair_web::Scope<'_>,
+    provider: Provider,
+    query: &str,
+    issue: Option<&str>,
+    evidence: &Value,
+    local: &LocalEvidence,
+    cached: bool,
+) -> Vec<EvidenceRef> {
+    let Some(items) = report_items(provider, evidence, cached) else {
+        return Vec::new();
+    };
+    items
+        .iter()
+        .take(5)
+        .filter_map(|item| repair_source(scope, provider, query, issue, local, items, item))
+        .collect()
 }
 
 /// Merge separately normalized provider assessments. A conflicting source
@@ -806,7 +867,7 @@ mod tests {
 
     fn synchronize_live<'e>(
         provider: Provider,
-        query: &'static str,
+        query: &str,
         issue: Option<&str>,
         evidence: &'e Value,
         local: &LocalEvidence,

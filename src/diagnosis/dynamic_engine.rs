@@ -434,6 +434,10 @@ fn repair_scope<'a>(
         ErrorCategory::ServiceUnavailable => CheckKind::Service,
         ErrorCategory::NetworkFailure => CheckKind::Network,
         ErrorCategory::ResourceExhausted => CheckKind::Capacity,
+        ErrorCategory::Unknown
+        | ErrorCategory::InvalidOption
+        | ErrorCategory::UnsupportedOption
+        | ErrorCategory::InvalidSubcommand => CheckKind::Input,
         _ => return None,
     };
     Some(super::repair_web::Scope {
@@ -618,7 +622,7 @@ pub fn inspect_failure(
     } else {
         None
     };
-    let decision = resolve(&context, knowledge.as_ref(), &local);
+    let mut decision = resolve(&context, knowledge.as_ref(), &local);
     let mut plan =
         super::repair_local::assess(&context, &stderr, knowledge.as_ref(), observation_root);
     let web_repair = web.as_ref().and_then(|web| {
@@ -627,6 +631,21 @@ pub fn inspect_failure(
     });
     if let (Some(report), Some(assessment)) = (&mut plan, &web_repair) {
         apply_web_conflict(report, assessment);
+    }
+    if let Some(assessment) = web_repair
+        .as_ref()
+        .filter(|item| item.conflicting_sources.is_empty())
+    {
+        if matches!(decision, SolutionDecision::Abstain(_)) {
+            let installed = knowledge.as_ref().map(local_claims).unwrap_or_default();
+            if let Some(repair) = super::repair_web::confirmed_option_candidate(
+                &context,
+                &installed,
+                &assessment.option_claims,
+            ) {
+                decision = SolutionDecision::Recommend(repair);
+            }
+        }
     }
     if matches!(decision, SolutionDecision::Recommend(_)) {
         context.missing_evidence.clear();
@@ -645,6 +664,11 @@ pub fn inspect_failure(
     let network_used = web
         .as_ref()
         .is_some_and(|evidence| evidence.network_attempted);
+    let diagnostic_command = active
+        .action
+        .is_none()
+        .then(|| super::repair_local::diagnostic_command(&context, &stderr))
+        .flatten();
     Ok(serde_json::json!({
         "context": context,
         "knowledge": knowledge,
@@ -653,6 +677,7 @@ pub fn inspect_failure(
         "investigation": active.investigation,
         "manual_action": active.action,
         "runtime_evidence": active.runtime,
+        "diagnostic_command": diagnostic_command,
         "official_evidence": web,
         "web_repair_evidence": web_repair,
         "network_used": network_used,
@@ -684,7 +709,7 @@ fn label(context: &ErrorContext) -> &'static str {
         ErrorCategory::ResourceExhausted => {
             "the executable reported an exhausted resource or limit"
         }
-        ErrorCategory::Unknown => "the cause remains undetermined",
+        ErrorCategory::Unknown => "insufficient evidence to determine the cause",
     }
 }
 
@@ -832,7 +857,12 @@ fn render_repair_plan(
                 }
                 if displayed_checks.insert(instruction) {
                     terminal_capture::line(&format!(
-                        "  Documented diagnostic check: {instruction}"
+                        "  {}: {instruction}",
+                        if procedure.check().is_some() {
+                            "Version-matched diagnostic check"
+                        } else {
+                            "Documented diagnostic check"
+                        }
                     ));
                     terminal_capture::line(&format!(
                         "  Source: {}",
@@ -947,8 +977,7 @@ pub(super) fn render(
     if matches!(
         context.category,
         ErrorCategory::Success | ErrorCategory::ExpectedNonMatch
-    ) || (context.category == ErrorCategory::Unknown
-        && (observation_root.is_none() || context.resource.is_none()))
+    ) || (context.category == ErrorCategory::Unknown && (stderr.is_empty() || status >= 128))
     {
         return false;
     }
@@ -957,6 +986,13 @@ pub(super) fn render(
     let Some(knowledge) = dynamic_knowledge::discover(executable) else {
         return false;
     };
+    let public_query = super::web_query::repair_route(&context, Some(&knowledge), stderr);
+    if context.category == ErrorCategory::Unknown
+        && public_query.is_none()
+        && (observation_root.is_none() || context.resource.is_none())
+    {
+        return false;
+    }
     let discovery_stage = if knowledge.cache_hit {
         "knowledge_cached"
     } else {
@@ -1056,14 +1092,11 @@ pub(super) fn render(
         if matches!(decision, SolutionDecision::Abstain(_))
             && !authoritative_web_conflict(&web_repair)
         {
-            if let (Some(scope), Some((query, issue))) = (
-                &repair_scope,
-                super::web_query::repair_route(executable, context.category, stderr),
-            ) {
+            if let (Some(scope), Some((query, issue))) = (&repair_scope, public_query.as_ref()) {
                 let research_start = Instant::now();
                 web_repair.merge(terminal_research::collect_for_repair(
-                    query,
-                    issue,
+                    query.as_ref(),
+                    *issue,
                     terminal_capture::terminal_width(),
                     scope,
                 ));
@@ -1076,6 +1109,18 @@ pub(super) fn render(
     }
     if authoritative_web_conflict(&web_repair) {
         active.action = None;
+    }
+    if active.action.is_none()
+        && matches!(decision, SolutionDecision::Abstain(_))
+        && web_repair.conflicting_sources.is_empty()
+    {
+        if let Some(repair) = super::repair_web::confirmed_option_candidate(
+            &context,
+            &claims,
+            &web_repair.option_claims,
+        ) {
+            decision = SolutionDecision::Recommend(repair);
+        }
     }
     match decision {
         SolutionDecision::Recommend(repair) => {
@@ -1102,7 +1147,10 @@ pub(super) fn render(
                 terminal_capture::line("  Recommendation withheld because the arguments could not be represented safely.");
             }
         }
-        SolutionDecision::Abstain(_) => {
+        SolutionDecision::Abstain(reason) => {
+            if active.action.is_none() && matches!(reason, dynamic_reason::Abstention::Unsafe) {
+                terminal_capture::line("  Candidate withheld because its effects or argument changes could not be verified safely.");
+            }
             if let Some(plan) = &plan {
                 if plan.manual_repair.is_none() {
                     if let Some(action) = &active.action {
@@ -1112,6 +1160,18 @@ pub(super) fn render(
                 render_repair_plan(plan, &web_repair, active.action.is_some());
             } else {
                 terminal_capture::line("  Insufficient compatible evidence for a manual repair.");
+            }
+            if active.action.is_none() {
+                if let Some(check) = super::repair_local::diagnostic_command(&context, stderr) {
+                    terminal_capture::line(&format!(
+                        "  Diagnostic command (manual): {}",
+                        check.display()
+                    ));
+                    terminal_capture::line(&format!("  Purpose: {}", check.purpose));
+                    for instruction in check.prerequisites {
+                        terminal_capture::line(&format!("  Before running it: {instruction}"));
+                    }
+                }
             }
         }
     }

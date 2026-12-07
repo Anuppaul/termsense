@@ -332,7 +332,7 @@ fn automatic_fetch(url: &str, deadline: Instant) -> Option<AutomaticResponse> {
 
 pub(super) fn automatic(
     provider: Provider,
-    query: &'static str,
+    query: &str,
     deadline: Instant,
 ) -> Option<ResearchResult> {
     if Instant::now() >= deadline {
@@ -344,7 +344,7 @@ pub(super) fn automatic(
 
 fn automatic_with(
     provider: Provider,
-    query: &'static str,
+    query: &str,
     directory: &std::path::Path,
     deadline: Instant,
     mut fetch: impl FnMut(&str, Instant) -> Option<AutomaticResponse>,

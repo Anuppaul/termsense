@@ -158,7 +158,7 @@ const PUBLIC_SOURCES: &str =
 // Callers supply only a fixed concept produced by web_query. Keep the returned
 // guard until the bounded research attempt finishes so revoke cannot race a send.
 pub(super) fn authorize(
-    query: &'static str,
+    query: &str,
     ask: impl FnOnce(Provider, &str) -> bool,
 ) -> Option<Authorization> {
     if offline_override() {
@@ -176,7 +176,7 @@ pub(super) fn authorize(
 fn authorize_in(
     path: &Path,
     token: Option<&str>,
-    query: &'static str,
+    query: &str,
     ask: impl FnOnce(Provider, &str) -> bool,
 ) -> Option<Authorization> {
     let lock = match take_lock(path, libc::LOCK_SH | libc::LOCK_NB, false) {

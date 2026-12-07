@@ -99,6 +99,110 @@ fn recommends_creating_only_the_confirmed_missing_output_parent() {
 }
 
 #[test]
+fn preserves_documented_install_modes_when_the_output_parent_is_missing() {
+    let work = Scratch::new();
+    let source = work.0.join("input");
+    let parent = work.0.join("output");
+    let destination = parent.join("file");
+    fs::write(&source, b"contents").unwrap();
+    let program = "/usr/bin/install";
+    let args: Vec<String> = [
+        "-m",
+        "0640",
+        "--verbose",
+        "--",
+        source.to_str().unwrap(),
+        destination.to_str().unwrap(),
+    ]
+    .map(str::to_owned)
+    .into();
+    let result = Command::new(program)
+        .args(&args)
+        .env("LC_ALL", "C")
+        .output()
+        .unwrap();
+    assert_eq!(result.status.code(), Some(1));
+    let stderr = String::from_utf8(result.stderr).unwrap();
+    let context = dynamic_reason::analyze(program, &args, &stderr, 1, None, None);
+    let knowledge = dynamic_knowledge::discover(program).expect("packaged install");
+    let action = for_failure(&context, &stderr, Some(&knowledge), Some(&work.0))
+        .unwrap_or_else(|| panic!("bound install failure: {stderr}"));
+    let graph = crate::diagnosis::active_investigation::investigate(
+        &context,
+        &stderr,
+        Some(&knowledge),
+        Some(&work.0),
+        std::time::Instant::now() + std::time::Duration::from_secs(1),
+        None,
+    );
+    assert!(action.corroborated_by(&graph));
+    let data = serde_json::to_value(&action).unwrap();
+    assert_eq!(data["kind"], "create_output_parent");
+    assert_eq!(data["output"], destination.to_str().unwrap());
+    assert_eq!(
+        data["argv"],
+        serde_json::json!([vec![program.to_owned()], args].concat())
+    );
+    assert!(!parent.exists());
+    fs::create_dir(&parent).unwrap();
+    let argv: Vec<String> = serde_json::from_value(data["argv"].clone()).unwrap();
+    assert!(Command::new(&argv[0])
+        .args(&argv[1..])
+        .output()
+        .unwrap()
+        .status
+        .success());
+    assert_eq!(fs::read(&destination).unwrap(), b"contents");
+    assert_eq!(
+        fs::metadata(&destination).unwrap().permissions().mode() & 0o777,
+        0o640
+    );
+}
+
+#[test]
+fn install_parent_repair_rejects_unbound_modes_and_unverified_sources() {
+    let work = Scratch::new();
+    let outside = Scratch::new();
+    let source = work.0.join("source");
+    let outside_source = outside.0.join("source");
+    let output = work.0.join("missing/file");
+    fs::write(&source, b"readable input").unwrap();
+    fs::write(&outside_source, b"outside scope").unwrap();
+    let program = "/usr/bin/install";
+    let knowledge = dynamic_knowledge::discover(program).expect("packaged install");
+    let stderr = format!(
+        "install: cannot create regular file '{}': No such file or directory",
+        output.display()
+    );
+    let diagnose = |flags: &[&str], input: &Path| {
+        let args = flags
+            .iter()
+            .copied()
+            .chain([input.to_str().unwrap(), output.to_str().unwrap()])
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+        let context = dynamic_reason::analyze(program, &args, &stderr, 1, None, None);
+        for_failure(&context, &stderr, Some(&knowledge), Some(&work.0))
+    };
+    assert!(diagnose(&["--mode=u=rw,go=r"], &source).is_some());
+    for mode in [
+        &["-d"][..],
+        &["-D"],
+        &["-t", "other"],
+        &["--strip"],
+        &["-m", "4755"],
+        &["--mode=u+s"],
+    ] {
+        assert!(diagnose(mode, &source).is_none(), "{mode:?}");
+    }
+    assert!(diagnose(&["-m", "0644"], &outside_source).is_none());
+    let linked = work.0.join("linked");
+    symlink(&outside_source, &linked).unwrap();
+    assert!(diagnose(&["-m", "0644"], &linked).is_none());
+    assert!(!output.parent().unwrap().exists());
+}
+
+#[test]
 fn abstains_when_output_parent_is_unscoped_ambiguous_or_changed() {
     let work = Scratch::new();
     let input = work.0.join("source");

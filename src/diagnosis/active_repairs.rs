@@ -30,6 +30,7 @@ enum Action {
     },
     CreateOutputParent {
         output: String,
+        argv: Vec<String>,
     },
     RestoreOwnerRead,
     RestoreOwnerTraversal,
@@ -80,7 +81,7 @@ impl ManualAction {
                 argument_index + 1,
                 self.target,
             ),
-            Action::CreateOutputParent { output } => format!(
+            Action::CreateOutputParent { output, .. } => format!(
                 "If {output} is the intended output, create the directory {} with your normal project permissions.",
                 self.target,
             ),
@@ -258,17 +259,46 @@ pub(super) fn for_failure(
     let messages = repair_local::native_messages(context, stderr);
     let mut action = match context.category {
         ErrorCategory::MissingResource => {
-            let operands = if context.argv.first().is_some_and(|arg| arg == "--") {
-                &context.argv[1..]
+            let install = knowledge
+                .executable
+                .file_name()
+                .is_some_and(|name| name == "install");
+            let source = if install {
+                Some(verified_install_source(
+                    &context.argv,
+                    knowledge,
+                    root,
+                    resource,
+                )?)
             } else {
-                &context.argv
+                let operands = if context.argv.first().is_some_and(|arg| arg == "--") {
+                    &context.argv[1..]
+                } else {
+                    &context.argv
+                };
+                if operands.iter().any(|argument| argument.starts_with('-')) {
+                    return None;
+                }
+                None
             };
-            if operands.iter().any(|argument| argument.starts_with('-')) {
-                return None;
-            }
-            bound_failure(&messages, resource, missing_output)?;
+            bound_failure(&messages, resource, |diagnostic| {
+                missing_output(diagnostic, install)
+            })?;
             let scoped = ScopedPath::open(root, path).ok()?;
-            create_output_parent(&scoped, path)?
+            let mut action = create_output_parent(&scoped, path, context)?;
+            if let Some(source) = source {
+                action.supporting_evidence.extend([
+                    SupportingEvidence {
+                        source: source.into(),
+                        observation: "The sole source operand is a regular, readable file in the authorized scope.".into(),
+                    },
+                    SupportingEvidence {
+                        source: repair_local::utility_documentation(knowledge).into(),
+                        observation: "The documented install options used here retain the single-source and destination operand roles.".into(),
+                    },
+                ]);
+            }
+            action
         }
         ErrorCategory::PermissionDenied => {
             repair_local::input_operand(context, resource, Some(knowledge))?;
@@ -393,7 +423,94 @@ fn bound_failure(
     corroborates(&diagnostic).then_some(())
 }
 
-fn missing_output(diagnostic: &str) -> bool {
+fn verified_install_source<'a>(
+    mut argv: &'a [String],
+    knowledge: &CommandKnowledge,
+    root: &Path,
+    resource: &str,
+) -> Option<&'a str> {
+    let package = knowledge.package.as_deref()?.split(':').next()?;
+    if !matches!(
+        package,
+        "coreutils" | "rust-coreutils" | "coreutils-from-uutils"
+    ) {
+        return None;
+    }
+    // These documented install modes preserve an ordinary SOURCE DEST copy.
+    // Ownership, directory creation, alternate destination and strip modes are
+    // outside this contract. Do not interpret combined short options.
+    while let Some((word, tail)) = argv.split_first() {
+        if !word.starts_with('-') {
+            break;
+        }
+        argv = tail;
+        match word.as_str() {
+            "--" => break,
+            "-c"
+            | "-C"
+            | "--compare"
+            | "-p"
+            | "--preserve-timestamps"
+            | "-T"
+            | "--no-target-directory"
+            | "-v"
+            | "--verbose" => continue,
+            "-m" | "--mode" => {
+                let (mode, rest) = argv.split_first()?;
+                if !safe_install_mode(mode) {
+                    return None;
+                }
+                argv = rest;
+            }
+            option => {
+                let mode = option
+                    .strip_prefix("--mode=")
+                    .or_else(|| option.strip_prefix("-m"))?;
+                if !safe_install_mode(mode) {
+                    return None;
+                }
+            }
+        }
+    }
+    let [source, destination] = argv else {
+        return None;
+    };
+    if destination != resource || source == destination || !repair_local::safe_resource(source) {
+        return None;
+    }
+    let path = Path::new(source);
+    if !repair_local::safe_operand_name(path) {
+        return None;
+    }
+    let scoped = ScopedPath::open(root, path).ok()?;
+    let before = scoped.metadata().ok()?;
+    (before.is_file()
+        && before.nlink() == 1
+        && scoped.effective_access(libc::R_OK).ok()?
+        && same_metadata(&before, &scoped.metadata().ok()?))
+    .then_some(source)
+}
+
+fn safe_install_mode(mode: &str) -> bool {
+    let octal = (1..=4).contains(&mode.len())
+        && (mode.len() < 4 || mode.starts_with('0'))
+        && mode.bytes().all(|byte| (b'0'..=b'7').contains(&byte));
+    octal
+        || (mode.len() <= 64
+            && mode.split(',').all(|clause| {
+                let Some(operator) = clause.find(['=', '+', '-']) else {
+                    return false;
+                };
+                clause[..operator]
+                    .bytes()
+                    .all(|byte| b"ugoa".contains(&byte))
+                    && clause[operator + 1..]
+                        .bytes()
+                        .all(|byte| b"rwxXugo".contains(&byte))
+            }))
+}
+
+fn missing_output(diagnostic: &str, install: bool) -> bool {
     let Some(operation) = diagnostic.strip_suffix(": No such file or directory") else {
         return false;
     };
@@ -401,10 +518,12 @@ fn missing_output(diagnostic: &str) -> bool {
         return false;
     };
     operand_marker(name)
-        && matches!(
-            prefix,
-            "cannot create regular file" | "cannot create directory" | "cannot open output file"
-        )
+        && match prefix {
+            "cannot create regular file" => true,
+            "invalid target" => install,
+            "cannot create directory" | "cannot open output file" => !install,
+            _ => false,
+        }
 }
 
 fn denied_read(diagnostic: &str) -> bool {
@@ -435,7 +554,11 @@ fn current_owner() -> Option<u32> {
     (real == effective).then_some(effective)
 }
 
-fn create_output_parent(scoped: &ScopedPath, output: &Path) -> Option<ManualAction> {
+fn create_output_parent(
+    scoped: &ScopedPath,
+    output: &Path,
+    context: &ErrorContext,
+) -> Option<ManualAction> {
     let parent = scoped.parent_path().ok()?;
     let ancestor = parent.parent_path().ok()?;
     let owner = current_owner()?;
@@ -451,7 +574,10 @@ fn create_output_parent(scoped: &ScopedPath, output: &Path) -> Option<ManualActi
     }
     let target = output.parent()?.to_str()?.to_owned();
     Some(ManualAction {
-        action: Action::CreateOutputParent { output: output.to_str()?.to_owned() },
+        action: Action::CreateOutputParent {
+            output: output.to_str()?.to_owned(),
+            argv: std::iter::once(context.executable.clone()).chain(context.argv.iter().cloned()).collect(),
+        },
         target: target.clone(),
         prerequisites: &["Confirm this is the intended output location.",
             "Confirm the directory remains absent and its existing parent is still owned and writable by this account."],

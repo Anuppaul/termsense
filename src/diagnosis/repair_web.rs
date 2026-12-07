@@ -2,7 +2,10 @@
 
 use super::context::{self, ResearchCompatibility};
 use super::dynamic_fetch::PublicPageUrl;
-use super::dynamic_reason::{self, Compatibility, EvidenceKind, EvidenceRef, ExtractedPage};
+use super::dynamic_reason::{
+    self, Compatibility, ErrorContext, EvidenceKind, EvidenceRef, ExtractedPage, ManualRepair,
+    OptionClaim, SolutionDecision,
+};
 use super::research_assessment::contains_phrase;
 use super::solutions::evidence_clauses;
 use std::path::Path;
@@ -53,7 +56,7 @@ pub(super) enum ProcedureKind {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
-enum DiagnosticProperty {
+pub(super) enum DiagnosticProperty {
     PathExists,
     WorkingDirectory,
     EntryType,
@@ -159,6 +162,15 @@ pub(super) struct ProcedureEvidence {
 }
 
 impl ProcedureEvidence {
+    /// Exact compatible documents can supply a typed candidate for a local check.
+    /// Generic references can still provide manually reviewed guidance.
+    pub(super) fn check(&self) -> Option<DiagnosticProperty> {
+        version_matched(&self.source)
+            .then_some(self.guidance)
+            .flatten()
+            .map(|guidance| guidance.check)
+    }
+
     pub(super) fn instruction(&self) -> Option<&'static str> {
         self.guidance.map(|guidance| guidance.instruction)
     }
@@ -169,6 +181,8 @@ pub(super) struct Assessment {
     pub(super) compatible_sources: Vec<EvidenceRef>,
     pub(super) conflicting_sources: Vec<EvidenceRef>,
     pub(super) procedures: Vec<ProcedureEvidence>,
+    #[serde(skip)]
+    pub(super) option_claims: Vec<OptionClaim>,
 }
 
 impl Assessment {
@@ -202,6 +216,7 @@ impl Assessment {
         for procedure in other.procedures {
             self.record_procedure(procedure);
         }
+        self.option_claims.extend(other.option_claims);
     }
 }
 
@@ -298,7 +313,12 @@ fn compatible_version(
     {
         return None;
     }
-    let mut exact = detected == Compatibility::Exact;
+    // Example text can rule out a page but cannot establish the page's release.
+    let exact = detected == Compatibility::Exact
+        || program_aliases(name).iter().any(|alias| {
+            dynamic_reason::page_version_compatibility(alias, installed, page)
+                == Compatibility::Exact
+        });
     let text = format!("{}\n{}", page.title, page.text).to_ascii_lowercase();
     let words: Vec<_> = text.split_whitespace().map(version_token).collect();
     for (index, word) in words
@@ -320,13 +340,10 @@ fn compatible_version(
             matches!(*word, "version" | "release")
                 || *word == name
                 || program_aliases(name).contains(word)
-        }) {
-            if !installed
-                .is_some_and(|installed| version_token(installed).eq_ignore_ascii_case(word))
-            {
-                return None;
-            }
-            exact = true;
+        }) && !installed
+            .is_some_and(|installed| version_token(installed).eq_ignore_ascii_case(word))
+        {
+            return None;
         }
     }
     Some(if exact {
@@ -723,6 +740,88 @@ fn checked_guidance(
     })
 }
 
+fn version_matched(source: &EvidenceRef) -> bool {
+    matches!(
+        source.compatibility,
+        Compatibility::Exact | Compatibility::Installed
+    )
+}
+
+fn installed_option_claim(claim: &OptionClaim) -> bool {
+    claim.source.kind == EvidenceKind::LocalDocumentation
+        && claim.source.compatibility == Compatibility::Installed
+        && !claim.source.location.is_empty()
+}
+
+fn exact_official_option_claim(mut claim: OptionClaim) -> Option<OptionClaim> {
+    if claim.source.kind != EvidenceKind::OfficialDocumentation || !version_matched(&claim.source) {
+        return None;
+    }
+    claim.source = canonical_source(&claim.source, Compatibility::Exact)?;
+    claim.safe &= !unsafe_prose(&claim.description)
+        && !prerequisites_unproven(&claim.description)
+        && evidence_clauses(&claim.description)
+            .all(|clause| dynamic_reason::safe_option(&claim.option, clause));
+    Some(claim)
+}
+
+/// A version-matched public definition can fill a missing local description.
+/// The spelling and value requirement must already exist in the installed
+/// documentation. Reuse the native validator for binding, effect and ambiguity.
+pub(super) fn confirmed_option_candidate(
+    context: &ErrorContext,
+    installed: &[OptionClaim],
+    web: &[OptionClaim],
+) -> Option<ManualRepair> {
+    let web: Vec<_> = web
+        .iter()
+        .cloned()
+        .filter_map(exact_official_option_claim)
+        .collect();
+    if web.is_empty() {
+        return None;
+    }
+    let installed: Vec<_> = installed
+        .iter()
+        .filter(|claim| installed_option_claim(claim))
+        .collect();
+    let mut evidence: Vec<_> = installed
+        .iter()
+        .copied()
+        .filter(|claim| {
+            // A completion or synopsis can establish a flag's syntax without
+            // describing its effects. Preserve every explicit local description.
+            !claim.description.trim().is_empty()
+                || !web.iter().any(|remote| {
+                    remote.option == claim.option && remote.takes_value == claim.takes_value
+                })
+        })
+        .cloned()
+        .collect();
+    evidence.extend(web);
+    let SolutionDecision::Recommend(mut repair) = dynamic_reason::reason(context, &evidence) else {
+        return None;
+    };
+    if !repair
+        .sources
+        .iter()
+        .any(|source| source.kind == EvidenceKind::OfficialDocumentation)
+    {
+        return None;
+    }
+    let mut locally_confirmed = false;
+    for claim in installed
+        .into_iter()
+        .filter(|claim| claim.option == repair.replacement)
+    {
+        locally_confirmed = true;
+        if !repair.sources.contains(&claim.source) {
+            repair.sources.push(claim.source.clone());
+        }
+    }
+    locally_confirmed.then_some(repair)
+}
+
 pub(super) fn assess<'a>(
     scope: &Scope<'_>,
     pages: impl IntoIterator<Item = Page<'a>>,
@@ -758,6 +857,20 @@ pub(super) fn assess<'a>(
                 .is_some_and(|section| names_program(&section.heading));
         let gated =
             prerequisites_unproven(&document.title) || prerequisites_unproven(&document.text);
+        if title_has_program
+            && version_matched(&source)
+            && source.kind == EvidenceKind::OfficialDocumentation
+        {
+            assessment.option_claims.extend(
+                dynamic_reason::documented_options(document, &source)
+                    .into_iter()
+                    .map(|mut claim| {
+                        claim.safe &= !gated;
+                        claim
+                    })
+                    .filter_map(exact_official_option_claim),
+            );
+        }
         let mut supported = false;
         let mut disputed = false;
         for original in evidence_clauses(&document.text) {
@@ -821,6 +934,174 @@ mod tests {
         }
     }
 
+    fn syntax_context() -> ErrorContext {
+        dynamic_reason::analyze(
+            "quartz",
+            &["--lnies=7".to_owned(), "report.txt".to_owned()],
+            "quartz: unrecognized option '--lnies'",
+            2,
+            Some("3.4.0"),
+            Some("ubuntu 24.04"),
+        )
+    }
+
+    fn installed_option(name: &str, takes_value: bool, description: &str) -> OptionClaim {
+        OptionClaim {
+            option: name.to_owned(),
+            takes_value,
+            safe: !description.is_empty(),
+            description: description.to_owned(),
+            source: EvidenceRef {
+                location: "/usr/share/man/man1/quartz.1".to_owned(),
+                section: None,
+                kind: EvidenceKind::LocalDocumentation,
+                compatibility: Compatibility::Installed,
+            },
+        }
+    }
+
+    fn option_assessment(title: &str, definition: &str, kind: EvidenceKind) -> Assessment {
+        let source = source("options", kind);
+        let document = page(title, &format!("<h1>Options</h1><dl>{definition}</dl>"));
+        assess(
+            &scope(),
+            [Page {
+                document: &document,
+                source: &source,
+            }],
+        )
+    }
+
+    #[test]
+    fn exact_document_supplies_a_safe_definition_for_an_installed_option() {
+        let installed = installed_option("--lines", true, "");
+        let web = option_assessment(
+            "Quartz 3.4.0",
+            "<dt><code>--lines=N</code></dt><dd>Print the specified number of lines.</dd>",
+            EvidenceKind::OfficialDocumentation,
+        );
+        let candidate =
+            confirmed_option_candidate(&syntax_context(), &[installed], &web.option_claims)
+                .unwrap();
+        assert_eq!(candidate.argv, ["--lines=7", "report.txt"]);
+        assert_eq!(candidate.sources.len(), 2);
+        assert!(candidate
+            .sources
+            .iter()
+            .any(|source| source.kind == EvidenceKind::LocalDocumentation));
+        assert!(candidate
+            .sources
+            .iter()
+            .any(|source| source.kind == EvidenceKind::OfficialDocumentation));
+    }
+
+    #[test]
+    fn syntax_repair_requires_local_and_exact_compatible_claims() {
+        let definition =
+            "<dt><code>--lines=N</code></dt><dd>Print the specified number of lines.</dd>";
+        let installed = installed_option("--lines", true, "");
+        let web = option_assessment(
+            "Quartz 3.4.0",
+            definition,
+            EvidenceKind::OfficialDocumentation,
+        );
+        let context = syntax_context();
+        assert!(confirmed_option_candidate(&context, &[], &web.option_claims).is_none());
+        assert!(confirmed_option_candidate(
+            &context,
+            &[installed_option("--lines", false, "")],
+            &web.option_claims,
+        )
+        .is_none());
+        let mut unsafe_installed = installed.clone();
+        unsafe_installed.description = "Delete the selected lines in place.".to_owned();
+        assert!(
+            confirmed_option_candidate(&context, &[unsafe_installed], &web.option_claims).is_none()
+        );
+        for (title, kind) in [
+            ("Quartz 3.3.0", EvidenceKind::OfficialDocumentation),
+            ("Quartz", EvidenceKind::OfficialDocumentation),
+            ("Quartz 3.4.0", EvidenceKind::AcceptedAnswer),
+        ] {
+            let untrusted = option_assessment(title, definition, kind);
+            assert!(untrusted.option_claims.is_empty());
+        }
+    }
+
+    #[test]
+    fn option_definition_with_unverified_prerequisite_or_mutation_cannot_fill_local_evidence() {
+        for description in [
+            "Print the specified number of lines. This option only works when the optional input mode is enabled.",
+            "Print the specified number of lines. Modify the original input.",
+        ] {
+            let web = option_assessment(
+                "Quartz 3.4.0",
+                &format!("<dt><code>--lines=N</code></dt><dd>{description}</dd>"),
+                EvidenceKind::OfficialDocumentation,
+            );
+            assert_eq!(web.option_claims.len(), 1);
+            assert!(!web.option_claims[0].safe);
+            assert!(
+                confirmed_option_candidate(
+                    &syntax_context(),
+                    &[installed_option("--lines", true, "")],
+                    &web.option_claims,
+                )
+                .is_none()
+            );
+        }
+    }
+
+    #[test]
+    fn version_unconfirmed_source_carries_only_manual_read_only_guidance() {
+        let source = source("diagnostics", EvidenceKind::OfficialDocumentation);
+        let document = page("Quartz", "<p>Check that the affected path exists.</p>");
+        let report = assess(
+            &scope(),
+            [Page {
+                document: &document,
+                source: &source,
+            }],
+        );
+        assert!(report.procedures[0].instruction().is_some());
+        assert_eq!(report.procedures[0].check(), None);
+    }
+
+    #[test]
+    fn an_incidental_version_mention_does_not_establish_exact_option_compatibility() {
+        let source = source("options", EvidenceKind::OfficialDocumentation);
+        let document = page(
+            "Quartz Reference",
+            "<p>The example uses Quartz 3.4.0.</p>\
+             <dl><dt><code>--lines=N</code></dt><dd>Print the specified number of lines.</dd></dl>",
+        );
+        let report = assess(
+            &scope(),
+            [Page {
+                document: &document,
+                source: &source,
+            }],
+        );
+        assert!(report.option_claims.is_empty());
+    }
+
+    #[test]
+    fn an_exact_competing_option_prevents_an_ambiguous_correction() {
+        let web = option_assessment(
+            "Quartz 3.4.0",
+            "<dt><code>--lines=N</code></dt><dd>Print the specified number of lines.</dd>\
+             <dt><code>--lniesx=N</code></dt><dd>Print a numeric field.</dd>",
+            EvidenceKind::OfficialDocumentation,
+        );
+        assert_eq!(web.option_claims.len(), 2);
+        assert!(confirmed_option_candidate(
+            &syntax_context(),
+            &[installed_option("--lines", true, "")],
+            &web.option_claims,
+        )
+        .is_none());
+    }
+
     #[test]
     fn a_compatible_document_can_support_a_scoped_read_only_check() {
         let document = page(
@@ -842,6 +1123,10 @@ mod tests {
             Compatibility::Exact
         );
         assert!(assessment.conflicting_sources.is_empty());
+        assert_eq!(
+            assessment.procedures[0].check(),
+            Some(DiagnosticProperty::PathExists)
+        );
     }
 
     #[test]

@@ -49,14 +49,23 @@ pub(super) enum NativeFinding {
     EndpointRefused,
     EndpointNameUnresolved,
     EndpointTimedOut,
+    PackageMetadataNotFound,
+    PerlModuleNotVisible,
+    LanguageStandardTooOld,
+    ShellScriptSyntax,
+    TomlSyntax,
 }
 
 impl NativeFinding {
     fn category(self) -> ErrorCategory {
         match self {
             Self::EnvironmentKey => ErrorCategory::MissingEnvironment,
-            Self::ChildExecutable | Self::CompilerHeader => ErrorCategory::DependencyUnavailable,
-            Self::NumericConfiguration => ErrorCategory::ConfigurationInvalid,
+            Self::ChildExecutable
+            | Self::CompilerHeader
+            | Self::PackageMetadataNotFound
+            | Self::PerlModuleNotVisible => ErrorCategory::DependencyUnavailable,
+            Self::NumericConfiguration | Self::TomlSyntax => ErrorCategory::ConfigurationInvalid,
+            Self::LanguageStandardTooOld => ErrorCategory::VersionIncompatible,
             Self::ServiceUnitMissing => ErrorCategory::ServiceUnavailable,
             Self::EndpointRefused | Self::EndpointNameUnresolved | Self::EndpointTimedOut => {
                 ErrorCategory::NetworkFailure
@@ -81,6 +90,11 @@ impl NativeFinding {
             Self::EndpointRefused => "The client reported that its selected endpoint refused the connection.",
             Self::EndpointNameUnresolved => "The client could not resolve the host named by the original request.",
             Self::EndpointTimedOut => "The client's connection attempt to the requested endpoint timed out.",
+            Self::PackageMetadataNotFound => "pkg-config could not resolve the requested package name in its current search paths.",
+            Self::PerlModuleNotVisible => "Perl could not load the requested module from its interpreter include paths.",
+            Self::LanguageStandardTooOld => "The compiler indicates that a construct in this source requires a newer language standard.",
+            Self::ShellScriptSyntax => "The shell parser rejected the script before it could finish parsing the reported construct.",
+            Self::TomlSyntax => "The TOML parser rejected the configuration syntax in the captured invocation.",
         }
     }
 
@@ -100,6 +114,11 @@ impl NativeFinding {
             Self::EndpointRefused => "Compare the endpoint and port in the original request with the intended service's configured listener and namespace.",
             Self::EndpointNameUnresolved => "Check the host spelling and the original process's resolver or proxy configuration.",
             Self::EndpointTimedOut => "Verify the intended endpoint and the route from the original process's network namespace before retrying.",
+            Self::PackageMetadataNotFound => "Compare the requested package identity and the installed metadata's directory with pkg-config's effective search path in the original environment.",
+            Self::PerlModuleNotVisible => "Compare the module declared by the project with the Perl installation and include paths used by this launch.",
+            Self::LanguageStandardTooOld => "Compare the language standard selected by the original invocation with the compiler's stated minimum and the project's supported standard.",
+            Self::ShellScriptSyntax => "Inspect the reported construct and verify that shell delimiters and opening and closing keywords match.",
+            Self::TomlSyntax => "Check the reported line and column in the selected TOML file against the application's expected configuration syntax.",
         }
     }
 }
@@ -280,6 +299,7 @@ fn parser_report(message: &str) -> Option<ParserReport<'_>> {
         ("unknown subcommand", Subcommand),
         ("invalid subcommand", Subcommand),
         ("no such subcommand", Subcommand),
+        ("Invalid command", Subcommand),
     ] {
         let Some(argument) = message.strip_prefix(signature).and_then(|suffix| {
             suffix
@@ -574,6 +594,9 @@ fn runtime_evidence<'a>(line: &'a str, executable: &str, basename: &str) -> Opti
     if native.is_some() {
         return native;
     }
+    if basename == "openssl" && line.starts_with("Invalid command '") {
+        return Some(line);
+    }
     // Runtime and compiler leaders can carry a structured failure without
     // repeating the executable name. Arbitrary prose does not enter here.
     [
@@ -698,6 +721,51 @@ fn bound_native_finding(
             == 1
     };
     match program {
+        "pkg-config" | "pkgconf"
+            if stderr
+                .lines()
+                .take(48)
+                .filter_map(|line| line.strip_prefix("Package '")?.strip_suffix("' not found"))
+                .any(|package| {
+                    argv.iter()
+                        .any(|argument| argument == package && !argument.starts_with('-'))
+                }) =>
+        {
+            Some(PackageMetadataNotFound)
+        }
+        "perl"
+            if stderr
+                .lines()
+                .take(48)
+                .filter_map(|line| {
+                    line.strip_prefix("Can't locate ")?
+                        .split_once(" in @INC")
+                        .map(|(module, _)| module)
+                })
+                .any(|module| {
+                    module.strip_suffix(".pm").is_some_and(|name| {
+                        argv.iter().any(|argument| {
+                            argument
+                                .strip_prefix("-M")
+                                .is_some_and(|requested| requested.replace("::", "/") == name)
+                        })
+                    })
+                }) =>
+        {
+            Some(PerlModuleNotVisible)
+        }
+        "sh" | "dash" | "bash"
+            if argv.iter().any(|arg| {
+                !arg.starts_with('-')
+                    && stderr.lines().take(48).any(|line| {
+                        line.strip_prefix(arg.as_str()).is_some_and(|tail| {
+                            tail.starts_with(": line ") && tail.contains(": syntax error:")
+                        })
+                    })
+            }) =>
+        {
+            Some(ShellScriptSyntax)
+        }
         "curl" => curl_failure(argv, native),
         "systemctl"
             if matches!(argv, [verb, unit] if matches!(verb.as_str(), "status" | "show" | "is-active")
@@ -758,6 +826,29 @@ fn bound_native_finding(
             Some(ChildExecutable)
         }
         "cc" | "c++" | "gcc" | "g++" | "clang" | "clang++" => {
+            if argv.iter().any(|argument| argument.starts_with("-std="))
+                && stderr.lines().take(48).any(|line| {
+                    line.split_once(": note: ")
+                        .is_some_and(|(location, detail)| {
+                            argv.iter().any(|argument| {
+                                !argument.starts_with('-')
+                                    && location
+                                        .strip_prefix(argument.as_str())
+                                        .is_some_and(|suffix| suffix.starts_with(':'))
+                            }) && detail
+                                .split_once(" is only available from C++")
+                                .is_some_and(|(_, version)| {
+                                    version.split_once(' ').is_some_and(|(version, suffix)| {
+                                        version.len() == 2
+                                            && version.bytes().all(|b| b.is_ascii_digit())
+                                            && suffix == "onwards"
+                                    })
+                                })
+                        })
+                })
+            {
+                return Some(LanguageStandardTooOld);
+            }
             let mut located = stderr.lines().take(48).filter(|line| {
                 line.split_once(": fatal error: ")
                     .is_some_and(|(location, detail)| {
@@ -789,6 +880,11 @@ fn bound_native_finding(
                 return None;
             }
             let last = stderr.lines().rfind(|line| !line.trim().is_empty())?;
+            if last.starts_with("tomllib.TOMLDecodeError: ")
+                && trace.any(|line| line.contains("/tomllib/_parser.py\", line "))
+            {
+                return Some(TomlSyntax);
+            }
             if last.starts_with("xml.etree.ElementTree.ParseError: ")
                 && last.contains(": line ")
                 && last.contains(", column ")

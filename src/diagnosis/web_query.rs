@@ -1,9 +1,11 @@
 //! Offline query preview. Never copies raw terminal text into a search query.
 use super::retrieval;
 use serde::Serialize;
+use std::borrow::Cow;
 use std::path::Path;
 
-// Changing or broadening the public phrase catalog invalidates old grants.
+// The scope covers the provider set and code-owned public query vocabulary.
+// No private or user-supplied terms are authorized by automatic research.
 pub(super) const PUBLIC_SCOPE_VERSION: u32 = 2;
 
 #[derive(Serialize)]
@@ -203,16 +205,18 @@ pub(super) fn refined_query(query: &str) -> Option<&'static str> {
     }
 }
 
-/// Route a dynamic diagnosis only through an existing authorized fixed query.
-/// Families without one can use separately granted official documentation.
+/// Prefer an established public query and fall back to a typed public concept.
 pub(super) fn repair_route(
-    executable: &str,
-    category: super::dynamic_reason::ErrorCategory,
+    context: &super::dynamic_reason::ErrorContext,
+    knowledge: Option<&super::dynamic_knowledge::CommandKnowledge>,
     stderr: &str,
-) -> Option<(&'static str, &'static str)> {
+) -> Option<(Cow<'static, str>, Option<&'static str>)> {
     use super::dynamic_reason::ErrorCategory::*;
+    if !(1..=128).contains(&context.status) || stderr.is_empty() || stderr.len() > 32 * 1024 {
+        return None;
+    }
     let message = stderr.to_ascii_lowercase();
-    let issue = match category {
+    let issue = match context.category {
         MissingResource => "filesystem.path_missing",
         PermissionDenied => "system.permission_denied",
         NetworkFailure if message.contains("connection refused") => "network.connection_refused",
@@ -228,14 +232,190 @@ pub(super) fn repair_route(
         ServiceUnavailable if message.contains("connect to the daemon") => {
             "docker.daemon_unavailable"
         }
-        _ => return query_for_unknown(executable, stderr).map(|query| (query, "unclassified")),
+        _ => return contextual_repair_query(context, knowledge, stderr),
     };
-    query_for_issue("", issue).map(|query| (query, issue))
+    query_for_issue(&context.executable, issue).map(|query| (Cow::Borrowed(query), Some(issue)))
+}
+
+// Only public product identities with corroborating package ownership may
+// qualify a query. Command names, arguments and stderr text are never copied.
+fn public_product(knowledge: &super::dynamic_knowledge::CommandKnowledge) -> Option<&'static str> {
+    let name = Path::new(&knowledge.requested).file_name()?.to_str()?;
+    let package = knowledge.package.as_deref()?.split(':').next()?;
+    Some(match (name, package) {
+        ("jq", "jq") => "jq",
+        ("curl", "curl") => "curl",
+        ("git", "git") => "Git",
+        ("ffmpeg" | "ffprobe", "ffmpeg") => "FFmpeg",
+        ("cmake", "cmake") => "CMake",
+        ("ninja", "ninja-build") => "Ninja build",
+        ("openssl", "openssl") => "OpenSSL",
+        ("systemctl" | "journalctl", "systemd") => "systemd",
+        ("npm", "npm") => "npm",
+        ("node" | "nodejs", "nodejs") => "Node.js",
+        ("ssh", "openssh-client") => "OpenSSH client",
+        ("apt" | "apt-get", "apt") => "APT",
+        ("rg", "ripgrep") => "ripgrep",
+        ("rsync", "rsync") => "rsync",
+        ("wget", "wget") => "GNU Wget",
+        ("pkg-config" | "pkgconf", "pkgconf" | "pkgconf-bin" | "pkg-config") => "pkg-config",
+        ("perl", "perl" | "perl-base") => "Perl",
+        ("bash", "bash") => "Bash",
+        _ => return None,
+    })
+}
+
+fn public_release(version: &str) -> Option<&str> {
+    let release = version
+        .split(|ch: char| !ch.is_ascii_digit() && ch != '.')
+        .next()?;
+    let mut numbers = release.split('.');
+    let major = numbers.next()?;
+    let minor = numbers.next()?;
+    if major.is_empty() || minor.is_empty() || major.len() > 4 || minor.len() > 4 {
+        return None;
+    }
+    release.get(..major.len() + minor.len() + 1)
+}
+
+fn public_error_code(code: Option<&str>) -> Option<&'static str> {
+    [
+        "ENOENT",
+        "ENOTDIR",
+        "EISDIR",
+        "EACCES",
+        "EPERM",
+        "EROFS",
+        "EADDRINUSE",
+        "ECONNREFUSED",
+        "ECONNRESET",
+        "ETIMEDOUT",
+        "ENETUNREACH",
+        "EHOSTUNREACH",
+        "ENOSPC",
+        "EDQUOT",
+        "EMFILE",
+        "EINVAL",
+        "ENOEXEC",
+    ]
+    .into_iter()
+    .find(|value| Some(*value) == code)
+}
+
+fn contextual_repair_query(
+    context: &super::dynamic_reason::ErrorContext,
+    knowledge: Option<&super::dynamic_knowledge::CommandKnowledge>,
+    stderr: &str,
+) -> Option<(Cow<'static, str>, Option<&'static str>)> {
+    use super::dynamic_reason::ErrorCategory::*;
+    let product = knowledge.and_then(public_product);
+    let code = public_error_code(context.error_code.as_deref());
+    let template = match context.category {
+        InvalidOption | UnsupportedOption => "unrecognized command line option",
+        InvalidSubcommand => "unrecognized subcommand",
+        DependencyUnavailable => "required dependency not found",
+        VersionIncompatible => "version compatibility requirement",
+        ConfigurationInvalid => "invalid configuration setting",
+        MissingEnvironment => "required environment variable not set",
+        PackageConflict => "conflicting package dependencies",
+        ServiceUnavailable => "service not available",
+        NetworkFailure => "network connection failure",
+        ResourceConflict => "resource already in use",
+        ResourceExhausted => "resource limit exceeded",
+        InvalidInput => "invalid input format",
+        Unknown if product.is_some() || code.is_some() => "command error troubleshooting",
+        _ => {
+            return query_for_unknown(&context.executable, stderr)
+                .map(|query| (Cow::Borrowed(query), None))
+        }
+    };
+    use super::dynamic_reason::NativeFinding;
+    let template = match context.native_finding {
+        Some(NativeFinding::NumericConfiguration) => "bad numeric config value invalid unit",
+        Some(NativeFinding::InputShape) => "cannot iterate over input type",
+        Some(NativeFinding::ObjectHeader) => "failed to read file header",
+        Some(NativeFinding::CompilerHeader) => "compiler header not found include path",
+        Some(NativeFinding::TextEncoding) => "illegal input sequence character encoding",
+        Some(NativeFinding::EnvironmentKey) => "Python os environ KeyError environment variable",
+        Some(NativeFinding::XmlSyntax) => "XML parser invalid syntax",
+        Some(NativeFinding::TomlSyntax) => "Python tomllib TOMLDecodeError invalid syntax",
+        Some(NativeFinding::LanguageStandardTooOld) => {
+            "compiler requires newer C++ language standard"
+        }
+        Some(NativeFinding::PackageMetadataNotFound) => "pkg-config package not found search path",
+        Some(NativeFinding::PerlModuleNotVisible) => "Perl cannot locate module in INC",
+        Some(NativeFinding::ShellScriptSyntax) => "shell script syntax error",
+        _ => template,
+    };
+    let mut query = product.unwrap_or("Linux").to_owned();
+    if product.is_some() {
+        if let Some(release) = knowledge
+            .and_then(|item| item.upstream_version.as_deref())
+            .and_then(public_release)
+        {
+            query.push(' ');
+            query.push_str(release);
+        }
+    }
+    if let Some(code) = code {
+        query.push(' ');
+        query.push_str(code);
+    }
+    query.push(' ');
+    query.push_str(template);
+    let issue = match context.native_finding {
+        Some(NativeFinding::NumericConfiguration) if product == Some("Git") => {
+            Some("git.numeric_configuration")
+        }
+        _ => None,
+    };
+    Some((Cow::Owned(query), issue))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn contextual_queries_use_only_public_signature_and_verified_major_minor() {
+        use super::super::{dynamic_knowledge::CommandKnowledge, dynamic_reason};
+        let stderr = "fatal: bad numeric config value 'PRIVATE_SECRET' for 'private.secret' in file /home/private/customer.cfg: invalid unit";
+        let args = [
+            "config",
+            "--file",
+            "/home/private/customer.cfg",
+            "--type=int",
+            "--get",
+            "private.secret",
+        ]
+        .map(str::to_owned);
+        let context = dynamic_reason::analyze("git", &args, stderr, 128, None, None);
+        let mut installed = CommandKnowledge::identity("git", "/usr/bin/git".into());
+        installed.package = Some("git:amd64".into());
+        installed.upstream_version = Some("2.53.9017+SECRET_BUILD".into());
+        assert_eq!(
+            repair_route(&context, Some(&installed), stderr).unwrap().0,
+            "Git 2.53 bad numeric config value invalid unit"
+        );
+        installed.package = Some("private-project".into());
+        assert_eq!(
+            repair_route(&context, Some(&installed), stderr).unwrap().0,
+            "Linux bad numeric config value invalid unit"
+        );
+        let private = "private-deploy: deployment target https://owner:secret@internal.example.com/customer is incompatible version";
+        let context = dynamic_reason::analyze(
+            "private-deploy",
+            &["/private/file".into()],
+            private,
+            1,
+            None,
+            None,
+        );
+        assert_eq!(
+            repair_route(&context, None, private).unwrap().0,
+            "Linux version compatibility requirement"
+        );
+    }
 
     #[test]
     fn compiler_queries_are_specific_and_never_copy_source_fragments() {
