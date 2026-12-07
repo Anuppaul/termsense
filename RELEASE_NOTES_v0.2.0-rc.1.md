@@ -14,6 +14,8 @@
 - Runtime and build `serde_json` upgraded to 1.0.157; RustSec RUSTSEC-2026-0649 and RUSTSEC-2026-0650 resolved on the tested tree.
 - Packaging collects original dependency license and notice files from Cargo's locked sources; see [third-party notices](THIRD_PARTY_NOTICES.md).
 
+The Debian package and portable archive include third-party licenses, original notices, and links to the exact MPL-covered source archives. Keep the notices from the portable archive with the standalone executable.
+
 ## Validation and supported scope
 
 PR #28 merged the security-fixed tested tree into main at `6478d95`, with 11/11 development CI jobs and 11/11 PR CI jobs successful. The local report records 405 Rust tests, 71 Python tests, embedded checks, and installed shell lifecycle checks. Debian 12 and Ubuntu 24.04/26.04 package coverage; Bash and Fish automatic startup; Zsh with configured include. Fedora 43 and Arch Linux have portable runtime smoke coverage. The primary Linux amd64 bundle includes no neural model.

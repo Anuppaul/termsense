@@ -9,6 +9,12 @@ import sys
 
 NOTICE = re.compile(r"^(?:licen[cs]es?|copying|copyrights?|notices?|unlicense|authors?|contributors?|patents?|third[-_ ]party[-_ ](?:notices?|licen[cs]es?))(?:[. _-]|$)", re.I)
 ROOT = Path(__file__).resolve().parent.parent
+REGISTRY = "registry+https://github.com/rust-lang/crates.io-index"
+SUPPLEMENTAL_LICENSES = {
+    ("mac-0.1.1", "MIT/Apache-2.0"): "Apache-2.0.txt",
+    ("selectors-0.33.0", "MPL-2.0"): "MPL-2.0.txt",
+}
+ORIGINAL_READMES = {"mac-0.1.1", "webpki-roots-1.0.12"}
 
 
 def collect(metadata, output):
@@ -32,6 +38,7 @@ def collect(metadata, output):
         destination = output / label
         destination.mkdir()
         selected = set()
+        original_readme = package["source"] == REGISTRY and label in ORIGINAL_READMES
         declared = package.get("license_file")
         if declared:
             path = (root / declared).resolve()
@@ -42,10 +49,14 @@ def collect(metadata, output):
             if not path.is_file() or path.is_symlink():
                 continue
             relative = path.relative_to(root)
-            if any(NOTICE.match(part) for part in relative.parts):
+            if (original_readme and relative == Path("README.md")) or any(
+                NOTICE.match(part) for part in relative.parts
+            ):
                 if not path.resolve().is_relative_to(root):
                     raise ValueError(f"Notice escapes package root: {label}/{relative}")
                 selected.add(relative)
+        if original_readme and Path("README.md") not in selected:
+            raise ValueError(f"Missing upstream README for {label}")
         files = []
         for relative in sorted(selected):
             target = destination / relative
@@ -53,6 +64,13 @@ def collect(metadata, output):
             target.write_bytes((root / relative).read_bytes())
             files.append(relative.as_posix())
         license_expression = package.get("license")
+        supplement = SUPPLEMENTAL_LICENSES.get((label, license_expression))
+        if supplement and package["source"] == REGISTRY:
+            name_in_bundle = f"LICENSE-{supplement}"
+            (destination / name_in_bundle).write_bytes(
+                (ROOT / "third-party-notices" / supplement).read_bytes()
+            )
+            files.append(name_in_bundle)
         if not license_expression and not declared:
             review.append(f"{label}: no declared license expression or license-file")
         if not files:
@@ -66,6 +84,8 @@ def collect(metadata, output):
     (output / "inventory.json").write_text(json.dumps(inventory, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     (output / "REVIEW_REQUIRED.txt").write_text("\n".join(review) + ("\n" if review else ""), encoding="utf-8")
     print(f"Collected notice files for {len(packages)} locked dependencies; {len(review)} review flags", file=sys.stderr)
+    if review:
+        raise ValueError(f"Unresolved dependency notices listed in {output / 'REVIEW_REQUIRED.txt'}")
 
 
 def main():
