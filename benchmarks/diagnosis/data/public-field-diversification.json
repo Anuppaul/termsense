@@ -1,0 +1,639 @@
+[
+  {
+    "program": "bash",
+    "text": "/usr/bin/bash: line 1: npm: command not found",
+    "exit_status": 127,
+    "proposed_label": "shell.command_not_found",
+    "source_group": "vscode-229071",
+    "source_evidence": {
+      "url": "https://github.com/microsoft/vscode/issues/229071",
+      "platform": "Ubuntu 24.04.1 LTS",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "bash",
+    "text": "./setup.sh: line 54: ./python: cannot execute binary file: Exec format error",
+    "exit_status": 126,
+    "proposed_label": "shell.exec_format",
+    "source_group": "setup-python-990",
+    "source_evidence": {
+      "url": "https://github.com/actions/setup-python/issues/990",
+      "platform": "Ubuntu 22.04 arm64",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "systemctl",
+    "text": "System has not been booted with systemd as init system (PID 1). Can't operate.",
+    "exit_status": 1,
+    "proposed_label": "systemd.bus_unavailable",
+    "source_group": "minikube-14191",
+    "source_evidence": {
+      "url": "https://github.com/kubernetes/minikube/issues/14191",
+      "platform": "Ubuntu",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "systemctl",
+    "text": "Failed to connect to bus: No such file or directory",
+    "exit_status": 1,
+    "proposed_label": "systemd.bus_unavailable",
+    "source_group": "crc-2815",
+    "source_evidence": {
+      "url": "https://github.com/crc-org/crc/issues/2815",
+      "platform": "Red Hat Enterprise Linux 8.4",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "systemctl",
+    "text": "Job for certmonger.service failed because the control process exited with error code.",
+    "exit_status": 1,
+    "proposed_label": "systemd.service_failed",
+    "source_group": "bluefin-2028",
+    "source_evidence": {
+      "url": "https://github.com/ublue-os/bluefin/issues/2028",
+      "platform": "Bluefin Linux",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "modprobe",
+    "text": "modprobe: FATAL: Module configs not found in directory /lib/modules/6.5.0-14-generic",
+    "exit_status": 1,
+    "proposed_label": "hardware.kernel_module_missing",
+    "source_group": "minikube-18027",
+    "source_evidence": {
+      "url": "https://github.com/kubernetes/minikube/issues/18027",
+      "platform": "Ubuntu 6.5.0-14-generic kernel",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "modprobe",
+    "text": "modprobe: FATAL: Module nvme_fabrics not found in directory /lib/modules/6.18.9-talos",
+    "exit_status": 1,
+    "proposed_label": "hardware.kernel_module_missing",
+    "source_group": "ceph-csi-6158",
+    "source_evidence": {
+      "url": "https://github.com/ceph/ceph-csi/issues/6158",
+      "platform": "Talos Linux 6.18.9-talos kernel",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "nvidia-smi",
+    "text": "NVIDIA-SMI has failed because it couldn't communicate with the NVIDIA driver.",
+    "exit_status": 9,
+    "proposed_label": "hardware.gpu_driver_failure",
+    "source_group": "gpu-operator-751",
+    "source_evidence": {
+      "url": "https://github.com/NVIDIA/gpu-operator/issues/751",
+      "platform": "Ubuntu 22.04.4 LTS driver container",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "mount",
+    "text": "mount: /example/mount: permission denied.",
+    "exit_status": 32,
+    "proposed_label": "filesystem.mount_failure",
+    "source_group": "rootlesskit-494",
+    "source_evidence": {
+      "url": "https://github.com/rootless-containers/rootlesskit/issues/494",
+      "platform": "Ubuntu 25.04",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "mount",
+    "text": "mount: /example/mount: /dev/example already mounted or mount point busy.",
+    "exit_status": 32,
+    "proposed_label": "filesystem.file_busy",
+    "source_group": "longhorn-12686",
+    "source_evidence": {
+      "url": "https://github.com/longhorn/longhorn/issues/12686",
+      "platform": "Linux Kubernetes v1.33",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "fsck",
+    "text": "/dev/example: Directory inode 11, block #0, offset 0: directory corrupted",
+    "exit_status": 4,
+    "proposed_label": "storage.filesystem_corrupt",
+    "source_group": "systemd-20237",
+    "source_evidence": {
+      "url": "https://github.com/systemd/systemd/issues/20237",
+      "platform": "Ubuntu 21.04",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "mount",
+    "text": "mount: special device /dev/nvme1n1p1 does not exist",
+    "exit_status": 32,
+    "proposed_label": "storage.device_missing",
+    "source_group": "packer-6780",
+    "source_evidence": {
+      "url": "https://github.com/hashicorp/packer/issues/6780",
+      "platform": "Linux EC2 instance",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "docker",
+    "text": "docker: Error response from daemon: Conflict. The container name \"/example\" is already in use by container \"container-id\".",
+    "exit_status": 125,
+    "proposed_label": "docker.container_conflict",
+    "source_group": "coolify-9363",
+    "source_evidence": {
+      "url": "https://github.com/coollabsio/coolify/issues/9363",
+      "platform": "Ubuntu 24.04.4",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "podman",
+    "text": "Error: inspecting object: no such container minikube",
+    "exit_status": 125,
+    "proposed_label": null,
+    "source_group": "minikube-15623",
+    "source_evidence": {
+      "url": "https://github.com/kubernetes/minikube/issues/15623",
+      "platform": "NixOS 23.05",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "apt-get",
+    "text": "E: Unmet dependencies. Try 'apt --fix-broken install' with no packages (or specify a solution).",
+    "exit_status": 100,
+    "proposed_label": "apt.dependency_conflict",
+    "source_group": "dietpi-8322",
+    "source_evidence": {
+      "url": "https://github.com/MichaIng/DietPi/issues/8322",
+      "platform": "Debian Bookworm arm64",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "dpkg",
+    "text": "trying to overwrite '/usr/lib/postgresql/13/lib/timescaledb-2.9.0.so', which is also in package timescaledb-2-oss-postgresql-13 2.9.0~ubuntu18.04",
+    "exit_status": 1,
+    "proposed_label": "dpkg.file_conflict",
+    "source_group": "timescaledb-5963",
+    "source_evidence": {
+      "url": "https://github.com/timescale/timescaledb/issues/5963",
+      "platform": "Ubuntu 18.04 amd64",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "pacman",
+    "text": "error: system_systemd_Arch: key \"KEYID\" is unknown\nerror: keyring is not writable",
+    "exit_status": 1,
+    "proposed_label": "pacman.signature_failure",
+    "source_group": "mkosi-4173",
+    "source_evidence": {
+      "url": "https://github.com/systemd/mkosi/issues/4173",
+      "platform": "Arch Linux x86_64 build root",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "apk",
+    "text": "ERROR: unable to select packages:\npython (no such package)",
+    "exit_status": 1,
+    "proposed_label": "apk.package_unavailable",
+    "source_group": "getting-started-214",
+    "source_evidence": {
+      "url": "https://github.com/docker/getting-started/issues/214",
+      "platform": "Alpine Linux 3.14 x86_64 container",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "apk",
+    "text": "ERROR: unable to select packages:\nlibc6-compat (no such package)",
+    "exit_status": 1,
+    "proposed_label": "apk.package_unavailable",
+    "source_group": "next.js-91458",
+    "source_evidence": {
+      "url": "https://github.com/vercel/next.js/issues/91458",
+      "platform": "Alpine Linux 3.23 x86_64 container",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "git",
+    "text": "fatal: Authentication failed for 'https://example.invalid/repository.git",
+    "exit_status": 128,
+    "proposed_label": "git.authentication_failure",
+    "source_group": "gitea-18166",
+    "source_evidence": {
+      "url": "https://github.com/go-gitea/gitea/issues/18166",
+      "platform": "Fedora 35",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "git",
+    "text": "fatal: couldn't find remote ref refs/tags/main",
+    "exit_status": 128,
+    "proposed_label": "git.reference_missing",
+    "source_group": "uv-6484",
+    "source_evidence": {
+      "url": "https://github.com/astral-sh/uv/issues/6484",
+      "platform": "Linux",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "python3",
+    "text": "ImportError: cannot import name 'atomic_replace' from 'utils'",
+    "exit_status": 1,
+    "proposed_label": "python.import_symbol_missing",
+    "source_group": "hermes-agent-51286",
+    "source_evidence": {
+      "url": "https://github.com/NousResearch/hermes-agent/issues/51286",
+      "platform": "Debian Bookworm amd64",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "python3",
+    "text": "ImportError: cannot import name '_bundled' from partially initialized module 'ensurepip' (most likely due to a circular import)",
+    "exit_status": 1,
+    "proposed_label": "python.circular_import",
+    "source_group": "amazon-linux-2023-861",
+    "source_evidence": {
+      "url": "https://github.com/amazonlinux/amazon-linux-2023/issues/861",
+      "platform": "Amazon Linux 2023.6.20241209.0 x86_64",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "wget",
+    "text": "ERROR 404: Not Found.",
+    "exit_status": 8,
+    "proposed_label": "network.http_error",
+    "source_group": "kube-bench-1647",
+    "source_evidence": {
+      "url": "https://github.com/aquasecurity/kube-bench/issues/1647",
+      "platform": "Linux container build",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "ip",
+    "text": "RTNETLINK answers: Address already in use",
+    "exit_status": 2,
+    "proposed_label": null,
+    "source_group": "lxd-11089",
+    "source_evidence": {
+      "url": "https://github.com/canonical/lxd/issues/11089",
+      "platform": "Linux LXD host",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "rustc",
+    "text": "rustc-LLVM ERROR: Broken module found, compilation aborted!",
+    "exit_status": 101,
+    "proposed_label": null,
+    "source_group": "alacritty-8447",
+    "source_evidence": {
+      "url": "https://github.com/alacritty/alacritty/issues/8447",
+      "platform": "Debian GNU/Linux 12 x86_64",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "make",
+    "text": "No rule to make target '/usr/lib/libPocoFoundationd.so'",
+    "exit_status": 2,
+    "proposed_label": "build.target_missing",
+    "source_group": "examples-199",
+    "source_evidence": {
+      "url": "https://github.com/ros2/examples/issues/199",
+      "platform": "Ubuntu Linux",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "node",
+    "text": "Error: listen EADDRINUSE: address already in use 0.0.0.0:3002",
+    "exit_status": 1,
+    "proposed_label": "node.port_in_use",
+    "source_group": "firecrawl-2247",
+    "source_evidence": {
+      "url": "https://github.com/firecrawl/firecrawl/issues/2247",
+      "platform": "Linux Docker container",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "node",
+    "text": "Error: listen EADDRINUSE: address already in use /example/runtime.pipe",
+    "exit_status": 1,
+    "proposed_label": null,
+    "source_group": "tsx-457",
+    "source_evidence": {
+      "url": "https://github.com/privatenumber/tsx/issues/457",
+      "platform": "Linux Docker container",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "dd",
+    "text": "dd: writing to '/dev/sdc2': No space left on device",
+    "exit_status": 1,
+    "proposed_label": "storage.allocation_failed",
+    "source_group": "woeusb-95",
+    "source_evidence": {
+      "url": "https://github.com/WoeUSB/WoeUSB/issues/95",
+      "platform": "Fedora 35 x86_64",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "modprobe",
+    "text": "modprobe: ERROR: could not insert 'msr': Operation not permitted",
+    "exit_status": 1,
+    "proposed_label": null,
+    "source_group": "undervolt-46",
+    "source_evidence": {
+      "url": "https://github.com/georgewhewell/undervolt/issues/46",
+      "platform": "Linux",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "bash",
+    "text": "line 22: syntax error near unexpected token `fi'",
+    "exit_status": 2,
+    "proposed_label": "shell.syntax_error",
+    "source_group": "quarto-actions-59",
+    "source_evidence": {
+      "url": "https://github.com/quarto-dev/quarto-actions/issues/59",
+      "platform": "GitHub Actions Linux amd64",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "cp",
+    "text": "cp: cannot create regular file '/etc/docker/daemon.json': No such file or directory",
+    "exit_status": 1,
+    "proposed_label": null,
+    "source_group": "minikube-15797",
+    "source_evidence": {
+      "url": "https://github.com/kubernetes/minikube/issues/15797",
+      "platform": "Linux arm64 Multipass VM",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "docker",
+    "text": "docker: Error response from daemon: manifest for example.invalid/azureiotedge-diagnostics:1.4.3 not found: manifest unknown: manifest unknown.",
+    "exit_status": 125,
+    "proposed_label": "docker.image_missing",
+    "source_group": "iotedge-6863",
+    "source_evidence": {
+      "url": "https://github.com/Azure/iotedge/issues/6863",
+      "platform": "Linux arm downstream device",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "npm",
+    "text": "npm ERR! code ERESOLVE\nnpm ERR! ERESOLVE unable to resolve dependency tree\nnpm ERR! peer apexcharts@\">=4.0.0\" from react-apexcharts@1.6.0",
+    "exit_status": 1,
+    "proposed_label": "node.dependency_conflict",
+    "source_group": "open-saas-336",
+    "source_evidence": {
+      "url": "https://github.com/wasp-lang/open-saas/issues/336",
+      "platform": "Debian Linux",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "dpkg",
+    "text": "trying to overwrite '/usr/bin/dnx', which is also in package dotnet-host-10.0 10.0.5-0ubuntu1~24.04.1",
+    "exit_status": 1,
+    "proposed_label": "dpkg.file_conflict",
+    "source_group": "sdk-53834",
+    "source_evidence": {
+      "url": "https://github.com/dotnet/sdk/issues/53834",
+      "platform": "Pop OS 24.04 LTS amd64",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "node",
+    "text": "Error [ERR_REQUIRE_ESM]: require() of ES Module /example/node_modules/chalk/source/index.js from /example/index.js not supported.",
+    "exit_status": 1,
+    "proposed_label": "node.esm_incompatible",
+    "source_group": "node-60204",
+    "source_evidence": {
+      "url": "https://github.com/nodejs/node/issues/60204",
+      "platform": "GitHub Actions Ubuntu",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "wget",
+    "text": "Resolving example.invalid (example.invalid)... failed: Connection timed out.\nwget: unable to resolve host address 'example.invalid'",
+    "exit_status": 4,
+    "proposed_label": "network.dns_resolution",
+    "source_group": "dietpi-2820",
+    "source_evidence": {
+      "url": "https://github.com/MichaIng/DietPi/issues/2820",
+      "platform": "DietPi on Raspbian Stretch armv7l",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "dnf",
+    "text": "Problem 1: conflicting requests\npackage passwd-0.80-4.fc29.x86_64 does not have a compatible architecture\nnothing provides libpthread.so.0()(64bit) needed by passwd-0.80-4.fc29.x86_64",
+    "exit_status": 1,
+    "proposed_label": "rpm.dependency_conflict",
+    "source_group": "mkosi-323",
+    "source_evidence": {
+      "url": "https://github.com/systemd/mkosi/issues/323",
+      "platform": "Fedora 29 arm64 build",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "systemctl",
+    "text": "Failed to start docker.service: Unit docker.service not found.",
+    "exit_status": 5,
+    "proposed_label": "systemd.unit_missing",
+    "source_group": "minikube-11064",
+    "source_evidence": {
+      "url": "https://github.com/kubernetes/minikube/issues/11064",
+      "platform": "Ubuntu 20.04.2 LTS",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "dpkg",
+    "text": "dpkg: error processing package salt-master (--configure):\ninstalled salt-master package post-installation script subprocess returned error exit status 1",
+    "exit_status": 1,
+    "proposed_label": "dpkg.configuration_failure",
+    "source_group": "salt-66507",
+    "source_evidence": {
+      "url": "https://github.com/saltstack/salt/issues/66507",
+      "platform": "Debian 12 amd64",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "cargo",
+    "text": "error[E0308]: mismatched types\nexpected `&str`, found `String`",
+    "exit_status": 101,
+    "proposed_label": "rust.type_mismatch",
+    "source_group": "cargo-minimal-versions-24",
+    "source_evidence": {
+      "url": "https://github.com/taiki-e/cargo-minimal-versions/issues/24",
+      "platform": "Linux x86_64 GNU",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "cmake",
+    "text": "Could NOT find Protobuf: Found unsuitable version \"2.6.1\", but required is\nat least \"3.0.0\"",
+    "exit_status": 1,
+    "proposed_label": "build.configuration_failure",
+    "source_group": "cartographer-1262",
+    "source_evidence": {
+      "url": "https://github.com/cartographer-project/cartographer/issues/1262",
+      "platform": "Linux x86_64 GNU",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "umount",
+    "text": "umount: /var/snap/charmed-postgresql/common: target is busy.",
+    "exit_status": 32,
+    "proposed_label": "filesystem.file_busy",
+    "source_group": "juju-21359",
+    "source_evidence": {
+      "url": "https://github.com/juju/juju/issues/21359",
+      "platform": "Ubuntu 22.04 Juju machine",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "mount",
+    "text": "/usr/sbin/start-statd: 10: cannot create /run/rpc.statd.lock: Read-only file system\nmount.nfs: rpc.statd is not running but is required for remote locking.",
+    "exit_status": 32,
+    "proposed_label": "filesystem.read_only",
+    "source_group": "csi-driver-nfs-678",
+    "source_evidence": {
+      "url": "https://github.com/kubernetes-csi/csi-driver-nfs/issues/678",
+      "platform": "Linux Kubernetes CSI container",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "mount",
+    "text": "mount: /example/globalmount: wrong fs type, bad option, bad superblock on /dev/mapper/example",
+    "exit_status": 32,
+    "proposed_label": "filesystem.mount_failure",
+    "source_group": "ceph-csi-3913",
+    "source_evidence": {
+      "url": "https://github.com/ceph/ceph-csi/issues/3913",
+      "platform": "Linux Kubernetes 1.26 CI",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "systemctl",
+    "text": "A dependency job for netplan-wpa-wlan0.service failed. See 'journalctl -xe' for details.",
+    "exit_status": 1,
+    "proposed_label": "systemd.dependency_failure",
+    "source_group": "bananapi-zero-ubuntu-base-minimal-58",
+    "source_evidence": {
+      "url": "https://github.com/avafinger/bananapi-zero-ubuntu-base-minimal/issues/58",
+      "platform": "Ubuntu 20.04 LTS",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "python3",
+    "text": "ModuleNotFoundError: No module named 'distutils.dist'",
+    "exit_status": 1,
+    "proposed_label": "python.module_missing",
+    "source_group": "uv-4204",
+    "source_evidence": {
+      "url": "https://github.com/astral-sh/uv/issues/4204",
+      "platform": "Linux CPython 3.8.19",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  },
+  {
+    "program": "make",
+    "text": "No rule to make target 'convert_benchmark', needed by 'benchmarks'.",
+    "exit_status": 2,
+    "proposed_label": "build.target_missing",
+    "source_group": "readsb-92",
+    "source_evidence": {
+      "url": "https://github.com/wiedehopf/readsb/issues/92",
+      "platform": "Debian-family Linux build host",
+      "exit_status_basis": "reported_exit_status",
+      "reuse_basis": "program_generated_excerpt"
+    }
+  }
+]

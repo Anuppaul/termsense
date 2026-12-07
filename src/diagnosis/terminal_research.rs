@@ -1,0 +1,467 @@
+//! Optional research inside the captured command's foreground lifetime.
+use super::{
+    interpretation, memory, research, research_assessment, research_policy, terminal_capture,
+    web_query,
+};
+use std::io::{self, IsTerminal, Read, Write};
+use std::os::fd::AsRawFd;
+use std::os::unix::fs::OpenOptionsExt;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+static INTERRUPTED: AtomicBool = AtomicBool::new(false);
+
+extern "C" fn record_interrupt(_: libc::c_int) {
+    INTERRUPTED.store(true, Ordering::Relaxed);
+}
+
+// The command has already exited. Cancel the supplemental stage on Ctrl+C
+// without replacing the native exit status with that of the researcher.
+struct InterruptGuard(libc::sigaction);
+
+impl InterruptGuard {
+    fn install() -> Option<Self> {
+        // SAFETY: sigaction is a C record initialized before use. The handler
+        // only writes a lock-free atomic, and no handlers are installed by the
+        // command runner once the child has exited.
+        unsafe {
+            let mut previous = std::mem::zeroed::<libc::sigaction>();
+            if libc::sigaction(libc::SIGINT, std::ptr::null(), &mut previous) != 0 {
+                return None;
+            }
+            INTERRUPTED.store(false, Ordering::Relaxed);
+            let mut action = std::mem::zeroed::<libc::sigaction>();
+            action.sa_sigaction = record_interrupt as *const () as libc::sighandler_t;
+            libc::sigemptyset(&mut action.sa_mask);
+            if previous.sa_sigaction != libc::SIG_IGN
+                && libc::sigaction(libc::SIGINT, &action, std::ptr::null_mut()) != 0
+            {
+                return None;
+            }
+            Some(Self(previous))
+        }
+    }
+}
+
+impl Drop for InterruptGuard {
+    fn drop(&mut self) {
+        // SAFETY: this record was obtained from sigaction in install().
+        unsafe { libc::sigaction(libc::SIGINT, &self.0, std::ptr::null_mut()) };
+    }
+}
+
+pub(super) fn is_foreground_terminal() -> bool {
+    let stderr = io::stderr();
+    if !(io::stdin().is_terminal() && io::stdout().is_terminal() && stderr.is_terminal()) {
+        return false;
+    }
+    // SAFETY: stderr is an open descriptor and getpgrp takes no arguments.
+    unsafe { libc::tcgetpgrp(stderr.as_raw_fd()) == libc::getpgrp() }
+}
+
+fn read_consent(message: &str, width: usize) -> Option<bool> {
+    let mut tty = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOCTTY | libc::O_NONBLOCK)
+        .open("/dev/tty")
+        .ok()?;
+    let fd = tty.as_raw_fd();
+    // SAFETY: tcgetattr writes this record on success.
+    let canonical = unsafe {
+        let mut mode = std::mem::zeroed::<libc::termios>();
+        libc::tcgetattr(fd, &mut mode) == 0 && mode.c_lflag & libc::ICANON != 0
+    };
+    if !canonical {
+        return None;
+    }
+    terminal_capture::human_line("  Research consent:", message, width);
+    terminal_capture::line("  Type yes within 10 seconds to allow; no to decline.");
+    let mut input = libc::pollfd {
+        fd,
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    // SAFETY: poll has one initialized descriptor and does not retain it.
+    let ready = unsafe { libc::poll(&mut input, 1, 10_000) } > 0;
+    if !ready || input.revents & libc::POLLIN == 0 || INTERRUPTED.load(Ordering::Relaxed) {
+        return None;
+    }
+    let mut answer = [0_u8; 4096];
+    let read = tty.read(&mut answer).ok()?;
+    let line = &answer[..read];
+    if !line.ends_with(b"\n") {
+        return None;
+    }
+    match std::str::from_utf8(line).ok()?.trim() {
+        "yes" => Some(true),
+        "no" => Some(false),
+        _ => None,
+    }
+}
+
+fn prompt(provider: research::Provider, query: &str, width: usize) -> bool {
+    let name = match provider {
+        research::Provider::AskUbuntu => "Ask Ubuntu via Stack Exchange",
+        research::Provider::StackOverflow => "Stack Overflow via Stack Exchange",
+        research::Provider::Github => "GitHub Issues",
+    };
+    read_consent(&format!("Send only \"{query}\" to {name}?"), width) == Some(true)
+}
+
+// A foreground-only progress display. Never hide the cursor or emit color;
+// dumb terminals get a single plain status line instead of redraws.
+struct Progress {
+    animated: bool,
+    frame: usize,
+}
+
+impl Progress {
+    fn start(width: usize) -> Self {
+        let mut progress = Self {
+            animated: width >= 42
+                && std::env::var("TERM").is_ok_and(|term| term != "dumb" && !term.is_empty()),
+            frame: 0,
+        };
+        if progress.animated {
+            progress.tick();
+        } else {
+            terminal_capture::line("  Searching the web / checking cache...");
+        }
+        progress
+    }
+
+    fn tick(&mut self) {
+        if self.animated && !INTERRUPTED.load(Ordering::Relaxed) {
+            const FRAMES: &[char] = &['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
+            let mut stderr = io::stderr().lock();
+            let _ = write!(
+                stderr,
+                "\r\x1b[2K  {} Searching the web / checking cache...",
+                FRAMES[self.frame % FRAMES.len()]
+            );
+            let _ = stderr.flush();
+            self.frame = self.frame.wrapping_add(1);
+        }
+    }
+}
+
+impl Drop for Progress {
+    fn drop(&mut self) {
+        if self.animated {
+            let mut stderr = io::stderr().lock();
+            let _ = stderr.write_all(b"\r\x1b[2K");
+            let _ = stderr.flush();
+        }
+    }
+}
+
+type Attempt = (research::Provider, &'static str, research::ResearchResult);
+
+// The two Stack Exchange sites share a cache bucket and rate-limit scope.
+// Search the selected site first, then consider the other only if the
+// primary supplied no usable candidates and the shared deadline permits.
+fn research_chain(
+    providers: &[research::Provider],
+    query: &'static str,
+    deadline: Instant,
+    issue: Option<&str>,
+    facts: &research_assessment::LocalEvidence,
+    refine: bool,
+) -> Vec<Attempt> {
+    let mut results = Vec::new();
+    for &provider in providers {
+        if INTERRUPTED.load(Ordering::Relaxed) || Instant::now() >= deadline {
+            break;
+        }
+        if let Some(result) = research::automatic(provider, query, deadline) {
+            let usable = research_assessment::synchronize(
+                provider,
+                query,
+                issue,
+                &result.report,
+                facts,
+                result.cached,
+            )
+            .is_some_and(|finding| {
+                issue.is_none() || finding.kind != research_assessment::FindingKind::Lead
+            });
+            results.push((provider, query, result));
+            if usable {
+                break;
+            }
+        }
+    }
+    if refine
+        && !INTERRUPTED.load(Ordering::Relaxed)
+        && Instant::now() < deadline
+        && !results.iter().any(|(provider, attempted_query, result)| {
+            research_assessment::synchronize(
+                *provider,
+                attempted_query,
+                issue,
+                &result.report,
+                facts,
+                result.cached,
+            )
+            .is_some_and(|finding| {
+                issue.is_none() || finding.kind != research_assessment::FindingKind::Lead
+            })
+        })
+    {
+        if let (Some(&provider), Some(refined)) =
+            (providers.first(), web_query::refined_query(query))
+        {
+            if let Some(result) = research::automatic(provider, refined, deadline) {
+                results.push((provider, refined, result));
+            }
+        }
+    }
+    results
+}
+
+pub(super) fn run(
+    program: &str,
+    text: &str,
+    local: &interpretation::Report,
+    width: usize,
+    local_time: Option<Duration>,
+) {
+    let Some(query) = web_query::query_for_automatic(program, text, local) else {
+        return;
+    };
+    run_query(query, local.diagnostic.as_deref(), width, local_time);
+}
+
+pub(super) fn run_query(
+    query: &'static str,
+    issue: Option<&str>,
+    width: usize,
+    local_time: Option<Duration>,
+) {
+    if !is_foreground_terminal() {
+        return;
+    }
+    let Some(_interrupt) = InterruptGuard::install() else {
+        return;
+    };
+    let Some(grant) =
+        research_policy::authorize(query, |provider, query| prompt(provider, query, width))
+    else {
+        return;
+    };
+    if INTERRUPTED.load(Ordering::Relaxed) {
+        return;
+    }
+
+    let started = Instant::now();
+    let deadline = started + research::AUTOMATIC_TIMEOUT;
+    let route = grant.route(query);
+    let memory = memory::configured_path();
+    let facts = research_assessment::LocalEvidence::collect(issue, memory.as_deref());
+    let mut progress = Progress::start(width);
+    let (results, official, general) = std::thread::scope(|scope| {
+        let expanded = grant.is_automatic();
+        let official = if expanded {
+            std::thread::Builder::new()
+                .name("termsense-official-docs".into())
+                .spawn_scoped(scope, || {
+                    super::web_discovery::official(issue, query, deadline)
+                })
+                .ok()
+        } else {
+            None
+        };
+        let general = if grant.allows_general_search() {
+            std::thread::Builder::new()
+                .name("termsense-general-web".into())
+                .spawn_scoped(scope, || {
+                    super::web_discovery::general(query, issue, &facts, deadline)
+                })
+                .ok()
+        } else {
+            None
+        };
+        // Two independent transport buckets can run concurrently. Never
+        // parallelize Stack Exchange sites against their shared backoff.
+        let chains = if route.len() > 1 {
+            vec![&route[..1], &route[1..]]
+        } else {
+            vec![route.as_slice()]
+        };
+        let mut workers = Vec::new();
+        for chain in chains {
+            let facts = &facts;
+            if let Ok(worker) = std::thread::Builder::new()
+                .name("termsense-research".into())
+                .spawn_scoped(scope, move || {
+                    research_chain(chain, query, deadline, issue, facts, expanded)
+                })
+            {
+                workers.push(worker);
+            }
+        }
+        let mut next_frame = Instant::now() + Duration::from_millis(80);
+        while workers.iter().any(|worker| !worker.is_finished())
+            || official
+                .as_ref()
+                .is_some_and(|worker| !worker.is_finished())
+            || general.as_ref().is_some_and(|worker| !worker.is_finished())
+        {
+            std::thread::sleep(Duration::from_millis(10));
+            let now = Instant::now();
+            if now >= next_frame {
+                progress.tick();
+                next_frame = now + Duration::from_millis(80);
+            }
+        }
+        let results = workers
+            .into_iter()
+            .filter_map(|worker| worker.join().ok())
+            .flatten()
+            .collect::<Vec<_>>();
+        let official = official.and_then(|worker| worker.join().ok()).flatten();
+        let general = general
+            .and_then(|worker| worker.join().ok())
+            .unwrap_or_default();
+        (results, official, general)
+    });
+    drop(progress);
+    if INTERRUPTED.load(Ordering::Relaxed) {
+        terminal_capture::line("  Web research cancelled; local diagnosis retained.");
+        return;
+    }
+
+    let sync = Instant::now();
+    let findings = results
+        .iter()
+        .filter_map(|(provider, attempted_query, result)| {
+            research_assessment::synchronize(
+                *provider,
+                attempted_query,
+                issue,
+                &result.report,
+                &facts,
+                result.cached,
+            )
+        })
+        .collect();
+    let finding = research_assessment::merge_findings(findings);
+    // A title match alone does not help resolve an already diagnosed issue.
+    // Never present such links as a successful solution search.
+    let finding = finding.filter(|finding| {
+        issue.is_none()
+            || finding.kind == research_assessment::FindingKind::Corroborating
+            || finding.kind == research_assessment::FindingKind::Conflicting
+    });
+    let general = if issue.is_some() { Vec::new() } else { general };
+    let synchronization = sync.elapsed();
+    if let Some(doc) = official {
+        terminal_capture::line(&format!("  Official documentation: {}", doc.url));
+        if !finding
+            .as_ref()
+            .is_some_and(|finding| finding.kind == research_assessment::FindingKind::Conflicting)
+        {
+            terminal_capture::human_line("  Documented check:", doc.guidance, width);
+            if doc.verification.is_some()
+                && finding.as_ref().is_some_and(|finding| {
+                    finding.kind == research_assessment::FindingKind::Corroborating
+                        && finding.verification == doc.verification
+                })
+            {
+                terminal_capture::line(
+                    "  Official and community evidence support the same manual check.",
+                );
+            }
+        }
+    }
+    for url in &general {
+        terminal_capture::line(&format!("  Unverified web lead: {url}"));
+    }
+    if let Some(finding) = finding {
+        if finding.kind == research_assessment::FindingKind::Corroborating {
+            terminal_capture::line("  Web research: supporting evidence found.");
+        } else if finding.kind == research_assessment::FindingKind::Conflicting {
+            terminal_capture::line(
+                "  Web research: conflicting evidence; online recommendation withheld.",
+            );
+        } else {
+            terminal_capture::line("  Web research: unverified lead only.");
+        }
+        render(
+            &finding,
+            results.iter().all(|(_, _, result)| result.cached),
+            width,
+        );
+    } else if official.is_none() && general.is_empty() {
+        terminal_capture::line(
+            "  Web research: no verified solution found; follow the local diagnostic steps above.",
+        );
+    } else {
+        terminal_capture::line("  Web research: references only; local diagnosis retained.");
+    }
+    if let Some(local) = local_time {
+        if results.is_empty() {
+            terminal_capture::line(&format!(
+                "  Research timing (ms) local={:.3} online_total={:.3} findings=unavailable",
+                millis(local),
+                millis(started.elapsed()),
+            ));
+        }
+        for (provider, _, result) in &results {
+            terminal_capture::line(&format!(
+                "  Research timing (ms) local={:.3} connection={} provider={} normalization={:.3} synchronization={:.3} online_total={:.3} cache={} site={provider:?}",
+                millis(local),
+                phase(result.connection),
+                phase(result.response),
+                millis(result.normalization),
+                millis(synchronization),
+                millis(started.elapsed()),
+                result.cached,
+            ));
+        }
+    }
+}
+
+fn millis(value: Duration) -> f64 {
+    value.as_secs_f64() * 1000.0
+}
+
+fn phase(value: Option<Duration>) -> String {
+    value.map_or_else(
+        || "unmeasured".into(),
+        |value| format!("{:.3}", millis(value)),
+    )
+}
+
+fn render(finding: &research_assessment::Finding<'_>, cached: bool, width: usize) {
+    use research_assessment::FindingKind;
+    let heading = match finding.kind {
+        FindingKind::Corroborating => {
+            "A related source supports this manual check. The local cause remains unverified."
+        }
+        FindingKind::Conflicting => "The source does not support a compatible recommendation.",
+        FindingKind::Lead => {
+            "Related source. The local evidence is insufficient to recommend a repair."
+        }
+    };
+    terminal_capture::human_line("  Research:", heading, width);
+    if let Some(step) = finding.next_step {
+        terminal_capture::human_line("  Next step:", step, width);
+    }
+    if let Some(check) = finding.verification {
+        terminal_capture::human_line("  Verify:", check, width);
+    }
+    if finding.reviewed_local {
+        terminal_capture::human_line(
+            "  Local memory:",
+            "A related reference was reviewed locally.",
+            width,
+        );
+    }
+    for source in &finding.sources {
+        terminal_capture::line(&format!(
+            "  {} {source}",
+            if cached { "Cached source:" } else { "Source:" }
+        ));
+    }
+}

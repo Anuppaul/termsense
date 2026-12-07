@@ -1,6 +1,20 @@
 # Changelog
 
-## Unreleased
+## 0.2.0-rc.1
+
+- Add optional Brave web discovery, fixed first-party documentation lookup, consent scope version 2, bounded query refinement, and automatic retrieval of linked accepted Stack Exchange answers. Only locally validated manual checks may be suggested. General search results remain unverified leads. This change requires local release validation before promotion.
+
+- Replace interactive autocomplete with offline-first terminal diagnosis and explicit command capture.
+- Add evidence-ranked symptom reports, manual diagnostic plans, source-attributed web research, and reviewed local solution memory.
+- Add package-managed interactive startup for stock Debian/Ubuntu Bash and Fish, an optional system-wide Zsh include, terminal passthrough, and signal-preserving capture.
+- Ship adapters with installer and release packages. Preserve one previous source-installed binary for manual rollback.
+- Enable model-free structured diagnosis for supported automatically captured failures, with separate authorization for contextual inspection, abstention, and manual verification. The frozen controlled evaluation identified 68/68 known cases and accepted 0/63 unknown cases across 25 families and 12 domains. Independent field accuracy remains unmeasured.
+- Retain experimental native model inference and digest-pinned V2 OOD calibration for research. The primary Linux amd64 artifacts ship without a model.
+- Normalize Debian and portable package metadata for reproducible builds of the release archives.
+- Add first-use network consent, automatic GitHub/Stack Exchange routing, a foreground research progress display, and cross-source conflict handling.
+- Synchronize authorized live research with automatic local diagnosis. Add revocable query, session and persistent provider grants, bounded caching, and source-backed manual checks.
+
+## Historical autocomplete work after 0.1.0
 
 - keep `cd` completion directory-only when generic path fallback is enabled, and enforce it alongside `ls` file completion in regression tests;
 - restore native filesystem/folder suggestions for path-shaped command names and arguments (including `./`, `../`, `~/`, absolute paths, `git add`, editors, scripts, `sudo`, and chained commands); preserve empty dynamic usage keys correctly in the Bash suggestion protocol;

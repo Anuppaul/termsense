@@ -1,0 +1,72 @@
+{"id":"shell.command_not_found-1","program":"bash","text":"bash: frobnicate: command not found","expected":"shell.command_not_found","kind":"signature","split":"evaluation"}
+{"id":"shell.command_not_found-2","program":"bash","text":"The shell cannot find an executable called frobnicate","expected":"shell.command_not_found","kind":"paraphrase","split":"calibration"}
+{"id":"shell.command_not_found-3","program":"bash","text":"Typing the tool name fails because it is absent from the command search path","expected":"shell.command_not_found","kind":"paraphrase","split":"evaluation"}
+{"id":"git.upstream_missing-1","program":"git","text":"fatal: The current branch topic has no upstream branch","expected":"git.upstream_missing","kind":"signature","split":"evaluation"}
+{"id":"git.upstream_missing-2","program":"git","text":"The local branch is not tracking a remote branch","expected":"git.upstream_missing","kind":"paraphrase","split":"calibration"}
+{"id":"git.upstream_missing-3","program":"git","text":"Push cannot determine the destination tracking branch","expected":"git.upstream_missing","kind":"paraphrase","split":"evaluation"}
+{"id":"apt.package_unavailable-1","program":"apt","text":"E: Package example has no installation candidate","expected":"apt.package_unavailable","kind":"signature","split":"evaluation"}
+{"id":"apt.package_unavailable-2","program":"apt","text":"The requested package is absent from the configured repository indexes","expected":"apt.package_unavailable","kind":"paraphrase","split":"calibration"}
+{"id":"apt.package_unavailable-3","program":"apt","text":"APT cannot find an installable release of the named package","expected":"apt.package_unavailable","kind":"paraphrase","split":"evaluation"}
+{"id":"system.permission_denied-1","program":"cp","text":"cp: cannot create regular file: Permission denied","expected":"system.permission_denied","kind":"signature","split":"evaluation"}
+{"id":"system.permission_denied-2","program":"cp","text":"The current user lacks write access to the destination","expected":"system.permission_denied","kind":"paraphrase","split":"calibration"}
+{"id":"system.permission_denied-3","program":"cp","text":"Access to the target resource was rejected by its permission policy","expected":"system.permission_denied","kind":"paraphrase","split":"evaluation"}
+{"id":"storage.allocation_failed-1","program":"tar","text":"tar: archive: Cannot write: No space left on device","expected":"storage.allocation_failed","kind":"signature","split":"evaluation"}
+{"id":"storage.allocation_failed-2","program":"tar","text":"The disk cannot allocate another block for this archive","expected":"storage.allocation_failed","kind":"paraphrase","split":"calibration"}
+{"id":"storage.allocation_failed-3","program":"tar","text":"Writing failed because available filesystem capacity is exhausted","expected":"storage.allocation_failed","kind":"paraphrase","split":"evaluation"}
+{"id":"network.dns_resolution-1","program":"curl","text":"curl: (6) Could not resolve host: example.invalid","expected":"network.dns_resolution","kind":"signature","split":"evaluation"}
+{"id":"network.dns_resolution-2","program":"curl","text":"The resolver cannot translate the server hostname to an IP address","expected":"network.dns_resolution","kind":"paraphrase","split":"calibration"}
+{"id":"network.dns_resolution-3","program":"curl","text":"Hostname lookup failed before a connection could be established","expected":"network.dns_resolution","kind":"paraphrase","split":"evaluation"}
+{"id":"network.connection_refused-1","program":"ssh","text":"ssh: connect to host localhost port 2222: Connection refused","expected":"network.connection_refused","kind":"signature","split":"evaluation"}
+{"id":"network.connection_refused-2","program":"ssh","text":"The remote endpoint rejected the TCP connection immediately","expected":"network.connection_refused","kind":"paraphrase","split":"calibration"}
+{"id":"network.connection_refused-3","program":"ssh","text":"The destination port has no accepting listener","expected":"network.connection_refused","kind":"paraphrase","split":"evaluation"}
+{"id":"network.connection_timeout-1","program":"wget","text":"Connecting to server failed: Connection timed out","expected":"network.connection_timeout","kind":"signature","split":"evaluation"}
+{"id":"network.connection_timeout-2","program":"wget","text":"The destination never responded before the connection deadline","expected":"network.connection_timeout","kind":"paraphrase","split":"calibration"}
+{"id":"network.connection_timeout-3","program":"wget","text":"The connection attempt waited until its time limit expired","expected":"network.connection_timeout","kind":"paraphrase","split":"evaluation"}
+{"id":"python.module_missing-1","program":"python3","text":"ModuleNotFoundError: No module named 'samplelib'","expected":"python.module_missing","kind":"signature","split":"evaluation"}
+{"id":"python.module_missing-2","program":"python3","text":"The active Python interpreter cannot import the requested dependency","expected":"python.module_missing","kind":"paraphrase","split":"calibration"}
+{"id":"python.module_missing-3","program":"python3","text":"The Python package is unavailable on this interpreter's import path","expected":"python.module_missing","kind":"paraphrase","split":"evaluation"}
+{"id":"filesystem.path_missing-1","program":"cat","text":"cat: example.txt: No such file or directory","expected":"filesystem.path_missing","kind":"signature","split":"evaluation"}
+{"id":"filesystem.path_missing-2","program":"cat","text":"The requested file path does not exist","expected":"filesystem.path_missing","kind":"paraphrase","split":"calibration"}
+{"id":"filesystem.path_missing-3","program":"cat","text":"A component of the file pathname is missing","expected":"filesystem.path_missing","kind":"paraphrase","split":"evaluation"}
+{"id":"filesystem.read_only-1","program":"touch","text":"touch: cannot touch example: Read-only file system","expected":"filesystem.read_only","kind":"signature","split":"evaluation"}
+{"id":"filesystem.read_only-2","program":"touch","text":"The filesystem mount does not permit writes","expected":"filesystem.read_only","kind":"paraphrase","split":"calibration"}
+{"id":"filesystem.read_only-3","program":"touch","text":"The mounted volume is in a state that prevents file modification","expected":"filesystem.read_only","kind":"paraphrase","split":"evaluation"}
+{"id":"docker.daemon_unavailable-1","program":"docker","text":"Cannot connect to the Docker daemon","expected":"docker.daemon_unavailable","kind":"signature","split":"evaluation"}
+{"id":"docker.daemon_unavailable-2","program":"docker","text":"Docker client cannot reach its configured engine socket","expected":"docker.daemon_unavailable","kind":"paraphrase","split":"calibration"}
+{"id":"docker.daemon_unavailable-3","program":"docker","text":"The container engine is unavailable to the client","expected":"docker.daemon_unavailable","kind":"paraphrase","split":"evaluation"}
+{"id":"node.port_in_use-1","program":"node","text":"Error: listen EADDRINUSE: address already in use","expected":"node.port_in_use","kind":"signature","split":"evaluation"}
+{"id":"node.port_in_use-2","program":"node","text":"Another server already occupies the requested listening port","expected":"node.port_in_use","kind":"paraphrase","split":"calibration"}
+{"id":"node.port_in_use-3","program":"node","text":"The application cannot bind because the local endpoint is occupied","expected":"node.port_in_use","kind":"paraphrase","split":"evaluation"}
+{"id":"node.module_missing-1","program":"node","text":"Error: Cannot find module 'samplelib'","expected":"node.module_missing","kind":"signature","split":"evaluation"}
+{"id":"node.module_missing-2","program":"node","text":"Node cannot resolve the imported JavaScript dependency","expected":"node.module_missing","kind":"paraphrase","split":"calibration"}
+{"id":"node.module_missing-3","program":"node","text":"The required module is absent from the JavaScript module resolution path","expected":"node.module_missing","kind":"paraphrase","split":"evaluation"}
+{"id":"python.externally_managed-1","program":"pip","text":"error: externally-managed-environment","expected":"python.externally_managed","kind":"signature","split":"evaluation"}
+{"id":"python.externally_managed-2","program":"pip","text":"The system Python installation is controlled by the distribution package manager","expected":"python.externally_managed","kind":"paraphrase","split":"calibration"}
+{"id":"python.externally_managed-3","program":"pip","text":"Pip refuses to modify a Python environment managed by the operating system","expected":"python.externally_managed","kind":"paraphrase","split":"evaluation"}
+{"id":"systemd.unit_missing-1","program":"systemctl","text":"Failed to start example.service: Unit example.service not found","expected":"systemd.unit_missing","kind":"signature","split":"evaluation"}
+{"id":"systemd.unit_missing-2","program":"systemctl","text":"The service manager cannot locate the requested unit definition","expected":"systemd.unit_missing","kind":"paraphrase","split":"calibration"}
+{"id":"systemd.unit_missing-3","program":"systemctl","text":"The named systemd service is absent from its loaded unit configuration","expected":"systemd.unit_missing","kind":"paraphrase","split":"evaluation"}
+{"id":"unknown-1","program":"curl","text":"curl: (60) SSL certificate problem: unable to get local issuer certificate","expected":null,"kind":"out_of_scope","split":"calibration"}
+{"id":"unknown-2","program":"git","text":"fatal: not a git repository (or any parent directory): .git","expected":null,"kind":"out_of_scope","split":"evaluation"}
+{"id":"unknown-3","program":"apt","text":"E: Could not get lock /var/lib/dpkg/lock-frontend","expected":null,"kind":"out_of_scope","split":"evaluation"}
+{"id":"unknown-4","program":"python3","text":"SyntaxError: invalid syntax","expected":null,"kind":"out_of_scope","split":"calibration"}
+{"id":"unknown-5","program":"node","text":"TypeError: Cannot read properties of undefined","expected":null,"kind":"out_of_scope","split":"evaluation"}
+{"id":"unknown-6","program":"docker","text":"Error response from daemon: pull access denied","expected":null,"kind":"out_of_scope","split":"evaluation"}
+{"id":"unknown-7","program":"systemctl","text":"Failed to start example.service: Unit is masked","expected":null,"kind":"out_of_scope","split":"calibration"}
+{"id":"unknown-8","program":"bash","text":"syntax error near unexpected token","expected":null,"kind":"out_of_scope","split":"evaluation"}
+{"id":"unknown-9","program":"gcc","text":"undefined reference to main","expected":null,"kind":"out_of_scope","split":"evaluation"}
+{"id":"unknown-10","program":"ssh","text":"Host key verification failed","expected":null,"kind":"out_of_scope","split":"calibration"}
+{"id":"unknown-11","program":"curl","text":"HTTP 404 Not Found","expected":null,"kind":"out_of_scope","split":"evaluation"}
+{"id":"unknown-12","program":"pip","text":"ERROR: ResolutionImpossible","expected":null,"kind":"out_of_scope","split":"evaluation"}
+{"id":"unknown-13","program":"git","text":"fatal: refusing to merge unrelated histories","expected":null,"kind":"out_of_scope","split":"calibration"}
+{"id":"unknown-14","program":"python3","text":"ValueError: invalid literal for int()","expected":null,"kind":"out_of_scope","split":"evaluation"}
+{"id":"unknown-15","program":"tar","text":"Unexpected EOF in archive","expected":null,"kind":"out_of_scope","split":"evaluation"}
+{"id":"unknown-16","program":"apt","text":"E: The repository does not have a Release file","expected":null,"kind":"out_of_scope","split":"calibration"}
+{"id":"unknown-17","program":"grep","text":"","expected":null,"kind":"out_of_scope","split":"evaluation"}
+{"id":"unknown-18","program":"ls","text":"ls: invalid option -- Z","expected":null,"kind":"out_of_scope","split":"evaluation"}
+{"id":"unknown-19","program":"node","text":"Server started successfully on port 3000","expected":null,"kind":"out_of_scope","split":"calibration"}
+{"id":"unknown-20","program":"docker","text":"Image is up to date","expected":null,"kind":"out_of_scope","split":"evaluation"}
+{"id":"unknown-21","program":"curl","text":"Documentation: could not resolve host is one possible error, not observed here","expected":null,"kind":"negation_or_mention","split":"evaluation"}
+{"id":"unknown-22","program":"python3","text":"The phrase ModuleNotFoundError is mentioned in this tutorial; no exception occurred","expected":null,"kind":"negation_or_mention","split":"calibration"}
+{"id":"unknown-23","program":"bash","text":"Permission denied was not reported; command completed","expected":null,"kind":"negation_or_mention","split":"evaluation"}
+{"id":"unknown-24","program":"custom","text":"Unexpected protocol state: code 991","expected":null,"kind":"negation_or_mention","split":"evaluation"}

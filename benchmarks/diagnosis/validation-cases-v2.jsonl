@@ -1,0 +1,108 @@
+{"id":"fresh-shell.command_not_found-1","program":"bash","text":"bash: zzztool: command not found","expected":"shell.command_not_found","kind":"signature","split":"validation"}
+{"id":"fresh-shell.command_not_found-2","program":"bash","text":"A requested utility could not be located by the shell","expected":"shell.command_not_found","kind":"paraphrase","split":"validation"}
+{"id":"fresh-shell.command_not_found-3","program":"bash","text":"The command interpreter searched its executable directories without finding the utility","expected":"shell.command_not_found","kind":"paraphrase","split":"validation"}
+{"id":"fresh-git.upstream_missing-1","program":"git","text":"fatal: The current branch scratch has no upstream branch","expected":"git.upstream_missing","kind":"signature","split":"validation"}
+{"id":"fresh-git.upstream_missing-2","program":"git","text":"Git has no remote tracking relationship for this local branch","expected":"git.upstream_missing","kind":"paraphrase","split":"validation"}
+{"id":"fresh-git.upstream_missing-3","program":"git","text":"The push destination cannot be inferred from the branch configuration","expected":"git.upstream_missing","kind":"paraphrase","split":"validation"}
+{"id":"fresh-apt.package_unavailable-1","program":"apt-get","text":"E: Unable to locate package nonexistent-example","expected":"apt.package_unavailable","kind":"signature","split":"validation"}
+{"id":"fresh-apt.package_unavailable-2","program":"apt-get","text":"None of the enabled package sources provides the requested software","expected":"apt.package_unavailable","kind":"paraphrase","split":"validation"}
+{"id":"fresh-apt.package_unavailable-3","program":"apt-get","text":"The package catalog contains no eligible candidate for installation","expected":"apt.package_unavailable","kind":"paraphrase","split":"validation"}
+{"id":"fresh-system.permission_denied-1","program":"mkdir","text":"mkdir: cannot create directory 'example': Permission denied","expected":"system.permission_denied","kind":"signature","split":"validation"}
+{"id":"fresh-system.permission_denied-2","program":"mkdir","text":"Creating the directory was blocked by the user's access rights","expected":"system.permission_denied","kind":"paraphrase","split":"validation"}
+{"id":"fresh-system.permission_denied-3","program":"mkdir","text":"The process lacks authorization to modify the parent directory","expected":"system.permission_denied","kind":"paraphrase","split":"validation"}
+{"id":"fresh-storage.allocation_failed-1","program":"cp","text":"cp: error writing 'example': No space left on device","expected":"storage.allocation_failed","kind":"signature","split":"validation"}
+{"id":"fresh-storage.allocation_failed-2","program":"cp","text":"There are no free allocation units remaining for the output file","expected":"storage.allocation_failed","kind":"paraphrase","split":"validation"}
+{"id":"fresh-storage.allocation_failed-3","program":"cp","text":"The destination storage has exhausted its capacity to allocate new data","expected":"storage.allocation_failed","kind":"paraphrase","split":"validation"}
+{"id":"fresh-network.dns_resolution-1","program":"wget","text":"wget: unable to resolve host address 'example.invalid'","expected":"network.dns_resolution","kind":"signature","split":"validation"}
+{"id":"fresh-network.dns_resolution-2","program":"wget","text":"The domain lookup returned no usable network address","expected":"network.dns_resolution","kind":"paraphrase","split":"validation"}
+{"id":"fresh-network.dns_resolution-3","program":"wget","text":"Name resolution failed before the download could begin","expected":"network.dns_resolution","kind":"paraphrase","split":"validation"}
+{"id":"fresh-network.connection_refused-1","program":"curl","text":"curl: (7) Failed to connect: Connection refused","expected":"network.connection_refused","kind":"signature","split":"validation"}
+{"id":"fresh-network.connection_refused-2","program":"curl","text":"The target TCP socket actively rejected the connection request","expected":"network.connection_refused","kind":"paraphrase","split":"validation"}
+{"id":"fresh-network.connection_refused-3","program":"curl","text":"The machine responds but no service accepts connections on that port","expected":"network.connection_refused","kind":"paraphrase","split":"validation"}
+{"id":"fresh-network.connection_timeout-1","program":"ssh","text":"ssh: connect to host example.invalid port 22: Connection timed out","expected":"network.connection_timeout","kind":"signature","split":"validation"}
+{"id":"fresh-network.connection_timeout-2","program":"ssh","text":"The SSH handshake could not begin before the transport deadline expired","expected":"network.connection_timeout","kind":"paraphrase","split":"validation"}
+{"id":"fresh-network.connection_timeout-3","program":"ssh","text":"The remote connection attempt received no timely response","expected":"network.connection_timeout","kind":"paraphrase","split":"validation"}
+{"id":"fresh-python.module_missing-1","program":"python","text":"ModuleNotFoundError: No module named 'example_dep'","expected":"python.module_missing","kind":"signature","split":"validation"}
+{"id":"fresh-python.module_missing-2","program":"python","text":"Python's import machinery did not locate the requested library","expected":"python.module_missing","kind":"paraphrase","split":"validation"}
+{"id":"fresh-python.module_missing-3","program":"python","text":"The running interpreter has no accessible copy of the dependency","expected":"python.module_missing","kind":"paraphrase","split":"validation"}
+{"id":"fresh-filesystem.path_missing-1","program":"stat","text":"stat: cannot statx 'example': No such file or directory","expected":"filesystem.path_missing","kind":"signature","split":"validation"}
+{"id":"fresh-filesystem.path_missing-2","program":"stat","text":"The named filesystem object cannot be located","expected":"filesystem.path_missing","kind":"paraphrase","split":"validation"}
+{"id":"fresh-filesystem.path_missing-3","program":"stat","text":"An intermediate component of the requested pathname is absent","expected":"filesystem.path_missing","kind":"paraphrase","split":"validation"}
+{"id":"fresh-filesystem.read_only-1","program":"mkdir","text":"mkdir: cannot create directory 'example': Read-only file system","expected":"filesystem.read_only","kind":"signature","split":"validation"}
+{"id":"fresh-filesystem.read_only-2","program":"mkdir","text":"The volume is mounted without write capability","expected":"filesystem.read_only","kind":"paraphrase","split":"validation"}
+{"id":"fresh-filesystem.read_only-3","program":"mkdir","text":"Changes to directory contents are prohibited by the mount state","expected":"filesystem.read_only","kind":"paraphrase","split":"validation"}
+{"id":"fresh-docker.daemon_unavailable-1","program":"docker","text":"Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?","expected":"docker.daemon_unavailable","kind":"signature","split":"validation"}
+{"id":"fresh-docker.daemon_unavailable-2","program":"docker","text":"The Docker command cannot communicate with the engine endpoint","expected":"docker.daemon_unavailable","kind":"paraphrase","split":"validation"}
+{"id":"fresh-docker.daemon_unavailable-3","program":"docker","text":"The client has no reachable container daemon","expected":"docker.daemon_unavailable","kind":"paraphrase","split":"validation"}
+{"id":"fresh-node.port_in_use-1","program":"npm","text":"Error: listen EADDRINUSE: address already in use :::8080","expected":"node.port_in_use","kind":"signature","split":"validation"}
+{"id":"fresh-node.port_in_use-2","program":"npm","text":"The requested listening address is occupied by a different process","expected":"node.port_in_use","kind":"paraphrase","split":"validation"}
+{"id":"fresh-node.port_in_use-3","program":"npm","text":"Binding the server socket failed because another listener owns that endpoint","expected":"node.port_in_use","kind":"paraphrase","split":"validation"}
+{"id":"fresh-node.module_missing-1","program":"pnpm","text":"Error: Cannot find module 'example-package'","expected":"node.module_missing","kind":"signature","split":"validation"}
+{"id":"fresh-node.module_missing-2","program":"pnpm","text":"The JavaScript loader failed to resolve a required dependency","expected":"node.module_missing","kind":"paraphrase","split":"validation"}
+{"id":"fresh-node.module_missing-3","program":"pnpm","text":"The imported package cannot be found by the module resolver","expected":"node.module_missing","kind":"paraphrase","split":"validation"}
+{"id":"fresh-python.externally_managed-1","program":"pip3","text":"error: externally-managed-environment\nThis environment is externally managed","expected":"python.externally_managed","kind":"signature","split":"validation"}
+{"id":"fresh-python.externally_managed-2","program":"pip3","text":"The operating system owns this Python environment and disallows global pip changes","expected":"python.externally_managed","kind":"paraphrase","split":"validation"}
+{"id":"fresh-python.externally_managed-3","program":"pip3","text":"Installing into the distribution-controlled interpreter is prohibited","expected":"python.externally_managed","kind":"paraphrase","split":"validation"}
+{"id":"fresh-systemd.unit_missing-1","program":"systemctl","text":"Failed to restart example.service: Unit example.service not loaded.","expected":"systemd.unit_missing","kind":"signature","split":"validation"}
+{"id":"fresh-systemd.unit_missing-2","program":"systemctl","text":"The service name has no available systemd unit definition","expected":"systemd.unit_missing","kind":"paraphrase","split":"validation"}
+{"id":"fresh-systemd.unit_missing-3","program":"systemctl","text":"The service manager has no record of the requested service","expected":"systemd.unit_missing","kind":"paraphrase","split":"validation"}
+{"id":"fresh-unknown-1","program":"git","text":"error: Your local changes to the following files would be overwritten by checkout","expected":null,"kind":"out_of_scope","split":"validation"}
+{"id":"fresh-unknown-2","program":"git","text":"fatal: Authentication failed for remote repository","expected":null,"kind":"out_of_scope","split":"validation"}
+{"id":"fresh-unknown-3","program":"git","text":"error: pathspec 'example' did not match any file(s) known to git","expected":null,"kind":"out_of_scope","split":"validation"}
+{"id":"fresh-unknown-4","program":"apt","text":"E: Unmet dependencies. Try 'apt --fix-broken install'","expected":null,"kind":"out_of_scope","split":"validation"}
+{"id":"fresh-unknown-5","program":"apt","text":"E: Conflicting values set for option Signed-By","expected":null,"kind":"out_of_scope","split":"validation"}
+{"id":"fresh-unknown-6","program":"apt","text":"E: Hash Sum mismatch","expected":null,"kind":"out_of_scope","split":"validation"}
+{"id":"fresh-unknown-7","program":"python3","text":"IndentationError: unexpected indent","expected":null,"kind":"out_of_scope","split":"validation"}
+{"id":"fresh-unknown-8","program":"python3","text":"ZeroDivisionError: division by zero","expected":null,"kind":"out_of_scope","split":"validation"}
+{"id":"fresh-unknown-9","program":"python3","text":"ImportError: cannot import name 'example' from partially initialized module","expected":null,"kind":"out_of_scope","split":"validation"}
+{"id":"fresh-unknown-10","program":"node","text":"Error: ERR_REQUIRE_ESM","expected":null,"kind":"out_of_scope","split":"validation"}
+{"id":"fresh-unknown-11","program":"node","text":"RangeError: Maximum call stack size exceeded","expected":null,"kind":"out_of_scope","split":"validation"}
+{"id":"fresh-unknown-12","program":"npm","text":"npm ERR! code ERESOLVE","expected":null,"kind":"out_of_scope","split":"validation"}
+{"id":"fresh-unknown-13","program":"docker","text":"Error response from daemon: manifest unknown","expected":null,"kind":"out_of_scope","split":"validation"}
+{"id":"fresh-unknown-14","program":"docker","text":"Error response from daemon: conflict: container name is already in use","expected":null,"kind":"out_of_scope","split":"validation"}
+{"id":"fresh-unknown-15","program":"docker","text":"Error response from daemon: invalid mount config","expected":null,"kind":"out_of_scope","split":"validation"}
+{"id":"fresh-unknown-16","program":"curl","text":"curl: (35) OpenSSL SSL_connect: SSL_ERROR_SYSCALL","expected":null,"kind":"out_of_scope","split":"validation"}
+{"id":"fresh-unknown-17","program":"curl","text":"curl: (18) transfer closed with outstanding read data remaining","expected":null,"kind":"out_of_scope","split":"validation"}
+{"id":"fresh-unknown-18","program":"wget","text":"ERROR 403: Forbidden","expected":null,"kind":"out_of_scope","split":"validation"}
+{"id":"fresh-unknown-19","program":"ssh","text":"Received disconnect: Too many authentication failures","expected":null,"kind":"out_of_scope","split":"validation"}
+{"id":"fresh-unknown-20","program":"ssh","text":"Bad owner or permissions on SSH configuration","expected":null,"kind":"out_of_scope","split":"validation"}
+{"id":"fresh-unknown-21","program":"systemctl","text":"Failed to connect to bus: No medium found","expected":null,"kind":"out_of_scope","split":"validation"}
+{"id":"fresh-unknown-22","program":"systemctl","text":"Job for example.service failed because the control process exited with error code","expected":null,"kind":"out_of_scope","split":"validation"}
+{"id":"fresh-unknown-23","program":"systemctl","text":"Failed to enable unit: Unit file has no installation config","expected":null,"kind":"out_of_scope","split":"validation"}
+{"id":"fresh-unknown-24","program":"tar","text":"tar: This does not look like a tar archive","expected":null,"kind":"out_of_scope","split":"validation"}
+{"id":"fresh-unknown-25","program":"tar","text":"tar: Exiting with failure status due to previous errors","expected":null,"kind":"out_of_scope","split":"validation"}
+{"id":"fresh-unknown-26","program":"cp","text":"cp: -r not specified; omitting directory","expected":null,"kind":"out_of_scope","split":"validation"}
+{"id":"fresh-unknown-27","program":"mkdir","text":"mkdir: cannot create directory 'example': File exists","expected":null,"kind":"out_of_scope","split":"validation"}
+{"id":"fresh-unknown-28","program":"bash","text":"bash: unexpected EOF while looking for matching quote","expected":null,"kind":"out_of_scope","split":"validation"}
+{"id":"fresh-unknown-29","program":"bash","text":"bash: export: not a valid identifier","expected":null,"kind":"out_of_scope","split":"validation"}
+{"id":"fresh-unknown-30","program":"gcc","text":"fatal error: example.h: No such include header","expected":null,"kind":"out_of_scope","split":"validation"}
+{"id":"fresh-unknown-31","program":"rustc","text":"error[E0308]: mismatched types","expected":null,"kind":"out_of_scope","split":"validation"}
+{"id":"fresh-unknown-32","program":"cargo","text":"error: failed to parse manifest","expected":null,"kind":"out_of_scope","split":"validation"}
+{"id":"fresh-unknown-33","program":"pnpm","text":"ERR_PNPM_OUTDATED_LOCKFILE","expected":null,"kind":"out_of_scope","split":"validation"}
+{"id":"fresh-unknown-34","program":"npm","text":"npm ERR! code EJSONPARSE","expected":null,"kind":"out_of_scope","split":"validation"}
+{"id":"fresh-unknown-35","program":"pip","text":"ERROR: Could not find a version that satisfies the requirement example","expected":null,"kind":"out_of_scope","split":"validation"}
+{"id":"fresh-unknown-36","program":"pip","text":"ERROR: Invalid requirement: malformed expression","expected":null,"kind":"out_of_scope","split":"validation"}
+{"id":"fresh-unknown-37","program":"df","text":"df: invalid option -- 'Z'","expected":null,"kind":"out_of_scope","split":"validation"}
+{"id":"fresh-unknown-38","program":"ls","text":"total 0","expected":null,"kind":"out_of_scope","split":"validation"}
+{"id":"fresh-unknown-39","program":"git","text":"Already up to date.","expected":null,"kind":"out_of_scope","split":"validation"}
+{"id":"fresh-unknown-40","program":"python3","text":"Python interpreter exited normally","expected":null,"kind":"out_of_scope","split":"validation"}
+{"id":"fresh-unknown-41","program":"docker","text":"Container created successfully","expected":null,"kind":"out_of_scope","split":"validation"}
+{"id":"fresh-unknown-42","program":"curl","text":"HTTP/1.1 200 OK","expected":null,"kind":"out_of_scope","split":"validation"}
+{"id":"fresh-unknown-43","program":"systemctl","text":"Active: active (running)","expected":null,"kind":"out_of_scope","split":"validation"}
+{"id":"fresh-unknown-44","program":"bash","text":"The diagnostic guide discusses permission denied as a possible symptom","expected":null,"kind":"negation_or_mention","split":"validation"}
+{"id":"fresh-unknown-45","program":"curl","text":"The earlier hostname lookup failure was resolved before this successful request","expected":null,"kind":"negation_or_mention","split":"validation"}
+{"id":"fresh-unknown-46","program":"python3","text":"This test expects ModuleNotFoundError but none was raised","expected":null,"kind":"negation_or_mention","split":"validation"}
+{"id":"fresh-unknown-47","program":"node","text":"Address already in use is a message documented in the manual","expected":null,"kind":"negation_or_mention","split":"validation"}
+{"id":"fresh-unknown-48","program":"tar","text":"No space left on device was never encountered during this operation","expected":null,"kind":"negation_or_mention","split":"validation"}
+{"id":"fresh-unknown-49","program":"cp","text":"The volume was read-only yesterday but is writable now","expected":null,"kind":"negation_or_mention","split":"validation"}
+{"id":"fresh-unknown-50","program":"git","text":"No upstream branch problem exists; the tracking branch is configured","expected":null,"kind":"negation_or_mention","split":"validation"}
+{"id":"fresh-unknown-51","program":"apt","text":"The help text lists 'unable to locate package' among possible messages","expected":null,"kind":"negation_or_mention","split":"validation"}
+{"id":"fresh-unknown-52","program":"ssh","text":"Connection refused did not occur; authentication failed instead","expected":null,"kind":"negation_or_mention","split":"validation"}
+{"id":"fresh-unknown-53","program":"docker","text":"The manual describes cannot connect to the Docker daemon as a potential error","expected":null,"kind":"negation_or_mention","split":"validation"}
+{"id":"fresh-unknown-54","program":"cat","text":"A warning about missing files appears in the documentation only","expected":null,"kind":"negation_or_mention","split":"validation"}
+{"id":"fresh-unknown-55","program":"bash","text":"Operation not permitted was not the cause of this failure","expected":null,"kind":"negation_or_mention","split":"validation"}
+{"id":"fresh-unknown-56","program":"python3","text":"The example prints the string 'no module named' without raising an error","expected":null,"kind":"negation_or_mention","split":"validation"}
+{"id":"fresh-unknown-57","program":"node","text":"The port was previously occupied but this server is now listening","expected":null,"kind":"negation_or_mention","split":"validation"}
+{"id":"fresh-unknown-58","program":"custom","text":"Service response had an unexpected checksum","expected":null,"kind":"out_of_scope","split":"validation"}
+{"id":"fresh-unknown-59","program":"custom","text":"Unsupported instruction format version","expected":null,"kind":"out_of_scope","split":"validation"}
+{"id":"fresh-unknown-60","program":"grep","text":"no matching records","expected":null,"kind":"out_of_scope","split":"validation"}

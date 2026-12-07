@@ -1,0 +1,310 @@
+{
+  "schema_version": 1,
+  "entries": [
+    {
+      "id": "shell.command_not_found",
+      "version": 1,
+      "category": "shell",
+      "programs": [],
+      "patterns": [
+        "command not found"
+      ],
+      "hypotheses": [
+        "Executable not installed",
+        "Executable directory absent from PATH",
+        "Incorrect command name"
+      ],
+      "source": "https://www.gnu.org/software/bash/manual/html_node/Exit-Status.html",
+      "license": "MIT (original TermSense knowledge text)"
+    },
+    {
+      "id": "git.upstream_missing",
+      "version": 1,
+      "category": "version_control",
+      "programs": [
+        "git"
+      ],
+      "patterns": [
+        "has no upstream branch",
+        "no upstream configured"
+      ],
+      "hypotheses": [
+        "Current branch has no upstream configuration"
+      ],
+      "source": "https://git-scm.com/docs/git-push",
+      "license": "MIT (original TermSense knowledge text)"
+    },
+    {
+      "id": "apt.package_unavailable",
+      "version": 1,
+      "category": "package_management",
+      "programs": [
+        "apt",
+        "apt-get"
+      ],
+      "patterns": [
+        "unable to locate package",
+        "no installation candidate"
+      ],
+      "hypotheses": [
+        "Incorrect package name",
+        "Unavailable package index or repository",
+        "Unsupported package architecture"
+      ],
+      "source": "https://manpages.debian.org/apt-cache",
+      "license": "MIT (original TermSense knowledge text)"
+    },
+    {
+      "id": "system.permission_denied",
+      "version": 1,
+      "category": "permissions",
+      "programs": [],
+      "patterns": [
+        "permission denied",
+        "operation not permitted",
+        "eacces",
+        "eperm"
+      ],
+      "hypotheses": [
+        "Insufficient effective privileges",
+        "Access control or security policy restriction"
+      ],
+      "source": "https://man7.org/linux/man-pages/man2/open.2.html",
+      "license": "MIT (original TermSense knowledge text)"
+    },
+    {
+      "id": "storage.allocation_failed",
+      "version": 1,
+      "category": "storage",
+      "programs": [],
+      "patterns": [
+        "no space left on device",
+        "enospc"
+      ],
+      "hypotheses": [
+        "Insufficient free blocks",
+        "Insufficient free inodes"
+      ],
+      "source": "https://man7.org/linux/man-pages/man2/write.2.html",
+      "license": "MIT (original TermSense knowledge text)"
+    },
+    {
+      "id": "network.dns_resolution",
+      "version": 1,
+      "category": "network",
+      "programs": [
+        "curl",
+        "wget",
+        "ping",
+        "ssh",
+        "git",
+        "apt",
+        "apt-get"
+      ],
+      "patterns": [
+        "could not resolve host",
+        "temporary failure in name resolution",
+        "name or service not known",
+        "unable to resolve host address",
+        "could not resolve hostname"
+      ],
+      "hypotheses": [
+        "Hostname is incorrect or unavailable",
+        "Resolver or network configuration failure"
+      ],
+      "source": "https://curl.se/libcurl/c/libcurl-errors.html",
+      "license": "MIT (original TermSense knowledge text)"
+    },
+    {
+      "id": "network.connection_refused",
+      "version": 1,
+      "category": "network",
+      "programs": [],
+      "patterns": [
+        "connection refused",
+        "econnrefused"
+      ],
+      "hypotheses": [
+        "No listener at the destination",
+        "Connection explicitly rejected"
+      ],
+      "source": "https://man7.org/linux/man-pages/man2/connect.2.html",
+      "license": "MIT (original TermSense knowledge text)"
+    },
+    {
+      "id": "network.connection_timeout",
+      "version": 1,
+      "category": "network",
+      "programs": [
+        "curl",
+        "wget",
+        "ssh",
+        "git"
+      ],
+      "patterns": [
+        "connection timed out",
+        "operation timed out",
+        "connection timeout"
+      ],
+      "hypotheses": [
+        "Destination unreachable or unresponsive",
+        "Connection path or filtering issue"
+      ],
+      "source": "https://curl.se/libcurl/c/libcurl-errors.html",
+      "license": "MIT (original TermSense knowledge text)"
+    },
+    {
+      "id": "python.module_missing",
+      "version": 1,
+      "category": "python",
+      "programs": [
+        "python",
+        "python3",
+        "pytest"
+      ],
+      "patterns": [
+        "modulenotfounderror",
+        "no module named"
+      ],
+      "hypotheses": [
+        "Module unavailable to the active interpreter",
+        "Wrong environment or import path"
+      ],
+      "source": "https://docs.python.org/3/library/exceptions.html",
+      "license": "MIT (original TermSense knowledge text)"
+    },
+    {
+      "id": "filesystem.path_missing",
+      "version": 1,
+      "category": "filesystem",
+      "programs": [],
+      "patterns": [
+        "no such file or directory",
+        "filenotfounderror",
+        "enoent"
+      ],
+      "hypotheses": [
+        "Path does not exist",
+        "Missing path component or broken symbolic link"
+      ],
+      "source": "https://man7.org/linux/man-pages/man2/open.2.html",
+      "license": "MIT (original TermSense knowledge text)"
+    },
+    {
+      "id": "filesystem.read_only",
+      "version": 1,
+      "category": "filesystem",
+      "programs": [],
+      "patterns": [
+        "read only file system",
+        "erofs"
+      ],
+      "hypotheses": [
+        "Filesystem mounted read-only",
+        "Filesystem state or policy prevents writes"
+      ],
+      "source": "https://man7.org/linux/man-pages/man2/open.2.html",
+      "license": "MIT (original TermSense knowledge text)"
+    },
+    {
+      "id": "docker.daemon_unavailable",
+      "version": 1,
+      "category": "containers",
+      "programs": [
+        "docker"
+      ],
+      "patterns": [
+        "cannot connect to the docker daemon",
+        "is the docker daemon running"
+      ],
+      "hypotheses": [
+        "Daemon unavailable",
+        "Incorrect Docker context or endpoint"
+      ],
+      "source": "https://docs.docker.com/engine/daemon/troubleshoot/",
+      "license": "MIT (original TermSense knowledge text)"
+    },
+    {
+      "id": "node.port_in_use",
+      "version": 1,
+      "category": "javascript",
+      "programs": [
+        "node",
+        "npm",
+        "pnpm",
+        "yarn",
+        "bun"
+      ],
+      "patterns": [
+        "eaddrinuse",
+        "address already in use"
+      ],
+      "hypotheses": [
+        "Another listener is using the requested address",
+        "Conflicting application instance"
+      ],
+      "source": "https://nodejs.org/api/errors.html",
+      "license": "MIT (original TermSense knowledge text)"
+    },
+    {
+      "id": "node.module_missing",
+      "version": 1,
+      "category": "javascript",
+      "programs": [
+        "node",
+        "npm",
+        "pnpm",
+        "yarn",
+        "bun"
+      ],
+      "patterns": [
+        "cannot find module",
+        "err_module_not_found"
+      ],
+      "hypotheses": [
+        "Dependency unavailable",
+        "Incorrect module resolution path"
+      ],
+      "source": "https://nodejs.org/api/errors.html",
+      "license": "MIT (original TermSense knowledge text)"
+    },
+    {
+      "id": "python.externally_managed",
+      "version": 1,
+      "category": "python",
+      "programs": [
+        "pip",
+        "pip3",
+        "python",
+        "python3"
+      ],
+      "patterns": [
+        "externally managed environment"
+      ],
+      "hypotheses": [
+        "Interpreter installation is managed externally"
+      ],
+      "source": "https://packaging.python.org/en/latest/specifications/externally-managed-environments/",
+      "license": "MIT (original TermSense knowledge text)"
+    },
+    {
+      "id": "systemd.unit_missing",
+      "version": 1,
+      "category": "services",
+      "programs": [
+        "systemctl"
+      ],
+      "patterns": [
+        "unit not found",
+        "could not be found",
+        "not loaded"
+      ],
+      "hypotheses": [
+        "Unit name is incorrect",
+        "Unit definition is absent or unavailable"
+      ],
+      "source": "https://www.freedesktop.org/software/systemd/man/latest/systemctl.html",
+      "license": "MIT (original TermSense knowledge text)"
+    }
+  ]
+}

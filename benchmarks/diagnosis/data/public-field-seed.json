@@ -1,0 +1,1202 @@
+[
+  {
+    "program":"curl","text":"curl: (6) Could not resolve host: example.invalid","exit_status":6,
+    "proposed_label":"network.dns_resolution","source_group":"curl-16237",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/16237","platform":"Linux x32","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl","text":"curl: (28) Connection timed out after 1001 milliseconds","exit_status":28,
+    "proposed_label":"network.connection_timeout","source_group":"curl-23318",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/23318","platform":"Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl","text":"curl: (28) Failed to connect to example.invalid port 443: Connection timed out","exit_status":28,
+    "proposed_label":"network.connection_timeout","source_group":"curl-8877",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/8877","platform":"Linux x86_64","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl","text":"curl: (60) SSL certificate problem: self-signed certificate","exit_status":60,
+    "proposed_label":"network.tls_certificate","source_group":"curl-13092",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/13092","platform":"Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl","text":"curl: (7) Failed to connect to localhost port 9999: Connection refused","exit_status":7,
+    "proposed_label":"network.connection_refused","source_group":"curl-5080",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/5080","platform":"Alpine Linux container","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl","text":"curl: (5) Could not resolve proxy: localhost","exit_status":5,
+    "proposed_label":"network.proxy_failure","source_group":"curl-16958",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/16958","platform":"Alpine Linux aarch64","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl","text":"curl: (22) The requested URL returned error: 416","exit_status":22,
+    "proposed_label":"network.http_error","source_group":"curl-12174",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/12174","platform":"Linux x86_64","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"docker","text":"Cannot connect to the Docker daemon at unix:///run/docker/docker.sock. Is the docker daemon running?","exit_status":1,
+    "proposed_label":"docker.daemon_unavailable","source_group":"github-community-160631",
+    "source_evidence":{"url":"https://github.com/orgs/community/discussions/160631","platform":"Linux runner container","exit_status_basis":"reported_exit_status","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl","text":"curl: (18) transfer closed with 1010633 bytes remaining to read","exit_status":18,
+    "proposed_label":null,"source_group":"curl-13289",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/13289","platform":"Linux x86_64","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl","text":"curl: (23) Failure writing output to destination","exit_status":23,
+    "proposed_label":null,"source_group":"juliaup-855",
+    "source_evidence":{"url":"https://github.com/JuliaLang/juliaup/issues/855","platform":"Ubuntu 22.04.4","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl","text":"curl: (3) URL rejected: Malformed input to a URL function","exit_status":3,
+    "proposed_label":null,"source_group":"boilerplates-1753",
+    "source_evidence":{"url":"https://github.com/ChristianLempa/boilerplates/issues/1753","platform":"Ubuntu Server 24.04","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl","text":"curl: (33) HTTP server doesn't seem to support byte ranges. Cannot resume.","exit_status":33,
+    "proposed_label":null,"source_group":"curl-2464",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/2464","platform":"Arch Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl","text":"curl: (61) Unrecognized content encoding type. libcurl understands deflate, gzip content encodings.","exit_status":61,
+    "proposed_label":null,"source_group":"curl-5578",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/5578","platform":"Linux x86_64","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl","text":"curl: (26) Failed to open/read local data from file/application","exit_status":26,
+    "proposed_label":null,"source_group":"curl-15761",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/15761","platform":"Linux x86_64","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"python3","text":"ModuleNotFoundError: No module named '_tkinter'","exit_status":1,
+    "proposed_label":"python.module_missing","source_group":"pysimplegui-5022",
+    "source_evidence":{"url":"https://github.com/PySimpleGUI/PySimpleGUI/issues/5022","platform":"Raspbian GNU/Linux 10","exit_status_basis":"reported_exit_status","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"apt-get","text":"E: Unable to locate package powershell","exit_status":100,
+    "proposed_label":"apt.package_unavailable","source_group":"linux-package-repositories-141",
+    "source_evidence":{"url":"https://github.com/microsoft/linux-package-repositories/issues/141","platform":"Ubuntu Linux container","exit_status_basis":"reported_exit_status","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"git","text":"error: pathspec 'preview' did not match any file(s) known to git","exit_status":1,
+    "proposed_label":"git.reference_missing","source_group":"run-gemini-cli-229",
+    "source_evidence":{"url":"https://github.com/google-github-actions/run-gemini-cli/issues/229","platform":"Ubuntu GitHub Actions runner","exit_status_basis":"reported_exit_status","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"git","text":"fatal: not a git repository: /example/.git/modules/fixture","exit_status":128,
+    "proposed_label":"git.repository_missing","source_group":"wandb-1565",
+    "source_evidence":{"url":"https://github.com/wandb/wandb/issues/1565","platform":"Ubuntu 20.04.1 LTS","exit_status_basis":"reported_exit_status","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"python3","text":"ModuleNotFoundError: No module named 'encodings'","exit_status":1,
+    "proposed_label":"python.module_missing","source_group":"nuitka-2168",
+    "source_evidence":{"url":"https://github.com/Nuitka/Nuitka/issues/2168","platform":"Linux","exit_status_basis":"reported_exit_status","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"apt-get","text":"E: Package 'libasound2' has no installation candidate","exit_status":100,
+    "proposed_label":"apt.package_unavailable","source_group":"setup-chrome-618",
+    "source_evidence":{"url":"https://github.com/browser-actions/setup-chrome/issues/618","platform":"Ubuntu 24.04 GitHub Actions runner","exit_status_basis":"reported_exit_status","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"apt-get","text":"E: Unable to fetch some archives","exit_status":100,
+    "proposed_label":null,"source_group":"runner-images-15296",
+    "source_evidence":{"url":"https://github.com/actions/runner-images/issues/15296","platform":"Ubuntu 26.04 runner","exit_status_basis":"reported_exit_status","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"apt-get","text":"E: Conflicting values set for option Signed-By regarding source https://example.invalid/ubuntu/ noble: /etc/apt/keyrings/docker.gpg != /etc/apt/keyrings/docker.asc","exit_status":100,
+    "proposed_label":"apt.repository_metadata","source_group":"ddev-8232",
+    "source_evidence":{"url":"https://github.com/ddev/ddev/issues/8232","platform":"Ubuntu 24.04 WSL2","exit_status_basis":"reported_exit_status","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"apt-get","text":"Hash Sum mismatch","exit_status":100,
+    "proposed_label":"apt.hash_mismatch","source_group":"runner-images-7067",
+    "source_evidence":{"url":"https://github.com/actions/runner-images/issues/7067","platform":"Ubuntu 20.04 runner","exit_status_basis":"reported_exit_status","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"git","text":"fatal: not in a git directory","exit_status":128,
+    "proposed_label":"git.repository_missing","source_group":"claude-code-action-1591",
+    "source_evidence":{"url":"https://github.com/anthropics/claude-code-action/issues/1591","platform":"Ubuntu GitHub Actions runner","exit_status_basis":"reported_exit_status","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"git","text":"fatal: not a git repository: '/example/openbmc/.git'","exit_status":128,
+    "proposed_label":"git.repository_missing","source_group":"openbmc-123",
+    "source_evidence":{"url":"https://github.com/Intel-BMC/openbmc/issues/123","platform":"Ubuntu 20.04","exit_status_basis":"reported_exit_status","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl","text":"curl: (35) error:0A00010B:SSL routines::wrong version number","exit_status":35,
+    "proposed_label":"network.tls_handshake","source_group":"curl-9931",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/9931","platform":"Ubuntu 20.04.5 x86_64","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl","text":"curl: (92) HTTP/2 stream 1 was not closed cleanly: PROTOCOL_ERROR (err 1)","exit_status":92,
+    "proposed_label":null,"source_group":"curl-12172",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/12172","platform":"Alpine 3.18.4 x86_64","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl","text":"curl: (56) Recv failure: Connection reset by peer","exit_status":56,
+    "proposed_label":"network.connection_reset","source_group":"curl-5611",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/5611","platform":"Ubuntu Linux x86_64","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl","text":"curl: (52) Empty reply from server","exit_status":52,
+    "proposed_label":null,"source_group":"lean4-15442",
+    "source_evidence":{"url":"https://github.com/leanprover/lean4/issues/15442","platform":"Ubuntu 24.04 aarch64 container","exit_status_basis":"reported_exit_status","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl","text":"curl: (35) SSL version range is not valid.","exit_status":35,
+    "proposed_label":null,"source_group":"curl-3261",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/3261","platform":"CentOS 7.5 x86_64","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"cargo","text":"error: failed to select a version for the requirement `quinn = \"^0.11.1\"`","exit_status":101,
+    "proposed_label":"rust.dependency_conflict","source_group":"tauri-11503",
+    "source_evidence":{"url":"https://github.com/tauri-apps/tauri/issues/11503","platform":"Arch Linux x86_64","exit_status_basis":"reported_exit_status","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"npm","text":"npm ERR! gyp ERR! build error","exit_status":1,
+    "proposed_label":null,"source_group":"n8n-1946",
+    "source_evidence":{"url":"https://github.com/n8n-io/n8n/issues/1946","platform":"Linux 5.11","exit_status_basis":"reported_exit_status","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"podman","text":"Error: short-name resolution enforced but cannot prompt without a TTY","exit_status":125,
+    "proposed_label":null,"source_group":"podman-11530",
+    "source_evidence":{"url":"https://github.com/podman-container-tools/podman/issues/11530","platform":"Fedora 34 amd64","exit_status_basis":"reported_exit_status","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"dd","text":"dd: error writing '/tmp/whitespace': No space left on device","exit_status":1,
+    "proposed_label":"storage.allocation_failed","source_group":"packer-plugin-vultr-77",
+    "source_evidence":{"url":"https://github.com/vultr/packer-plugin-vultr/issues/77","platform":"Ubuntu Linux virtual machine","exit_status_basis":"reported_exit_status","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (7) Failed to connect to 192.0.2.1 port 80 after 3084 ms: No route to host", "exit_status":7,
+    "proposed_label":"network.host_unreachable", "source_group":"cilium-cilium-35012",
+    "source_evidence":{"url":"https://github.com/cilium/cilium/issues/35012","platform":"Ubuntu","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (60) SSL certificate problem: invalid CA certificate", "exit_status":60,
+    "proposed_label":"network.tls_certificate", "source_group":"abhinavsingh-proxy.py-1426",
+    "source_evidence":{"url":"https://github.com/abhinavsingh/proxy.py/issues/1426","platform":"Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (7) Failed to connect to localhost port 3001 after 0 ms: Connection refused", "exit_status":7,
+    "proposed_label":"network.connection_refused", "source_group":"arthur-mdn-exportgrafanadashboardtopdf-7",
+    "source_evidence":{"url":"https://github.com/arthur-mdn/exportgrafanadashboardtopdf/issues/7","platform":"Debian","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (35) TLS connect error: error:0A000126:SSL routines::unexpected eof while reading", "exit_status":35,
+    "proposed_label":"network.tls_handshake", "source_group":"flathub-flathub-11334",
+    "source_evidence":{"url":"https://github.com/flathub/flathub/issues/11334","platform":"Fedora","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (6) Could not resolve host: example.invalid (Could not contact DNS servers)", "exit_status":6,
+    "proposed_label":"network.dns_resolution", "source_group":"jart-cosmopolitan-1499",
+    "source_evidence":{"url":"https://github.com/jart/cosmopolitan/issues/1499","platform":"Alpine Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (56) TCP connection reset by peer", "exit_status":56,
+    "proposed_label":"network.connection_reset", "source_group":"mitchellkrogza-nginx-ultimate-bad-bot-blocker-461",
+    "source_evidence":{"url":"https://github.com/mitchellkrogza/nginx-ultimate-bad-bot-blocker/issues/461","platform":"Ubuntu","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (22) The requested URL returned error: 404   rc=22", "exit_status":22,
+    "proposed_label":"network.http_error", "source_group":"wildcard-caro-1786",
+    "source_evidence":{"url":"https://github.com/wildcard/caro/issues/1786","platform":"Ubuntu","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (28) Operation timed out after 5000 milliseconds with 0 bytes received", "exit_status":28,
+    "proposed_label":"network.connection_timeout", "source_group":"abilityai-trinity-817",
+    "source_evidence":{"url":"https://github.com/abilityai/trinity/issues/817","platform":"Ubuntu","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (60) SSL certificate problem: unable to get local issuer certificate", "exit_status":60,
+    "proposed_label":"network.tls_certificate", "source_group":"andrewcchoi-sandbox-maxxing-9",
+    "source_evidence":{"url":"https://github.com/andrewcchoi/sandbox-maxxing/issues/9","platform":"Ubuntu","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (7) Failed to connect to 192.0.2.1 port 80: Connection refused", "exit_status":7,
+    "proposed_label":"network.connection_refused", "source_group":"bluesky-social-pds-159",
+    "source_evidence":{"url":"https://github.com/bluesky-social/pds/issues/159","platform":"Debian","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (35) TLS connect error: error:0A0000F4:SSL routines::unexpected message", "exit_status":35,
+    "proposed_label":"network.tls_handshake", "source_group":"humanitylabs-org-wizard-app-manager-868",
+    "source_evidence":{"url":"https://github.com/humanitylabs-org/wizard-app-manager/issues/868","platform":"Debian","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (6) Could not resolve host: example.invalid     (x6)", "exit_status":6,
+    "proposed_label":"network.dns_resolution", "source_group":"kirodotdev-kirocrew-7522",
+    "source_evidence":{"url":"https://github.com/kirodotdev/kirocrew/issues/7522","platform":"Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (22) The requested URL returned error: 404", "exit_status":22,
+    "proposed_label":"network.http_error", "source_group":"astral-sh-uv-19282",
+    "source_evidence":{"url":"https://github.com/astral-sh/uv/issues/19282","platform":"Ubuntu","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (28) Operation timed out", "exit_status":28,
+    "proposed_label":"network.connection_timeout", "source_group":"ai-openshell-openshell-4278",
+    "source_evidence":{"url":"https://github.com/ai-openshell/openshell/issues/4278","platform":"Ubuntu","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (60) SSL: no alternative certificate subject name matches target host name 'example.invalid'", "exit_status":60,
+    "proposed_label":"network.tls_certificate", "source_group":"anomalyco-opencode-45890",
+    "source_evidence":{"url":"https://github.com/anomalyco/opencode/issues/45890","platform":"Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (7) Failed to connect to 192.0.2.1 port 8080 after 0 ms: Connection refused", "exit_status":7,
+    "proposed_label":"network.connection_refused", "source_group":"cocofhu-grasp-1386",
+    "source_evidence":{"url":"https://github.com/cocofhu/grasp/issues/1386","platform":"Ubuntu","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (35) SSL_ERROR_SYSCALL in connection to example.invalid:443", "exit_status":35,
+    "proposed_label":"network.tls_handshake", "source_group":"lightjunction-sing-box-652",
+    "source_evidence":{"url":"https://github.com/lightjunction/sing-box/issues/652","platform":"Ubuntu","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (6) Could not resolve host: example.invalid (DNS server returned general failure)", "exit_status":6,
+    "proposed_label":"network.dns_resolution", "source_group":"nextcloud-all-in-one-8234",
+    "source_evidence":{"url":"https://github.com/nextcloud/all-in-one/issues/8234","platform":"Ubuntu","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (22) The requested URL returned error: 409", "exit_status":22,
+    "proposed_label":"network.http_error", "source_group":"baarai-artex-742",
+    "source_evidence":{"url":"https://github.com/baarai/artex/issues/742","platform":"Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (60) SSL certificate problem: certificate has expired", "exit_status":60,
+    "proposed_label":"network.tls_certificate", "source_group":"bharatdbpg-bharatdbms-pg-1393",
+    "source_evidence":{"url":"https://github.com/bharatdbpg/bharatdbms-pg/issues/1393","platform":"CentOS","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (28) Operation timed out ... with 2327 out of 202482 bytes received", "exit_status":28,
+    "proposed_label":"network.connection_timeout", "source_group":"cheaper-inference-omniroute-17196",
+    "source_evidence":{"url":"https://github.com/cheaper-inference/omniroute/issues/17196","platform":"Debian","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (7) Failed to connect to enterprise-gateway port 8888: Connection refused", "exit_status":7,
+    "proposed_label":"network.connection_refused", "source_group":"kubernetes-sigs-kind-3811",
+    "source_evidence":{"url":"https://github.com/kubernetes-sigs/kind/issues/3811","platform":"Ubuntu","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (6) Could not resolve host: example.invalid (over IPv6)", "exit_status":6,
+    "proposed_label":"network.dns_resolution", "source_group":"openclaw-openclaw-76857",
+    "source_evidence":{"url":"https://github.com/openclaw/openclaw/issues/76857","platform":"Debian","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (35) error:0A0C0103:SSL routines::internal error", "exit_status":35,
+    "proposed_label":"network.tls_handshake", "source_group":"curl-curl-10002",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/10002","platform":"Alpine Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (22) The requested URL returned error: 524", "exit_status":22,
+    "proposed_label":"network.http_error", "source_group":"community-scripts-proxmoxve-16852",
+    "source_evidence":{"url":"https://github.com/community-scripts/proxmoxve/issues/16852","platform":"Ubuntu","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (28) Operation timed out after 90000 milliseconds with 2195201 out of 52977364 bytes received", "exit_status":28,
+    "proposed_label":"network.connection_timeout", "source_group":"divyanshgolyan-rui-2099",
+    "source_evidence":{"url":"https://github.com/divyanshgolyan/rui/issues/2099","platform":"Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (60) SSL certificate problem: unable to get local issuer certificate More details here: https://example.invalid", "exit_status":60,
+    "proposed_label":"network.tls_certificate", "source_group":"fish-shell-fish-shell-9404",
+    "source_evidence":{"url":"https://github.com/fish-shell/fish-shell/issues/9404","platform":"Ubuntu","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (7) Failed to connect to x.x.x.x port 11434 after 0 ms: Connection refused)", "exit_status":7,
+    "proposed_label":"network.connection_refused", "source_group":"opea-project-genaiexamples-703",
+    "source_evidence":{"url":"https://github.com/opea-project/genaiexamples/issues/703","platform":"Ubuntu","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (6) Could not resolve host", "exit_status":6,
+    "proposed_label":"network.dns_resolution", "source_group":"tailscale-tailscale-22808",
+    "source_evidence":{"url":"https://github.com/tailscale/tailscale/issues/22808","platform":"Debian","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (35) BoringSSL SSL_connect: Resource temporarily unavailable in connection to example.invalid:443", "exit_status":35,
+    "proposed_label":"network.tls_handshake", "source_group":"curl-curl-10013",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/10013","platform":"Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (22) The requested URL returned error: 502", "exit_status":22,
+    "proposed_label":"network.http_error", "source_group":"crazy-max-docker-rtorrent-rutorrent-580",
+    "source_evidence":{"url":"https://github.com/crazy-max/docker-rtorrent-rutorrent/issues/580","platform":"Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (28) Operation timed out ... 0 bytes received", "exit_status":28,
+    "proposed_label":"network.connection_timeout", "source_group":"freeunitorg-freeunit-275",
+    "source_evidence":{"url":"https://github.com/freeunitorg/freeunit/issues/275","platform":"Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (60) SSL certificate problem: self-signed certificate in certificate chain", "exit_status":60,
+    "proposed_label":"network.tls_certificate", "source_group":"k3s-io-k3s-13064",
+    "source_evidence":{"url":"https://github.com/k3s-io/k3s/issues/13064","platform":"Debian","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (7) Failed to connect to example.invalid port 80 after 17 ms: Connection refused", "exit_status":7,
+    "proposed_label":"network.connection_refused", "source_group":"ddev-ddev-6629",
+    "source_evidence":{"url":"https://github.com/ddev/ddev/issues/6629","platform":"Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (35) OpenSSL/3.0.1: error:03000098:digital envelope routines::invalid digest", "exit_status":35,
+    "proposed_label":"network.tls_handshake", "source_group":"curl-curl-10135",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/10135","platform":"Fedora","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (6) Couldn't resolve host 'example.invalid'", "exit_status":6,
+    "proposed_label":"network.dns_resolution", "source_group":"curl-curl-3325",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/3325","platform":"Ubuntu","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (22) The requested URL returned error: 403", "exit_status":22,
+    "proposed_label":"network.http_error", "source_group":"gokurd-os-11",
+    "source_evidence":{"url":"https://github.com/gokurd/os/issues/11","platform":"Ubuntu","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (28) Connection timed out", "exit_status":28,
+    "proposed_label":"network.connection_timeout", "source_group":"hiddify-hiddify-manager-5728",
+    "source_evidence":{"url":"https://github.com/hiddify/hiddify-manager/issues/5728","platform":"Ubuntu","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (60) SSL certificate problem, verify that the CA cert is OK. Details:", "exit_status":60,
+    "proposed_label":"network.tls_certificate", "source_group":"libwww-perl-mozilla-ca-2",
+    "source_evidence":{"url":"https://github.com/libwww-perl/mozilla-ca/issues/2","platform":"Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (35) OpenSSL/3.0.8: error:16000069:STORE routines::unregistered scheme", "exit_status":35,
+    "proposed_label":"network.tls_handshake", "source_group":"curl-curl-10702",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/10702","platform":"Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (6) Could not resolve host: example.invalid Name or service not known", "exit_status":6,
+    "proposed_label":"network.dns_resolution", "source_group":"curl-curl-6726",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/6726","platform":"CentOS","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (7) Failed to connect to localhost port 8443 after 0 ms: Connection refused", "exit_status":7,
+    "proposed_label":"network.connection_refused", "source_group":"civetweb-civetweb-1316",
+    "source_evidence":{"url":"https://github.com/civetweb/civetweb/issues/1316","platform":"Ubuntu","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (22) The requested URL returned error: 503", "exit_status":22,
+    "proposed_label":"network.http_error", "source_group":"community-scripts-proxmoxve-17368",
+    "source_evidence":{"url":"https://github.com/community-scripts/proxmoxve/issues/17368","platform":"Ubuntu","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (28) Operation timed out after 120001 ms with 19139 out of 1099788 bytes received", "exit_status":28,
+    "proposed_label":"network.connection_timeout", "source_group":"hydralauncher-hydra-2749",
+    "source_evidence":{"url":"https://github.com/hydralauncher/hydra/issues/2749","platform":"Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (60) SSL certificate problem: certificate is not yet valid", "exit_status":60,
+    "proposed_label":"network.tls_certificate", "source_group":"project-chip-certification-tool-650",
+    "source_evidence":{"url":"https://github.com/project-chip/certification-tool/issues/650","platform":"Ubuntu","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (35) error:100F907D:elliptic curve routines:ossl_ecdsa_sign_sig:missing private key", "exit_status":35,
+    "proposed_label":"network.tls_handshake", "source_group":"curl-curl-11658",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/11658","platform":"Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (7) Failed to connect to localhost port 8080: Connection refused", "exit_status":7,
+    "proposed_label":"network.connection_refused", "source_group":"google-cadvisor-3612",
+    "source_evidence":{"url":"https://github.com/google/cadvisor/issues/3612","platform":"Ubuntu","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (28) Failed to connect to example.invalid port 443 after 20000 ms: Timeout was reached", "exit_status":28,
+    "proposed_label":"network.connection_timeout", "source_group":"kervektor-games-13",
+    "source_evidence":{"url":"https://github.com/kervektor/games/issues/13","platform":"Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (60) SSL certificate OpenSSL verify result: certificate has expired (10)", "exit_status":60,
+    "proposed_label":"network.tls_certificate", "source_group":"ptt-ptt-term-61",
+    "source_evidence":{"url":"https://github.com/ptt/ptt-term/issues/61","platform":"Fedora","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (35) OpenSSL/3.1.2: error:0A00010B:SSL routines::wrong version number", "exit_status":35,
+    "proposed_label":"network.tls_handshake", "source_group":"curl-curl-11716",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/11716","platform":"CentOS","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (7) Failed to connect to example.invalid port 443 after 0 ms: Connection refused", "exit_status":7,
+    "proposed_label":"network.connection_refused", "source_group":"curl-curl-11104",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/11104","platform":"Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (7) Failed to connect to iis port 80: Connection timed out", "exit_status":7,
+    "proposed_label":"network.connection_timeout", "source_group":"moby-moby-36811",
+    "source_evidence":{"url":"https://github.com/moby/moby/issues/36811","platform":"Ubuntu","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (60) SSL peer certificate or SSH remote key was not OK", "exit_status":60,
+    "proposed_label":"network.tls_certificate", "source_group":"curl-curl-12422",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/12422","platform":"Ubuntu","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (35) OpenSSL SSL_connect: SSL_ERROR_SYSCALL in connection to example.invalid:443", "exit_status":35,
+    "proposed_label":"network.tls_handshake", "source_group":"curl-curl-14154",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/14154","platform":"Ubuntu","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (7) Failed to connect to localhost port 6443 after 0 ms: Connection refused", "exit_status":7,
+    "proposed_label":"network.connection_refused", "source_group":"kubernetes-kubernetes-132041",
+    "source_evidence":{"url":"https://github.com/kubernetes/kubernetes/issues/132041","platform":"Ubuntu","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (28) Failed to connect to 192.0.2.1 port 8090 after 135539 ms: Operation timed out", "exit_status":28,
+    "proposed_label":"network.connection_timeout", "source_group":"openperouter-openperouter-342",
+    "source_evidence":{"url":"https://github.com/openperouter/openperouter/issues/342","platform":"Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (35) OpenSSL SSL_connect: SSL_ERROR_SYSCALL in connection", "exit_status":35,
+    "proposed_label":"network.tls_handshake", "source_group":"curl-curl-4684",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/4684","platform":"CentOS","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (7) Failed to connect to localhost port 9115: Connection refused", "exit_status":7,
+    "proposed_label":"network.connection_refused", "source_group":"prometheus-blackbox_exporter-1348",
+    "source_evidence":{"url":"https://github.com/prometheus/blackbox_exporter/issues/1348","platform":"Debian","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (28) Resolving timed out after 10000 milliseconds", "exit_status":28,
+    "proposed_label":"network.connection_timeout", "source_group":"passteque-gluetun-3507",
+    "source_evidence":{"url":"https://github.com/passteque/gluetun/issues/3507","platform":"Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (35) error:1417B07B:SSL routines:tls_process_cert_verify:bad signature", "exit_status":35,
+    "proposed_label":"network.tls_handshake", "source_group":"curl-curl-6711",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/6711","platform":"Arch Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (7) Failed to connect to localhost port 8000 after 0 ms: Connection refused", "exit_status":7,
+    "proposed_label":"network.connection_refused", "source_group":"oceanprotocol-ocean-node-627",
+    "source_evidence":{"url":"https://github.com/oceanprotocol/ocean-node/issues/627","platform":"Ubuntu","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (28) SSL connection timeout", "exit_status":28,
+    "proposed_label":"network.connection_timeout", "source_group":"astral-sh-uv-16043",
+    "source_evidence":{"url":"https://github.com/astral-sh/uv/issues/16043","platform":"Ubuntu","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (35) error:14094410:SSL routines:ssl3_read_bytes:sslv3 alert handshake failure", "exit_status":35,
+    "proposed_label":"network.tls_handshake", "source_group":"curl-curl-6790",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/6790","platform":"Ubuntu","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (7) Failed to connect to localhost port 9002: Connection refused", "exit_status":7,
+    "proposed_label":"network.connection_refused", "source_group":"curl-curl-3343",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/3343","platform":"Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (28) Failed to connect to encrypted port 80 after 129377 ms: Operation timed out", "exit_status":28,
+    "proposed_label":"network.connection_timeout", "source_group":"moby-moby-43443",
+    "source_evidence":{"url":"https://github.com/moby/moby/issues/43443","platform":"Ubuntu","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (35) gnutls_handshake() failed: An illegal parameter has been received.", "exit_status":35,
+    "proposed_label":"network.tls_handshake", "source_group":"curl-curl-7277",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/7277","platform":"Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (28) FTP response timeout", "exit_status":28,
+    "proposed_label":"network.connection_timeout", "source_group":"curl-curl-11720",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/11720","platform":"Debian","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (35) error:141E70BF:SSL routines:tls_construct_client_hello:no protocols available", "exit_status":35,
+    "proposed_label":"network.tls_handshake", "source_group":"curl-curl-8032",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/8032","platform":"Red Hat Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (7) Failed to connect to example.invalid port 80: Operation timed out", "exit_status":7,
+    "proposed_label":"network.connection_timeout", "source_group":"curl-curl-3338",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/3338","platform":"Alpine Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (35) error:0A000152:SSL routines::unsafe legacy renegotiation disabled", "exit_status":35,
+    "proposed_label":"network.tls_handshake", "source_group":"curl-curl-8943",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/8943","platform":"Debian","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (35) error:0A000172:SSL routines::wrong signature type", "exit_status":35,
+    "proposed_label":"network.tls_handshake", "source_group":"curl-curl-9186",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/9186","platform":"Debian","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (28) Connection timed out after 15000 milliseconds", "exit_status":28,
+    "proposed_label":"network.connection_timeout", "source_group":"adguardteam-adguardhome-8767",
+    "source_evidence":{"url":"https://github.com/adguardteam/adguardhome/issues/8767","platform":"Amazon Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (28) Operation timed out after 300002 milliseconds with 0 bytes received", "exit_status":28,
+    "proposed_label":"network.connection_timeout", "source_group":"amd-playbooks-1096",
+    "source_evidence":{"url":"https://github.com/amd/playbooks/issues/1096","platform":"Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (28) Operation timed out after 300823 milliseconds with 0 out of 0 bytes received", "exit_status":28,
+    "proposed_label":"network.connection_timeout", "source_group":"fedora-copr-copr-1033",
+    "source_evidence":{"url":"https://github.com/fedora-copr/copr/issues/1033","platform":"Fedora","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (28) Failed to connect to 192.0.2.1 port 80 after 75004 ms: Operation timed out", "exit_status":28,
+    "proposed_label":"network.connection_timeout", "source_group":"cilium-cilium-33710",
+    "source_evidence":{"url":"https://github.com/cilium/cilium/issues/33710","platform":"Ubuntu","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (28) Resolving timed out after 4001 milliseconds", "exit_status":28,
+    "proposed_label":"network.connection_timeout", "source_group":"curl-curl-11564",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/11564","platform":"Ubuntu","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (28) Operation timed out after 10001 milliseconds with 0 bytes received", "exit_status":28,
+    "proposed_label":"network.connection_timeout", "source_group":"armbian-build-6790",
+    "source_evidence":{"url":"https://github.com/armbian/build/issues/6790","platform":"Ubuntu","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (28) Operation timed out after 15002 milliseconds with 47632 out of 235038 bytes received", "exit_status":28,
+    "proposed_label":"network.connection_timeout", "source_group":"microsoft-wsl-40615",
+    "source_evidence":{"url":"https://github.com/microsoft/wsl/issues/40615","platform":"Ubuntu","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (28) Connection timed out after 5002 milliseconds", "exit_status":28,
+    "proposed_label":"network.connection_timeout", "source_group":"softmax-universe-coworld-1",
+    "source_evidence":{"url":"https://github.com/softmax-universe/coworld/issues/1","platform":"Ubuntu","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (28) Resolving timed out after 15001 milliseconds", "exit_status":28,
+    "proposed_label":"network.connection_timeout", "source_group":"curl-curl-11684",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/11684","platform":"Ubuntu","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (28) Operation timed out after 75002 milliseconds with 40 bytes received", "exit_status":28,
+    "proposed_label":"network.connection_timeout", "source_group":"caddyserver-caddy-8103",
+    "source_evidence":{"url":"https://github.com/caddyserver/caddy/issues/8103","platform":"Alpine Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (28) Operation timed out after 12061 milliseconds with 2228224 out of 89063097 bytes received", "exit_status":28,
+    "proposed_label":"network.connection_timeout", "source_group":"pingdotgg-t3code-18113",
+    "source_evidence":{"url":"https://github.com/pingdotgg/t3code/issues/18113","platform":"Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (28) Connection timed out after 30002 milliseconds", "exit_status":28,
+    "proposed_label":"network.connection_timeout", "source_group":"termux-termux-packages-32620",
+    "source_evidence":{"url":"https://github.com/termux/termux-packages/issues/32620","platform":"Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (28) Resolving timed out after 1000 milliseconds", "exit_status":28,
+    "proposed_label":"network.connection_timeout", "source_group":"curl-curl-2975",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/2975","platform":"Arch Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (28) Operation timed out after 30001 milliseconds with 0 bytes received", "exit_status":28,
+    "proposed_label":"network.connection_timeout", "source_group":"collaboraonline-richdocumentscode-356",
+    "source_evidence":{"url":"https://github.com/collaboraonline/richdocumentscode/issues/356","platform":"Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (28) Operation timed out after 300460 milliseconds with 0 out of 0 bytes received", "exit_status":28,
+    "proposed_label":"network.connection_timeout", "source_group":"shadowsocks-shadowsocks-rust-410",
+    "source_evidence":{"url":"https://github.com/shadowsocks/shadowsocks-rust/issues/410","platform":"Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (28) Connection timed out after 10002 milliseconds", "exit_status":28,
+    "proposed_label":"network.connection_timeout", "source_group":"webmin-webmin-2903",
+    "source_evidence":{"url":"https://github.com/webmin/webmin/issues/2903","platform":"Debian","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (28) Operation timed out after 10002 milliseconds with 0 bytes received", "exit_status":28,
+    "proposed_label":"network.connection_timeout", "source_group":"concord-net-flclash-2156",
+    "source_evidence":{"url":"https://github.com/concord-net/flclash/issues/2156","platform":"Ubuntu","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (28) Operation timed out after 300433 milliseconds with 0 out of 0 bytes received", "exit_status":28,
+    "proposed_label":"network.connection_timeout", "source_group":"sonycore-v2raygen-4",
+    "source_evidence":{"url":"https://github.com/sonycore/v2raygen/issues/4","platform":"Ubuntu","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (28) Connection timed out after 30001 milliseconds", "exit_status":28,
+    "proposed_label":"network.connection_timeout", "source_group":"zrsx-termux-ng-913",
+    "source_evidence":{"url":"https://github.com/zrsx/termux-ng/issues/913","platform":"Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (28) Operation timed out after 15002 milliseconds with 0 bytes received", "exit_status":28,
+    "proposed_label":"network.connection_timeout", "source_group":"desktop-commander-remote-desktop-commander-75",
+    "source_evidence":{"url":"https://github.com/desktop-commander/remote-desktop-commander/issues/75","platform":"Ubuntu","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (28) Operation timed out after 6652 milliseconds with 154439 out of 2898701 bytes received", "exit_status":28,
+    "proposed_label":"network.connection_timeout", "source_group":"zywe03-realm-xwpf-27",
+    "source_evidence":{"url":"https://github.com/zywe03/realm-xwpf/issues/27","platform":"Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (28) Connection timed out after 10001 milliseconds", "exit_status":28,
+    "proposed_label":"network.connection_timeout", "source_group":"moby-moby-41495",
+    "source_evidence":{"url":"https://github.com/moby/moby/issues/41495","platform":"Ubuntu","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (28) Operation timed out after 6001 milliseconds with 0 bytes received", "exit_status":28,
+    "proposed_label":"network.connection_timeout", "source_group":"ferrum-edge-ferrum-edge-4411",
+    "source_evidence":{"url":"https://github.com/ferrum-edge/ferrum-edge/issues/4411","platform":"Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (28) Operation timed out after 120002 milliseconds with 16384 out of 151485 bytes received", "exit_status":28,
+    "proposed_label":"network.connection_timeout", "source_group":"community-scripts-proxmoxve-13881",
+    "source_evidence":{"url":"https://github.com/community-scripts/proxmoxve/issues/13881","platform":"Debian","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (28) Operation timed out after 5001 milliseconds with 0 bytes received", "exit_status":28,
+    "proposed_label":"network.connection_timeout", "source_group":"flop-labs-network-2048",
+    "source_evidence":{"url":"https://github.com/flop-labs/network/issues/2048","platform":"Ubuntu","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (28) Operation timed out after 120000 milliseconds with 138313728 out of 332116644 bytes received", "exit_status":28,
+    "proposed_label":"network.connection_timeout", "source_group":"community-scripts-proxmoxve-14526",
+    "source_evidence":{"url":"https://github.com/community-scripts/proxmoxve/issues/14526","platform":"Debian","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (28) Operation timed out after 15001 milliseconds with 0 bytes received", "exit_status":28,
+    "proposed_label":"network.connection_timeout", "source_group":"haugene-docker-transmission-openvpn-3045",
+    "source_evidence":{"url":"https://github.com/haugene/docker-transmission-openvpn/issues/3045","platform":"Ubuntu","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (97) cannot complete SOCKS5 connection to 127.0.0.1. (5)", "exit_status":97,
+    "proposed_label":null, "source_group":"adguardteam-adguardcli-158",
+    "source_evidence":{"url":"https://github.com/adguardteam/adguardcli/issues/158","platform":"Fedora","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (7) Failed to connect to example.invalid port 8086 after 29 ms: Could not connect to server", "exit_status":7,
+    "proposed_label":null, "source_group":"ahembree-ansible-hms-docker-151",
+    "source_evidence":{"url":"https://github.com/ahembree/ansible-hms-docker/issues/151","platform":"Ubuntu","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (47) Maximum (50) redirects followed", "exit_status":47,
+    "proposed_label":null, "source_group":"apache-apisix-ingress-controller-2033",
+    "source_evidence":{"url":"https://github.com/apache/apisix-ingress-controller/issues/2033","platform":"Debian","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (56) OpenSSL SSL_read: error:1408F119:SSL routines:ssl3_get_record:decryption failed or bad record mac, errno 0", "exit_status":56,
+    "proposed_label":null, "source_group":"dotnet-vscode-csharp-4168",
+    "source_evidence":{"url":"https://github.com/dotnet/vscode-csharp/issues/4168","platform":"Debian","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (79) Error in the SSH layer", "exit_status":79,
+    "proposed_label":null, "source_group":"curl-curl-10941",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/10941","platform":"Arch Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (78) Could not open remote file for reading: SFTP server: No such file", "exit_status":78,
+    "proposed_label":null, "source_group":"curl-curl-11001",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/11001","platform":"Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (2) Failure establishing ssh session: -5, Unable to exchange encryption keys", "exit_status":2,
+    "proposed_label":null, "source_group":"curl-curl-11038",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/11038","platform":"Ubuntu","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (95) QUIC connection is draining", "exit_status":95,
+    "proposed_label":null, "source_group":"curl-curl-12037",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/12037","platform":"Arch Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (45) bind failed with errno 22: Invalid argument", "exit_status":45,
+    "proposed_label":null, "source_group":"curl-curl-14782",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/14782","platform":"CentOS","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (48) An unknown option was passed in to libcurl", "exit_status":48,
+    "proposed_label":null, "source_group":"curl-curl-16470",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/16470","platform":"Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (16) Error in the HTTP2 framing layer", "exit_status":16,
+    "proposed_label":null, "source_group":"curl-curl-16535",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/16535","platform":"Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (63) Maximum file size exceeded", "exit_status":63,
+    "proposed_label":null, "source_group":"curl-curl-17820",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/17820","platform":"Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (77) error adding trust anchors from file: cert/selfsigned.crt", "exit_status":77,
+    "proposed_label":null, "source_group":"curl-curl-19583",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/19583","platform":"Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (27) Out of memory", "exit_status":27,
+    "proposed_label":null, "source_group":"curl-curl-23663",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/23663","platform":"Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (36) failed to resume file:// transfer", "exit_status":36,
+    "proposed_label":null, "source_group":"curl-curl-6845",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/6845","platform":"Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (92) HTTP/2 stream 1 was not closed cleanly: INTERNAL_ERROR (err 2)", "exit_status":92,
+    "proposed_label":null, "source_group":"actions-setup-dotnet-613",
+    "source_evidence":{"url":"https://github.com/actions/setup-dotnet/issues/613","platform":"Ubuntu","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (7) Failed to connect to influxdb port 8086 after 4 ms: Could not connect to server", "exit_status":7,
+    "proposed_label":null, "source_group":"alexjustesen-speedtest-tracker-1693",
+    "source_evidence":{"url":"https://github.com/alexjustesen/speedtest-tracker/issues/1693","platform":"Ubuntu","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (97) Can't complete SOCKS5 connection to ip-api.com. (1)", "exit_status":97,
+    "proposed_label":null, "source_group":"dofastted-vm2api-1016",
+    "source_evidence":{"url":"https://github.com/dofastted/vm2api/issues/1016","platform":"Ubuntu","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (3) unmatched brace in URL position 39:", "exit_status":3,
+    "proposed_label":null, "source_group":"hypertidy-gdal-r-ci-58",
+    "source_evidence":{"url":"https://github.com/hypertidy/gdal-r-ci/issues/58","platform":"Ubuntu","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (23) Failure writing output to destination, passed 16366 returned 4163", "exit_status":23,
+    "proposed_label":null, "source_group":"jinnnyang-prime-agent-130",
+    "source_evidence":{"url":"https://github.com/jinnnyang/prime-agent/issues/130","platform":"Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (18) transfer closed with (some random number) bytes remaining to read.", "exit_status":18,
+    "proposed_label":null, "source_group":"linuxserver-archive-docker-rutorrent-172",
+    "source_evidence":{"url":"https://github.com/linuxserver-archive/docker-rutorrent/issues/172","platform":"Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (56) OpenSSL SSL_read: OpenSSL/3.5.8: error:0A000126:SSL routines::unexpected eof while reading, errno 0", "exit_status":56,
+    "proposed_label":null, "source_group":"rancher-rke2-11211",
+    "source_evidence":{"url":"https://github.com/rancher/rke2/issues/11211","platform":"Ubuntu","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (79) wolfssh SFTP connect error -1051 / WS_MATCH_KEY_ALGO_E / cannot match key algo with peer", "exit_status":79,
+    "proposed_label":null, "source_group":"curl-curl-16794",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/16794","platform":"Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (95) HTTP/3 stream 0 reset by server", "exit_status":95,
+    "proposed_label":null, "source_group":"curl-curl-20195",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/20195","platform":"Debian","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (2) Failure establishing ssh session: -2, Failed getting banner", "exit_status":2,
+    "proposed_label":null, "source_group":"curl-curl-4295",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/4295","platform":"Arch Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (78) Remote file not found", "exit_status":78,
+    "proposed_label":null, "source_group":"curl-curl-5983",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/5983","platform":"Ubuntu","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (16) HTTP/2 stream 1 was not closed cleanly: error_code = 1", "exit_status":16,
+    "proposed_label":null, "source_group":"curl-curl-674",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/674","platform":"Debian","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (7) Failed to connect to ::1 port 7001 after 0 ms: Couldn't connect to server", "exit_status":7,
+    "proposed_label":null, "source_group":"bluecherrydvr-bluecherry-apps-710",
+    "source_evidence":{"url":"https://github.com/bluecherrydvr/bluecherry-apps/issues/710","platform":"Ubuntu","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (92) HTTP/2 stream 1 was not closed cleanly: CANCEL (err 8)", "exit_status":92,
+    "proposed_label":null, "source_group":"cloudflare-pingora-558",
+    "source_evidence":{"url":"https://github.com/cloudflare/pingora/issues/558","platform":"Amazon Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (97) connection to proxy closed", "exit_status":97,
+    "proposed_label":null, "source_group":"i2p-i2p.i2p-315",
+    "source_evidence":{"url":"https://github.com/i2p/i2p.i2p/issues/315","platform":"Ubuntu","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (18) end of response with 95996 bytes missing        (first run, connection dropped after 4 KB)", "exit_status":18,
+    "proposed_label":null, "source_group":"peiikai-lasrecomp-737",
+    "source_evidence":{"url":"https://github.com/peiikai/lasrecomp/issues/737","platform":"Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (23) Failure writing output", "exit_status":23,
+    "proposed_label":null, "source_group":"zts212653-clowder-ai-127",
+    "source_evidence":{"url":"https://github.com/zts212653/clowder-ai/issues/127","platform":"Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (56) OpenSSL SSL_read: Connection closed abruptly, errno 0 (Fatal because this is a curl debug build)", "exit_status":56,
+    "proposed_label":null, "source_group":"curl-curl-10172",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/10172","platform":"Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (3) bad range in URL position 12:", "exit_status":3,
+    "proposed_label":null, "source_group":"curl-curl-4772",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/4772","platform":"Ubuntu","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (7) Failed to connect to localhost port 3128 after 0 ms: Couldn't connect to server", "exit_status":7,
+    "proposed_label":null, "source_group":"eddieland-canopy-1308",
+    "source_evidence":{"url":"https://github.com/eddieland/canopy/issues/1308","platform":"Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (92) HTTP/2 stream 1 was not closed cleanly before end of the underlying stream", "exit_status":92,
+    "proposed_label":null, "source_group":"haproxy-haproxy-2923",
+    "source_evidence":{"url":"https://github.com/haproxy/haproxy/issues/2923","platform":"Red Hat Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (18) end of response with 617 bytes missing] does not contain [transfer closed]", "exit_status":18,
+    "proposed_label":null, "source_group":"voxpupuli-openvox-ca-606",
+    "source_evidence":{"url":"https://github.com/voxpupuli/openvox-ca/issues/606","platform":"Ubuntu","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (23) client returned ERROR on write of 16375 bytes", "exit_status":23,
+    "proposed_label":null, "source_group":"astral-sh-uv-12728",
+    "source_evidence":{"url":"https://github.com/astral-sh/uv/issues/12728","platform":"Ubuntu","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (56) OpenSSL SSL_read: error:0A000126:SSL routines::unexpected eof while reading, errno 0", "exit_status":56,
+    "proposed_label":null, "source_group":"curl-curl-10997",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/10997","platform":"Ubuntu","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (97) cannot complete SOCKS5 connection to gatewayapi.telegram.org. (8)", "exit_status":97,
+    "proposed_label":null, "source_group":"curl-curl-24152",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/24152","platform":"Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (3) bad range specification in URL position 9:", "exit_status":3,
+    "proposed_label":null, "source_group":"curl-curl-8096",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/8096","platform":"Ubuntu","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (7) Failed to connect to api port 3000 after 145 ms: Could not connect to server", "exit_status":7,
+    "proposed_label":null, "source_group":"ever-co-ever-gauzy-8559",
+    "source_evidence":{"url":"https://github.com/ever-co/ever-gauzy/issues/8559","platform":"Ubuntu","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (92) Invalid HTTP header field was received: frame type: 1, stream: 1, name: [connection], value: [close]", "exit_status":92,
+    "proposed_label":null, "source_group":"ladybirdbrowser-ladybird-14082",
+    "source_evidence":{"url":"https://github.com/ladybirdbrowser/ladybird/issues/14082","platform":"Ubuntu","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (23) Failed writing header", "exit_status":23,
+    "proposed_label":null, "source_group":"curl-curl-10768",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/10768","platform":"Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (56) HTTP/2 stream 1 was reset", "exit_status":56,
+    "proposed_label":null, "source_group":"curl-curl-11194",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/11194","platform":"Fedora","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (18) transfer closed with 3736 bytes remaining to read", "exit_status":18,
+    "proposed_label":null, "source_group":"aio-libs-aiohttp-840",
+    "source_evidence":{"url":"https://github.com/aio-libs/aiohttp/issues/840","platform":"Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (7) Failed to connect to localhost port 3552 after 0 ms: Could not connect to server", "exit_status":7,
+    "proposed_label":null, "source_group":"getarcaneapp-arcane-5069",
+    "source_evidence":{"url":"https://github.com/getarcaneapp/arcane/issues/5069","platform":"Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (92) HTTP/2 stream 1 reset by server (error 0x2 INTERNAL_ERROR)", "exit_status":92,
+    "proposed_label":null, "source_group":"stubbedev-xilo-63",
+    "source_evidence":{"url":"https://github.com/stubbedev/xilo/issues/63","platform":"Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (23) Failed writing received data to disk/application", "exit_status":23,
+    "proposed_label":null, "source_group":"curl-curl-14941",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/14941","platform":"Ubuntu","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (56) OpenSSL SSL_read: SSL_ERROR_SYSCALL, errno 0", "exit_status":56,
+    "proposed_label":null, "source_group":"curl-curl-15669",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/15669","platform":"Alpine Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (18) transfer closed with 502043195 bytes remaining to read", "exit_status":18,
+    "proposed_label":null, "source_group":"ansible-ansible-84825",
+    "source_evidence":{"url":"https://github.com/ansible/ansible/issues/84825","platform":"Ubuntu","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (7) Failed to connect to 192.0.2.1 port 18099 after 0 ms: Couldn't connect to server", "exit_status":7,
+    "proposed_label":null, "source_group":"php-php-src-25695",
+    "source_evidence":{"url":"https://github.com/php/php-src/issues/25695","platform":"Ubuntu","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (92) HTTP/2 stream 1 was not closed cleanly: REFUSED_STREAM (err 7)", "exit_status":92,
+    "proposed_label":null, "source_group":"svthalia-concrexit-435",
+    "source_evidence":{"url":"https://github.com/svthalia/concrexit/issues/435","platform":"Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (23) Failed writing data\".", "exit_status":23,
+    "proposed_label":null, "source_group":"curl-curl-2719",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/2719","platform":"Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (56) BoringSSL SSL_read: error:100000b6:SSL routines:OPENSSL_internal:NO_RENEGOTIATION, errno 0", "exit_status":56,
+    "proposed_label":null, "source_group":"curl-curl-3258",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/3258","platform":"Ubuntu","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (18) transfer closed with 835944 bytes remaining to read", "exit_status":18,
+    "proposed_label":null, "source_group":"ari-ban-issue-test-1272",
+    "source_evidence":{"url":"https://github.com/ari-ban/issue-test/issues/1272","platform":"Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (7) Failed to connect to c1 port 80 after 0 ms: Could not connect to server", "exit_status":7,
+    "proposed_label":null, "source_group":"podman-container-tools-podman-29175",
+    "source_evidence":{"url":"https://github.com/podman-container-tools/podman/issues/29175","platform":"Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (92) HTTP/2 stream 0 was not closed cleanly: HTTP_1_1_REQUIRED (err 13)", "exit_status":92,
+    "proposed_label":null, "source_group":"curl-curl-3696",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/3696","platform":"Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (56) OpenSSL SSL_read: error:14095126:SSL routines:ssl3_read_n:unexpected eof while reading, errno 0", "exit_status":56,
+    "proposed_label":null, "source_group":"curl-curl-5138",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/5138","platform":"Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (23) Failure writing output to destination, passed 1370 returned 1351", "exit_status":23,
+    "proposed_label":null, "source_group":"spotx-official-spotx-bash-101",
+    "source_evidence":{"url":"https://github.com/spotx-official/spotx-bash/issues/101","platform":"Arch Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (18) transfer closed with 612 bytes remaining to read", "exit_status":18,
+    "proposed_label":null, "source_group":"canonical-lxd-8383",
+    "source_evidence":{"url":"https://github.com/canonical/lxd/issues/8383","platform":"Arch Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (7) Failed to connect to 192.0.2.1 port 80 after 0 ms: Could not connect to server", "exit_status":7,
+    "proposed_label":null, "source_group":"cilium-cilium-50058",
+    "source_evidence":{"url":"https://github.com/cilium/cilium/issues/50058","platform":"Ubuntu","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (56) OpenSSL SSL_read: OpenSSL/3.5.4: error:0A000126:SSL routines::unexpected eof while reading, errno 0", "exit_status":56,
+    "proposed_label":null, "source_group":"podman-container-tools-podman-27765",
+    "source_evidence":{"url":"https://github.com/podman-container-tools/podman/issues/27765","platform":"Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (23) client returned ERROR on write of 850 bytes", "exit_status":23,
+    "proposed_label":null, "source_group":"astral-sh-uv-14151",
+    "source_evidence":{"url":"https://github.com/astral-sh/uv/issues/14151","platform":"Ubuntu","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (92) HTTP/2 stream 3 was not closed cleanly: INTERNAL_ERROR (err 2)", "exit_status":92,
+    "proposed_label":null, "source_group":"curl-curl-11826",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/11826","platform":"Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (18) transfer closed with 601815016 bytes remaining to read", "exit_status":18,
+    "proposed_label":null, "source_group":"dglinux-issues-22",
+    "source_evidence":{"url":"https://github.com/dglinux/issues/issues/22","platform":"Ubuntu","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (7) Failed to connect to example.invalid port 80 after 1 ms: Couldn't connect to server", "exit_status":7,
+    "proposed_label":null, "source_group":"ddev-ddev-7209",
+    "source_evidence":{"url":"https://github.com/ddev/ddev/issues/7209","platform":"Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (92) HTTP/2 stream 0 was not closed cleanly: PROTOCOL_ERROR (err 1)", "exit_status":92,
+    "proposed_label":null, "source_group":"curl-curl-3527",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/3527","platform":"CentOS","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (23) Failure writing output to destination, passed 12856 returned 0", "exit_status":23,
+    "proposed_label":null, "source_group":"tlbx-ai-tlbx-105",
+    "source_evidence":{"url":"https://github.com/tlbx-ai/tlbx/issues/105","platform":"Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (18) transfer closed with 462139262 bytes remaining to read", "exit_status":18,
+    "proposed_label":null, "source_group":"ega-archive-ega-download-client-209",
+    "source_evidence":{"url":"https://github.com/ega-archive/ega-download-client/issues/209","platform":"CentOS","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (7) Failed to connect to seaweed port 8333 after 0 ms: Couldn't connect to server", "exit_status":7,
+    "proposed_label":null, "source_group":"moby-moby-49537",
+    "source_evidence":{"url":"https://github.com/moby/moby/issues/49537","platform":"Ubuntu","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (92) HTTP/2 stream 0 was not closed cleanly: INTERNAL_ERROR (err 2)", "exit_status":92,
+    "proposed_label":null, "source_group":"curl-curl-12121",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/12121","platform":"Ubuntu","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (23) client returned ERROR on write of 49 bytes", "exit_status":23,
+    "proposed_label":null, "source_group":"curl-curl-23858",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/23858","platform":"Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (18) transfer closed with 4913369 bytes remaining to read", "exit_status":18,
+    "proposed_label":null, "source_group":"envoyproxy-envoy-5704",
+    "source_evidence":{"url":"https://github.com/envoyproxy/envoy/issues/5704","platform":"Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (7) Failed to connect to blah port 80 after 0 ms: Couldn't connect to server", "exit_status":7,
+    "proposed_label":null, "source_group":"curl-curl-18748",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/18748","platform":"Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (23) Failure writing output to destination, passed 1360 returned 0", "exit_status":23,
+    "proposed_label":null, "source_group":"tylerwillis-panopticon-205",
+    "source_evidence":{"url":"https://github.com/tylerwillis/panopticon/issues/205","platform":"Debian","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (18) transfer closed with 132 bytes remaining to read", "exit_status":18,
+    "proposed_label":null, "source_group":"fullstaq-ruby-server-edition-41",
+    "source_evidence":{"url":"https://github.com/fullstaq-ruby/server-edition/issues/41","platform":"Ubuntu","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (7) Failed to connect to example.invalid port 80 via 192.0.2.1 after 0 ms: Could not connect to server", "exit_status":7,
+    "proposed_label":null, "source_group":"curl-curl-21146",
+    "source_evidence":{"url":"https://github.com/curl/curl/issues/21146","platform":"Debian","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (23) Failure writing output to destination, passed 1378 returned 884", "exit_status":23,
+    "proposed_label":null, "source_group":"vmactions-solaris-vm-47",
+    "source_evidence":{"url":"https://github.com/vmactions/solaris-vm/issues/47","platform":"Ubuntu","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (18) transfer closed with 3252848 bytes remaining to read", "exit_status":18,
+    "proposed_label":null, "source_group":"gluster-glusterfs-3640",
+    "source_evidence":{"url":"https://github.com/gluster/glusterfs/issues/3640","platform":"Debian","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (7) Failed to connect to example.invalid port 443 after 22 ms: Could not connect to server", "exit_status":7,
+    "proposed_label":null, "source_group":"flathub-com.tencent.wechat-122",
+    "source_evidence":{"url":"https://github.com/flathub/com.tencent.wechat/issues/122","platform":"Fedora","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (23) Failure writing output to destination, passed 16375 returned 0", "exit_status":23,
+    "proposed_label":null, "source_group":"tlbx-ai-tlbx-193",
+    "source_evidence":{"url":"https://github.com/tlbx-ai/tlbx/issues/193","platform":"Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (18) transfer closed with 5780690 bytes remaining to read", "exit_status":18,
+    "proposed_label":null, "source_group":"gluster-glusterfs-debian-35",
+    "source_evidence":{"url":"https://github.com/gluster/glusterfs-debian/issues/35","platform":"Debian","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (7) Failed to connect to 192.0.2.1 port 12345 after 0 ms: Couldn't connect to server", "exit_status":7,
+    "proposed_label":null, "source_group":"rustfs-rustfs-9509",
+    "source_evidence":{"url":"https://github.com/rustfs/rustfs/issues/9509","platform":"Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (23) Failure writing output to destination, passed 6575 returned 0", "exit_status":23,
+    "proposed_label":null, "source_group":"community-scripts-proxmoxve-10327",
+    "source_evidence":{"url":"https://github.com/community-scripts/proxmoxve/issues/10327","platform":"Debian","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (18) transfer closed with 1503043678 bytes remaining to read", "exit_status":18,
+    "proposed_label":null, "source_group":"golang-go-18796",
+    "source_evidence":{"url":"https://github.com/golang/go/issues/18796","platform":"Ubuntu","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (7) Failed to connect to localhost port 11234 after 0 ms: Could not connect to server", "exit_status":7,
+    "proposed_label":null, "source_group":"k3s-io-k3s-14902",
+    "source_evidence":{"url":"https://github.com/k3s-io/k3s/issues/14902","platform":"Debian","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (23) Failure writing output to destination, passed 1369 returned 0", "exit_status":23,
+    "proposed_label":null, "source_group":"community-scripts-proxmoxve-6230",
+    "source_evidence":{"url":"https://github.com/community-scripts/proxmoxve/issues/6230","platform":"Ubuntu","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (18) transfer closed with 24841216 bytes remaining to read", "exit_status":18,
+    "proposed_label":null, "source_group":"hexpm-bob-197",
+    "source_evidence":{"url":"https://github.com/hexpm/bob/issues/197","platform":"Ubuntu","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (7) Failed to connect to localhost port 7000 after 0 ms: Couldn't connect to server", "exit_status":7,
+    "proposed_label":null, "source_group":"opea-project-genaiexamples-949",
+    "source_evidence":{"url":"https://github.com/opea-project/genaiexamples/issues/949","platform":"Ubuntu","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (18) transfer closed with 16385 bytes remaining to read", "exit_status":18,
+    "proposed_label":null, "source_group":"http4s-http4s-6844",
+    "source_evidence":{"url":"https://github.com/http4s/http4s/issues/6844","platform":"Debian","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (7) Failed to connect to example.invalid port 443 after 0 ms: Couldn't connect to server", "exit_status":7,
+    "proposed_label":null, "source_group":"community-scripts-proxmoxve-18235",
+    "source_evidence":{"url":"https://github.com/community-scripts/proxmoxve/issues/18235","platform":"Debian","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (18) transfer closed with 8532684 bytes remaining to read", "exit_status":18,
+    "proposed_label":null, "source_group":"minio-minio-10430",
+    "source_evidence":{"url":"https://github.com/minio/minio/issues/10430","platform":"CentOS","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (7) Failed to connect to example.invalid port 443 after 3058 ms: Could not connect to server", "exit_status":7,
+    "proposed_label":null, "source_group":"sanne-incus-spawn-1734",
+    "source_evidence":{"url":"https://github.com/sanne/incus-spawn/issues/1734","platform":"Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (18) transfer closed with 1260 bytes remaining to read", "exit_status":18,
+    "proposed_label":null, "source_group":"nextcloud-server-26951",
+    "source_evidence":{"url":"https://github.com/nextcloud/server/issues/26951","platform":"CentOS","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (7) Failed to connect to 192.0.2.1 port 8080 after 0 ms: Couldn't connect to server", "exit_status":7,
+    "proposed_label":null, "source_group":"caddyserver-caddy-8461",
+    "source_evidence":{"url":"https://github.com/caddyserver/caddy/issues/8461","platform":"Ubuntu","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (18) transfer closed with 6387 bytes remaining to read", "exit_status":18,
+    "proposed_label":null, "source_group":"nginx-njs-760",
+    "source_evidence":{"url":"https://github.com/nginx/njs/issues/760","platform":"Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (7) Failed to connect to 192.0.2.1 port 9010 after 0 ms: Couldn't connect to server", "exit_status":7,
+    "proposed_label":null, "source_group":"tailscale-tailscale-14456",
+    "source_evidence":{"url":"https://github.com/tailscale/tailscale/issues/14456","platform":"Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (18) transfer closed with 1000341504 bytes remaining to read", "exit_status":18,
+    "proposed_label":null, "source_group":"nginx-unit-1125",
+    "source_evidence":{"url":"https://github.com/nginx/unit/issues/1125","platform":"Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (7) Failed to connect to example.invalid port 443 after 30 ms: Could not connect to server", "exit_status":7,
+    "proposed_label":null, "source_group":"termux-termux-packages-33308",
+    "source_evidence":{"url":"https://github.com/termux/termux-packages/issues/33308","platform":"Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (18) transfer closed with 30254505 bytes remaining to read", "exit_status":18,
+    "proposed_label":null, "source_group":"nodejs-node-15082",
+    "source_evidence":{"url":"https://github.com/nodejs/node/issues/15082","platform":"Ubuntu","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (7) Failed to connect to example.invalid port 443 after 1 ms: Could not connect to server", "exit_status":7,
+    "proposed_label":null, "source_group":"podman-container-tools-podman-24672",
+    "source_evidence":{"url":"https://github.com/podman-container-tools/podman/issues/24672","platform":"Red Hat Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (18) transfer closed with 130 bytes remaining to read", "exit_status":18,
+    "proposed_label":null, "source_group":"playframework-playframework-5788",
+    "source_evidence":{"url":"https://github.com/playframework/playframework/issues/5788","platform":"Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (18) transfer closed with 32768 bytes remaining to read", "exit_status":18,
+    "proposed_label":null, "source_group":"rvm-rvm-3573",
+    "source_evidence":{"url":"https://github.com/rvm/rvm/issues/3573","platform":"Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (18) transfer closed with 1529402169 bytes remaining to read", "exit_status":18,
+    "proposed_label":null, "source_group":"ryanoasis-nerd-fonts-274",
+    "source_evidence":{"url":"https://github.com/ryanoasis/nerd-fonts/issues/274","platform":"Arch Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (18) transfer closed with 16411112 bytes remaining to read", "exit_status":18,
+    "proposed_label":null, "source_group":"sanic-org-sanic-2613",
+    "source_evidence":{"url":"https://github.com/sanic-org/sanic/issues/2613","platform":"Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (18) transfer closed with 2996 bytes remaining to read", "exit_status":18,
+    "proposed_label":null, "source_group":"seaweedfs-seaweedfs-1791",
+    "source_evidence":{"url":"https://github.com/seaweedfs/seaweedfs/issues/1791","platform":"Ubuntu","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  },
+  {
+    "program":"curl", "text":"curl: (18) transfer closed with 106224679 bytes remaining to read", "exit_status":18,
+    "proposed_label":null, "source_group":"shadowsocks-shadowsocks-qt5-737",
+    "source_evidence":{"url":"https://github.com/shadowsocks/shadowsocks-qt5/issues/737","platform":"Linux","exit_status_basis":"curl_documented_code","reuse_basis":"program_generated_excerpt"}
+  }
+]

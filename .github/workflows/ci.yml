@@ -1,0 +1,162 @@
+name: Diagnostic CI
+
+on:
+  pull_request:
+  push:
+    branches: [main, feat/diagnostic-core]
+
+permissions:
+  contents: read
+
+jobs:
+  dependencies:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Check RustSec advisories
+        run: |
+          cargo install cargo-audit --locked --version 0.23.0
+          cargo audit --deny warnings
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container: rust:bookworm@sha256:49b7b30d7c9511319995d1d5f6ad7a1859588064d6d8cb67dac487c548d71d86
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Install verification tools
+        run: |
+          rustup component add rustfmt clippy
+          apt-get update
+          apt-get install -y --no-install-recommends zsh fish python3-numpy openssl
+      - name: Verify source and packages
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          bash scripts/release-readiness.sh
+      - name: Verify field review and native validation tooling
+        run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s benchmarks/diagnosis
+      - name: Verify embedded model build and identity
+        run: TERMSENSE_TEST_PACKAGE_OUTPUT="$PWD/target/embedded-test-package" bash tests/embedded_model.sh
+      - name: Stage primary Debian package for lifecycle verification
+        run: bash scripts/package-deb.sh --skip-build --output target/primary-test-package
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: termsense-linux
+          path: target/release/termsense
+          if-no-files-found: error
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: termsense-embedded-fixture
+          path: target/embedded/release/termsense
+          if-no-files-found: error
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: termsense-primary-test-package
+          path: target/primary-test-package/*.deb
+          if-no-files-found: error
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: termsense-embedded-test-package
+          path: target/embedded-test-package/*.deb
+          if-no-files-found: error
+  install-automatic:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ['ubuntu:24.04', 'debian:12']
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: termsense-primary-test-package
+          path: package
+      - name: Verify installed shell integration in fresh offline PTYs
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          docker build -t termsense-shell-lifecycle - <<EOF
+          FROM $IMAGE
+          RUN apt-get update && apt-get install -y --no-install-recommends bash-completion zsh fish git python3 command-not-found
+          EOF
+          packages=(package/*.deb)
+          test "${#packages[@]}" = 1
+          docker run --rm --network none \
+            -e TERMSENSE_PTY_ACCEPTANCE=/tests/automatic_package_pty.py \
+            -v "$PWD/tests:/tests:ro" -v "$PWD/${packages[0]}:/package.deb:ro" \
+            termsense-shell-lifecycle bash /tests/packaged_shell_lifecycle.sh /package.deb
+  install-embedded:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      matrix:
+        image: ['ubuntu:24.04', 'debian:12']
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: termsense-embedded-test-package
+          path: package
+      - name: Install and purge in offline container
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          packages=(package/*.deb)
+          test "${#packages[@]}" = 1
+          docker run --rm --network none \
+            -v "$PWD/${packages[0]}:/package.deb:ro" \
+            -v "$PWD/scripts/embedded-runtime-smoke.sh:/embedded-runtime-smoke.sh:ro" \
+            -v "$PWD/tests/embedded_install.sh:/test.sh:ro" \
+            --entrypoint /bin/bash "$IMAGE" /test.sh /package.deb
+  runtime:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ['ubuntu:24.04', 'debian:12', 'fedora:43', 'archlinux:base']
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: termsense-linux
+          path: artifact
+      - name: Check offline startup and diagnostics
+        shell: bash
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          chmod +x artifact/termsense
+          docker run --rm --network none \
+            -v "$PWD/artifact/termsense:/termsense:ro" \
+            -v "$PWD/scripts/runtime-smoke.sh:/runtime-smoke.sh:ro" \
+            --entrypoint /bin/bash "$IMAGE" /runtime-smoke.sh /termsense
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: termsense-embedded-fixture
+          path: embedded-artifact
+      - name: Check embedded fixture offline
+        shell: bash
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          chmod +x embedded-artifact/termsense
+          docker run --rm --network none \
+            -v "$PWD/embedded-artifact/termsense:/termsense:ro" \
+            -v "$PWD/scripts/embedded-runtime-smoke.sh:/runtime-smoke.sh:ro" \
+            --entrypoint /bin/bash "$IMAGE" /runtime-smoke.sh /termsense

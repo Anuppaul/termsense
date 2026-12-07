@@ -1,0 +1,223 @@
+{
+  "schema_version": 1,
+  "status": "proposed_taxonomy_not_verified_labels",
+  "domains": [
+    {
+      "domain": "shell",
+      "classes": [
+        "shell.syntax_error",
+        "shell.invalid_identifier",
+        "shell.argument_error",
+        "shell.command_not_found",
+        "shell.exec_format",
+        "shell.interpreter_missing",
+        "shell.expansion_error",
+        "shell.resource_limit"
+      ]
+    },
+    {
+      "domain": "filesystem",
+      "classes": [
+        "filesystem.path_missing",
+        "filesystem.read_only",
+        "filesystem.already_exists",
+        "filesystem.not_directory",
+        "filesystem.is_directory",
+        "filesystem.symlink_loop",
+        "filesystem.cross_device_link",
+        "filesystem.name_too_long",
+        "filesystem.file_busy",
+        "filesystem.mount_failure"
+      ]
+    },
+    {
+      "domain": "storage",
+      "classes": [
+        "storage.allocation_failed",
+        "storage.quota_exceeded",
+        "storage.io_error",
+        "storage.device_missing",
+        "storage.filesystem_corrupt",
+        "storage.inode_exhaustion"
+      ]
+    },
+    {
+      "domain": "network",
+      "classes": [
+        "network.dns_resolution",
+        "network.connection_refused",
+        "network.connection_timeout",
+        "network.network_unreachable",
+        "network.host_unreachable",
+        "network.connection_reset",
+        "network.tls_certificate",
+        "network.tls_handshake",
+        "network.address_unavailable",
+        "network.http_error",
+        "network.proxy_failure",
+        "network.broken_pipe"
+      ]
+    },
+    {
+      "domain": "system",
+      "classes": [
+        "system.permission_denied",
+        "system.authentication_failure",
+        "system.resource_exhausted",
+        "system.process_signaled",
+        "system.process_missing",
+        "system.memory_allocation",
+        "system.security_policy"
+      ]
+    },
+    {
+      "domain": "apt",
+      "classes": [
+        "apt.package_unavailable",
+        "apt.lock_busy",
+        "apt.dependency_conflict",
+        "apt.signature_failure",
+        "apt.repository_metadata",
+        "apt.hash_mismatch",
+        "apt.architecture_mismatch"
+      ]
+    },
+    {
+      "domain": "dpkg",
+      "classes": [
+        "dpkg.interrupted",
+        "dpkg.file_conflict",
+        "dpkg.package_corrupt",
+        "dpkg.configuration_failure"
+      ]
+    },
+    {
+      "domain": "rpm",
+      "classes": [
+        "rpm.dependency_conflict",
+        "rpm.signature_failure",
+        "rpm.database_error",
+        "rpm.transaction_conflict"
+      ]
+    },
+    {
+      "domain": "pacman",
+      "classes": [
+        "pacman.lock_busy",
+        "pacman.signature_failure",
+        "pacman.dependency_conflict",
+        "pacman.database_sync"
+      ]
+    },
+    {
+      "domain": "apk",
+      "classes": [
+        "apk.package_unavailable",
+        "apk.dependency_conflict",
+        "apk.signature_failure"
+      ]
+    },
+    {
+      "domain": "git",
+      "classes": [
+        "git.upstream_missing",
+        "git.repository_missing",
+        "git.authentication_failure",
+        "git.merge_conflict",
+        "git.non_fast_forward",
+        "git.unrelated_histories",
+        "git.dirty_worktree",
+        "git.reference_missing"
+      ]
+    },
+    {
+      "domain": "python",
+      "classes": [
+        "python.module_missing",
+        "python.externally_managed",
+        "python.syntax_error",
+        "python.import_symbol_missing",
+        "python.circular_import",
+        "python.dependency_conflict",
+        "python.type_error",
+        "python.value_error",
+        "python.abi_mismatch"
+      ]
+    },
+    {
+      "domain": "node",
+      "classes": [
+        "node.port_in_use",
+        "node.module_missing",
+        "node.esm_incompatible",
+        "node.type_error",
+        "node.dependency_conflict",
+        "node.engine_mismatch",
+        "node.invalid_package_json"
+      ]
+    },
+    {
+      "domain": "docker",
+      "classes": [
+        "docker.daemon_unavailable",
+        "docker.image_missing",
+        "docker.registry_authentication",
+        "docker.container_conflict",
+        "docker.mount_invalid",
+        "docker.network_conflict",
+        "docker.build_failure"
+      ]
+    },
+    {
+      "domain": "podman",
+      "classes": [
+        "podman.storage_failure",
+        "podman.user_namespace",
+        "podman.registry_authentication",
+        "podman.container_conflict"
+      ]
+    },
+    {
+      "domain": "systemd",
+      "classes": [
+        "systemd.unit_missing",
+        "systemd.unit_masked",
+        "systemd.service_failed",
+        "systemd.bus_unavailable",
+        "systemd.dependency_failure",
+        "systemd.start_timeout"
+      ]
+    },
+    {
+      "domain": "rust",
+      "classes": [
+        "rust.type_mismatch",
+        "rust.borrow_conflict",
+        "rust.unresolved_import",
+        "rust.linker_failure",
+        "rust.manifest_invalid",
+        "rust.dependency_conflict"
+      ]
+    },
+    {
+      "domain": "build",
+      "classes": [
+        "build.compiler_missing",
+        "build.header_missing",
+        "build.linker_symbol_missing",
+        "build.target_missing",
+        "build.configuration_failure"
+      ]
+    },
+    {
+      "domain": "hardware",
+      "classes": [
+        "hardware.gpu_driver_failure",
+        "hardware.usb_device_missing",
+        "hardware.kernel_module_missing",
+        "hardware.firmware_missing",
+        "hardware.device_permission"
+      ]
+    }
+  ]
+}

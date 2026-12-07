@@ -1,0 +1,534 @@
+   Compiling termsense v0.2.0-rc.1 (/workspace/scratch/f26365fde030/termsense)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.64s
+     Running unittests src/main.rs (target/debug/build/termsense/0e27524a46aecb00/out/termsense-0e27524a46aecb00)
+
+running 49 tests
+test diagnosis::assertion::tests::contextual_negation_and_examples_are_rejected ... ok
+test diagnosis::assertion::tests::genuine_negative_worded_errors_survive ... ok
+test diagnosis::draft_knowledge::tests::no_candidate_for_success_or_incomplete_or_signal_status ... ok
+test diagnosis::draft_knowledge::tests::program_scope_negation_and_confusable_rules ... ok
+test diagnosis::evidence_analysis::tests::oversized_input_is_rejected_without_matching_a_prefix ... ok
+test diagnosis::expanded_gate::tests::agreement_is_experimental_only ... ok
+test diagnosis::expanded_gate::tests::high_confidence_does_not_override_context ... ok
+test diagnosis::expanded_gate::tests::missing_compiler_input_without_header_evidence_abstains ... ok
+test diagnosis::external_probe::tests::only_fixed_programs_and_args_are_allowed ... ok
+test diagnosis::expanded_gate::tests::specific_missing_file_diagnostics_refine_experimental_consensus ... ok
+test diagnosis::expanded_gate::tests::neural_disagreement_or_low_score_abstains ... ok
+test diagnosis::external_probe::tests::version_parser_does_not_export_arbitrary_output ... ok
+test diagnosis::investigation::tests::dynamic_entities_are_constrained ... ok
+test diagnosis::investigation::tests::package_operand_is_strict ... ok
+test diagnosis::investigation::tests::python_suggestion_uses_known_interpreter_only ... ok
+test cli_tests::cold_inference_parser_matches_complete_cli ... ok
+test diagnosis::investigation::tests::unsupported_issue_has_no_invented_action ... ok
+test diagnosis::memory::tests::canonical_sources_only ... ok
+test diagnosis::model_discovery::tests::discovery_is_bounded_and_rejects_symlink_or_invalid_names ... ok
+test diagnosis::model_registry::tests::expanded_catalog_is_bound_to_registered_artifact ... ok
+test diagnosis::model_registry::tests::inventory_never_claims_production_approval ... ok
+test diagnosis::neural::tests::benchmark_expanded_warm ... ignored, runs the release benchmark with an explicitly pinned local artifact
+test diagnosis::neural::tests::hash_matches_python_reference ... ok
+test cli_tests::embedded_and_external_model_sources_are_exclusive ... ok
+test diagnosis::draft_knowledge::tests::invalid_review_state_is_rejected ... ok
+test cli_tests::analyze_parser_matches_complete_cli ... ok
+test diagnosis::neural::tests::top_two_keeps_lower_indices_for_equal_scores ... ok
+test diagnosis::neural::tests::weight_validation_rejects_non_finite_and_out_of_range_values ... ok
+test diagnosis::neural::tests::fixed_model_size_and_bounded_features ... ok
+test diagnosis::draft_knowledge::tests::catalog_covers_all_taxonomy_entries_without_approval ... ok
+test diagnosis::reasoning::tests::conflicting_signatures_cannot_be_ranked_into_a_repair ... ok
+test diagnosis::reasoning::tests::incomplete_or_signal_like_outcomes_do_not_produce_candidates ... ok
+test diagnosis::reasoning::tests::same_symptom_merges_sources_without_claiming_certainty ... ok
+test diagnosis::reasoning::tests::success_and_expected_nonmatch_have_no_hypotheses ... ok
+test diagnosis::reasoning::tests::consensus_evidence_matches_full_report_without_investigation ... ok
+test diagnosis::terminal_rules::tests::distinguish_missing_symbol_from_circular_import ... ok
+test diagnosis::terminal_rules::tests::program_scope_and_terminal_exception_are_required ... ok
+test diagnosis::retrieval::tests::borrowed_matching_and_evidence_path_preserve_retrieval ... ok
+test diagnosis::tests::grep_nonmatch_is_expected ... ok
+test diagnosis::tests::success_does_not_trigger_repair ... ok
+test diagnosis::tests::package_error_is_not_a_confirmed_root_cause ... ok
+test diagnosis::tests::unknown_stays_unknown ... ok
+test diagnosis::retrieval::tests::compiled_catalog_preserves_source_metadata_and_tokenization ... ok
+test diagnosis::tests::unrelated_program_does_not_match_git_rule ... ok
+test diagnosis::memory::tests::reviewed_link_persists_and_rejection_withholds_it ... ok
+test cli_tests::explicit_run_parser_matches_complete_cli ... ok
+test diagnosis::neural::tests::window_features_match_python_at_token_length_and_count_limits ... ok
+test diagnosis::neural::tests::lowercase_segment_hash_matches_contiguous_hash_at_block_boundaries ... ok
+test diagnosis::external_probe::tests::output_limit_and_timeout_are_enforced ... ok
+
+test result: ok. 48 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 2.02s
+
+     Running tests/assertion_integration.rs (target/debug/build/termsense/c285dd878ca27164/out/assertion_integration-c285dd878ca27164)
+
+running 3 tests
+test production_lexical_patterns_do_not_cross_line_boundaries ... ok
+test current_failure_is_not_erased_by_separate_historical_line ... ok
+test shared_filter_rejects_contextual_negative_evidence ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/diagnostic_event.rs (target/debug/build/termsense/3c526a1337f27d7d/out/diagnostic_event-3c526a1337f27d7d)
+
+running 6 tests
+test conflicting_error_signatures_are_not_a_single_diagnosis ... ok
+test invalid_shell_status_is_rejected ... ok
+test signal_like_status_does_not_classify_stale_error ... ok
+test oversized_input_is_rejected ... ok
+test invalid_utf8_is_rejected ... ok
+test exactly_64_kib_is_accepted ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/diagnostic_knowledge.rs (target/debug/build/termsense/322564f5fe07ac30/out/diagnostic_knowledge-322564f5fe07ac30)
+
+running 6 tests
+test incomplete_capture_abstains ... ok
+test known_symptom_has_versioned_knowledge ... ok
+test expected_nonmatch_has_no_repair_knowledge ... ok
+test unknown_error_has_no_invented_knowledge ... ok
+test raw_output_is_not_echoed_in_knowledge ... ok
+test conflicting_signatures_have_no_ranked_repair ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/diagnostic_only.rs (target/debug/build/termsense/3e885c3ec654d5dd/out/diagnostic_only-3e885c3ec654d5dd)
+
+running 2 tests
+test diagnostic_cli_preserves_manual_classification ... ok
+test autocomplete_commands_are_removed ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/draft_knowledge.rs (target/debug/build/termsense/38ff7aa6b20ee2dd/out/draft_knowledge-38ff7aa6b20ee2dd)
+
+running 5 tests
+test conflicting_drafts_remain_unselected ... ok
+test private_input_is_not_echoed ... ok
+test production_analyze_does_not_use_draft_only_candidates ... ok
+test expanded_candidates_are_unreviewed_and_not_production_eligible ... ok
+test negative_mentions_and_foreign_programs_abstain ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/evidence_analysis.rs (target/debug/build/termsense/05c9b7ae3bbd17ff/out/evidence_analysis-05c9b7ae3bbd17ff)
+
+running 11 tests
+test conflicting_symptoms_are_not_resolved_by_pattern_length_or_repetition ... ok
+test a_core_only_symptom_explains_why_no_draft_hypothesis_was_selected ... ok
+test draft_only_symptom_has_a_verifiable_explanation_without_promotion ... ok
+test each_line_is_bound_to_the_pattern_that_actually_matched ... ok
+test matching_core_symptom_remains_correlated_and_unconfirmed ... ok
+test trace_never_echoes_private_input_or_executable_paths ... ok
+test requirements_must_occur_on_the_same_asserted_line ... ok
+test trace_bounds_preserve_conflicts_and_report_truncation ... ok
+test ineligible_outcomes_have_no_experimental_evidence ... ok
+test unsafe_text_is_rejected_before_core_or_draft_matching ... ok
+test scoped_negated_and_historical_text_cannot_create_a_hypothesis ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/evidence_context.rs (target/debug/build/termsense/03e1e19fa99e36d4/out/evidence_context-03e1e19fa99e36d4)
+
+running 17 tests
+test instructions_in_source_prose_cannot_override_the_manual_check_catalog ... ok
+test diagnostic_command_is_not_automatically_authorized ... ok
+test empty_evidence_abstains ... ok
+test contextual_plan_uses_a_relevant_check_and_names_its_source ... ok
+test an_irrelevant_read_only_command_leaves_the_assessment_abstained ... ok
+test mixed_platform_answer_is_not_rejected_solely_for_mac_reference ... ok
+test mac_only_solution_is_incompatible_with_ubuntu ... ok
+test package_install_is_state_changing ... ok
+test obsolete_version_specific_solution_is_not_applicable ... ok
+test destructive_command_is_flagged_even_when_accepted ... ok
+test portable_storage_check_can_be_planned_without_a_distribution_claim ... ok
+test native_distribution_guidance_ranks_above_generic_and_foreign_guidance ... ok
+test windows_only_solution_is_incompatible_with_ubuntu ... ok
+test unknown_command_is_not_assumed_safe ... ok
+test installed_release_must_satisfy_the_candidate_supported_range ... ok
+test previous_failed_source_is_skipped_when_building_a_new_plan ... ok
+test question_release_does_not_override_an_answer_restricted_to_an_older_release ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/hybrid_native.rs (target/debug/build/termsense/0c1876e5afeb0cc7/out/hybrid_native-0c1876e5afeb0cc7)
+
+running 4 tests
+test hybrid_never_promotes_draft_only_candidate ... ok
+test native_model_rejects_wrong_length ... ok
+test hybrid_withholds_conflicts_and_incomplete_input ... ok
+test investigation_uses_local_context_without_subprocess_or_repair ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/input_mutations.rs (target/debug/build/termsense/f7590c9ef1d68c9d/out/input_mutations-f7590c9ef1d68c9d)
+
+running 1 test
+test offline_parsers_remain_bounded_under_input_mutations ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.10s
+
+     Running tests/knowledge_retrieval.rs (target/debug/build/termsense/b9e50bb1ea9452b6/out/knowledge_retrieval-b9e50bb1ea9452b6)
+
+running 6 tests
+test retrieval_does_not_echo_sensitive_input ... ok
+test unrelated_text_abstains ... ok
+test lexical_retrieval_handles_python_import_error ... ok
+test lexical_retrieval_handles_dns_error ... ok
+test unrelated_program_cannot_match_apt_specific_entry ... ok
+test retrieval_is_deterministic ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/live_research.rs (target/debug/build/termsense/42d5fc0e73487dba/out/live_research-42d5fc0e73487dba)
+
+running 4 tests
+test live_ask_ubuntu_returns_normalized_evidence ... ignored, requires explicit network access to the public Stack Exchange API
+test live_github_returns_normalized_evidence ... ignored, requires explicit network access to the public GitHub API
+test stack_exchange_request_includes_evidence_body_filter ... ok
+test status_advertises_live_https_capability ... ok
+
+test result: ok. 2 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/live_solutions.rs (target/debug/build/termsense/eb2c351eaafb98a5/out/live_solutions-eb2c351eaafb98a5)
+
+running 4 tests
+test live_solution_discovery_links_real_answers ... ignored, explicit public API access required
+test github_solution_mode_is_explicitly_unsupported ... ok
+test solution_preview_declares_bounded_followup_without_network ... ok
+test live_solutions_requires_approval ... ok
+
+test result: ok. 3 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/neural_ood.rs (target/debug/build/termsense/413706d995ec78d5/out/neural_ood-413706d995ec78d5)
+
+running 1 test
+test explicitly_pinned_ood_report_can_only_withhold_expanded_consensus ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+     Running tests/package_context.rs (target/debug/build/termsense/e9bd9bd0524384c9/out/package_context-e9bd9bd0524384c9)
+
+running 11 tests
+test package_matching_is_exact ... ok
+test installed_package_version_is_preserved_exactly ... ok
+test identical_multiarch_versions_are_not_ambiguous ... ok
+test private_fields_are_not_exported ... ok
+test package_description_cannot_inject_metadata ... ok
+test malformed_version_is_not_exported ... ok
+test local_package_inspection_never_launches_a_program ... ok
+test conflicting_multiarch_versions_abstain ... ok
+test conflicting_duplicate_fields_do_not_confirm_installation ... ok
+test unpacked_package_is_not_fully_installed ... ok
+test residual_configuration_is_not_an_installed_package ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/reasoning.rs (target/debug/build/termsense/9b50ae05819cd1c8/out/reasoning-9b50ae05819cd1c8)
+
+running 12 tests
+test incomplete_report_never_recommends_actions ... ok
+test conflicting_report_preserves_candidates_but_has_no_plan ... ok
+test report_has_versioned_evidence_and_no_implicit_local_context ... ok
+test program_scoped_evidence_ranks_ahead_of_repeated_generic_failures ... ok
+test report_does_not_echo_raw_error_or_executable_path ... ok
+test local_context_is_explicit ... ok
+test python_checks_the_interpreter_before_looking_up_the_top_level_import ... ok
+test storage_failure_checks_blocks_and_inodes_before_rechecking_the_symptom ... ok
+test simultaneous_symptoms_retain_their_asserted_line_locations ... ok
+test path_investigation_changes_its_next_check_with_local_evidence ... ok
+test investigation_requires_a_unique_usable_symptom ... ok
+test unknown_public_tool_error_gets_a_fixed_offline_research_preview ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running tests/research_evidence.rs (target/debug/build/termsense/5ea86aecd698a7d1/out/research_evidence-5ea86aecd698a7d1)
+
+running 8 tests
+test stack_exchange_evidence_is_attributed ... ok
+test terminal_control_characters_are_removed ... ok
+test provider_errors_are_not_evidence ... ok
+test malformed_json_is_rejected ... ok
+test github_evidence_is_attributed_and_unverified ... ok
+test stack_exchange_backoff_is_preserved ... ok
+test invalid_source_urls_are_discarded ... ok
+test result_count_is_bounded ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/runtime_context.rs (target/debug/build/termsense/9aa6b09d06ed2a75/out/runtime_context-9aa6b09d06ed2a75)
+
+running 10 tests
+test raw_metadata_is_never_exported ... ok
+test absent_metadata_remains_unknown ... ok
+test podman_marker_is_detected ... ok
+test oversized_fixture_is_rejected ... ok
+test ordinary_kernel_does_not_prove_native_environment ... ok
+test local_runtime_inspection_requires_no_executable ... ok
+test wsl_and_container_can_coexist ... ok
+test docker_marker_is_detected ... ok
+test conflicting_container_markers_do_not_invent_a_kind ... ok
+test wsl_kernel_marker_is_detected ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/software_context.rs (target/debug/build/termsense/feb8ffe5dca95635/out/software_context-feb8ffe5dca95635)
+
+running 11 tests
+test directory_is_not_an_executable_candidate ... ok
+test missing_executable_abstains ... ok
+test non_executable_file_is_not_an_executable_candidate ... ok
+test automatic_and_explicit_context_cannot_be_mixed ... ok
+test relative_path_entries_are_not_trusted ... ok
+test broken_symlink_is_not_an_executable_candidate ... ok
+test executable_is_detected_without_running_it ... ok
+test automatic_assessment_context_is_local ... ok
+test shell_expressions_are_rejected_as_program_names ... ok
+test private_path_is_not_exported_by_default ... ok
+test valid_symlink_is_detected_without_execution ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/solution_discovery.rs (target/debug/build/termsense/62bf6083c86127ef/out/solution_discovery-62bf6083c86127ef)
+
+running 13 tests
+test bounded_followup_uses_only_question_ids ... ok
+test duplicate_answers_are_not_counted_twice ... ok
+test exhausted_quota_prevents_followup_plan ... ok
+test answer_api_error_is_not_a_solution ... ok
+test github_cannot_use_stack_exchange_answer_pipeline ... ok
+test extracts_diagnostic_checks_from_the_answer_with_source_attribution ... ok
+test corroboration_requires_distinct_threads_and_authors ... ok
+test links_accepted_and_highest_voted_answers_to_question ... ok
+test missing_answers_produce_abstention_not_invented_solution ... ok
+test unverified_acceptance_flag_does_not_override_question_metadata ... ok
+test provider_backoff_prevents_followup_plan ... ok
+test rejects_answers_for_unrelated_questions ... ok
+test copied_or_explicitly_attributed_answers_do_not_corroborate_one_another ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/solution_memory.rs (target/debug/build/termsense/937892b4e7ad8f44/out/solution_memory-937892b4e7ad8f44)
+
+running 3 tests
+test verified_backup_restores_into_a_new_private_store ... ok
+test semantic_search_only_returns_reviewed_symptoms_for_the_same_tool ... ok
+test reviewed_solution_round_trips_with_its_legacy_reference ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/system_context.rs (target/debug/build/termsense/e926d901c320ae6e/out/system_context-e926d901c320ae6e)
+
+running 10 tests
+test duplicate_conflicting_identity_abstains ... ok
+test derived_distribution_uses_family_hint ... ok
+test irrelevant_private_fields_are_not_exported ... ok
+test fixture_does_not_mix_in_host_kernel_or_architecture ... ok
+test native_context_is_local_and_bounded ... ok
+test oversized_os_release_is_rejected ... ok
+test shell_syntax_is_not_evaluated_or_echoed ... ok
+test rolling_distribution_does_not_invent_version ... ok
+test ubuntu_context_is_parsed_without_shell_execution ... ok
+test unknown_distribution_does_not_invent_package_manager ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/terminal_capture.rs (target/debug/build/termsense/1b9d9442cf85c133/out/terminal_capture-1b9d9442cf85c133)
+
+running 23 tests
+test automatic_color_is_plain_when_stderr_is_piped ... ok
+test argument_is_not_reinterpreted_by_a_shell ... ok
+test expected_grep_nonmatch_is_quiet ... ok
+test color_is_ignored_for_analysis_but_cursor_controls_withhold_diagnosis ... ok
+test experimental_event_capture_preserves_pipe_fallback ... ok
+test forced_color_is_limited_to_termsense_output ... ok
+test capture_preserves_actual_signal_termination ... ok
+test failure_preserves_status_and_displays_possible_diagnosis ... ok
+test interactive_passthrough_preserves_stderr_and_exit_status ... ok
+test missing_executable_reports_shell_compatible_status ... ok
+test missing_path_has_read_only_current_state_observation ... ok
+test investigation_recommends_manual_commands_without_running_them ... ok
+test missing_path_uses_existing_knowledge_retrieval ... ok
+test no_color_disables_automatic_ansi ... ok
+test quiet_mode_preserves_native_error_without_diagnostic_output ... ok
+test successful_command_preserves_output_and_stays_quiet ... ok
+test oversized_stderr_is_forwarded_but_not_classified ... ok
+test git_repository_missing_and_python_exceptions_are_recognized ... ok
+test unknown_failure_does_not_invent_a_cause ... ok
+test experimental_event_capture_avoids_reader_thread_when_pidfd_supported ... ok
+test experimental_event_capture_matches_threaded_regular_sink ... ok
+test experimental_event_capture_bounds_descendant_drain ... ok
+test descendant_holding_stderr_does_not_delay_parent_past_the_drain_window ... ok
+
+test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.01s
+
+     Running tests/web_evidence_quality.rs (target/debug/build/termsense/7854df5d5fd72941/out/web_evidence_quality-7854df5d5fd72941)
+
+running 9 tests
+test stack_negative_community_score_is_preserved ... ok
+test html_entities_cannot_restore_terminal_controls ... ok
+test github_fractional_search_score_is_not_a_community_vote ... ok
+test relevance_ranking_prefers_matching_error_over_unrelated_title ... ok
+test github_preserves_line_boundaries ... ok
+test github_pull_requests_are_distinguished_from_issues ... ok
+test stack_html_is_converted_to_readable_text ... ok
+test accepted_answer_is_attributed_as_answer_not_verified_fix ... ok
+test stack_question_metadata_is_retained ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/web_query.rs (target/debug/build/termsense/2062ce7e5b18de40/out/web_query-2062ce7e5b18de40)
+
+running 6 tests
+test preview_rejects_unrelated_program ... ok
+test preview_excludes_private_executable_path_and_tokens ... ok
+test preview_uses_public_error_concepts_only ... ok
+test preview_requires_explicit_approval_without_network ... ok
+test preview_rejects_unknown_error ... ok
+test preview_abstains_on_conflicting_signatures ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/web_research.rs (target/debug/build/termsense/3e241631cad769e9/out/web_research-3e241631cad769e9)
+
+running 6 tests
+test network_requires_explicit_approval ... ok
+test approved_dry_run_supports_ask_ubuntu ... ok
+test provider_cannot_be_an_arbitrary_host ... ok
+test oversized_query_is_rejected ... ok
+test approved_dry_run_exposes_exact_github_request_without_network ... ok
+test query_cannot_inject_url_parameters ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+    Checking cfg-if v1.0.5
+    Checking libc v0.2.190
+    Checking zeroize v1.9.2
+   Compiling serde_core v1.0.229
+    Checking itoa v1.0.18
+    Checking untrusted v0.9.0
+    Checking utf8parse v0.2.2
+   Compiling zmij v1.0.23
+   Compiling memchr v2.8.3
+    Checking anstyle-parse v1.0.0
+    Checking rustls-pki-types v1.16.0
+    Checking anstyle v1.0.14
+    Checking colorchoice v1.0.5
+    Checking adler2 v2.0.1
+    Checking anstyle-query v1.1.5
+    Checking simd-adler32 v0.3.10
+    Checking bytes v1.12.2
+    Checking log v0.4.35
+    Checking is_terminal_polyfill v1.70.2
+    Checking crc32fast v1.5.6
+    Checking miniz_oxide v0.9.1
+    Checking anstream v1.0.0
+    Checking httparse v1.10.1
+    Checking strsim v0.11.1
+    Checking subtle v2.6.1
+    Checking base64 v0.23.1
+    Checking once_cell v1.21.4
+    Checking clap_lex v1.1.1
+    Checking flate2 v1.1.11
+    Checking http v1.5.0
+    Checking webpki-roots v1.0.12
+    Checking clap_builder v4.6.7
+    Checking utf8-zero v0.8.1
+    Checking percent-encoding v2.3.2
+    Checking getrandom v0.2.17
+    Checking ring v0.17.14
+    Checking ureq-proto v0.7.1
+    Checking clap v4.6.7
+    Checking serde v1.0.229
+    Checking serde_json v1.0.151
+    Checking rustls-webpki v0.103.17
+    Checking rustls v0.23.46
+   Compiling termsense v0.2.0-rc.1 (/workspace/scratch/f26365fde030/termsense)
+    Checking ureq v3.5.2
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 10.15s
+   Compiling libc v0.2.190
+   Compiling shlex v2.0.1
+   Compiling find-msvc-tools v0.1.16
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.26
+   Compiling serde_core v1.0.229
+   Compiling zmij v1.0.23
+   Compiling cfg-if v1.0.5
+   Compiling serde v1.0.229
+   Compiling serde_json v1.0.151
+   Compiling zeroize v1.9.2
+   Compiling cc v1.12.0
+   Compiling utf8parse v0.2.2
+   Compiling rustls-pki-types v1.16.0
+   Compiling untrusted v0.9.0
+   Compiling crc32fast v1.5.6
+   Compiling httparse v1.10.1
+   Compiling itoa v1.0.18
+   Compiling anstyle-parse v1.0.0
+   Compiling simd-adler32 v0.3.10
+   Compiling rustls v0.23.46
+   Compiling anstyle-query v1.1.5
+   Compiling bytes v1.12.2
+   Compiling syn v3.0.6
+   Compiling is_terminal_polyfill v1.70.2
+   Compiling adler2 v2.0.1
+   Compiling log v0.4.35
+   Compiling getrandom v0.2.17
+   Compiling memchr v2.8.3
+   Compiling anstyle v1.0.14
+   Compiling colorchoice v1.0.5
+   Compiling http v1.5.0
+   Compiling anstream v1.0.0
+   Compiling miniz_oxide v0.9.1
+   Compiling strsim v0.11.1
+   Compiling once_cell v1.21.4
+   Compiling subtle v2.6.1
+   Compiling ring v0.17.14
+   Compiling clap_lex v1.1.1
+   Compiling heck v0.5.0
+   Compiling base64 v0.23.1
+   Compiling ureq-proto v0.7.1
+   Compiling clap_builder v4.6.7
+   Compiling flate2 v1.1.11
+   Compiling webpki-roots v1.0.12
+   Compiling utf8-zero v0.8.1
+   Compiling percent-encoding v2.3.2
+   Compiling serde_derive v1.0.229
+   Compiling clap_derive v4.6.7
+   Compiling clap v4.6.7
+   Compiling termsense v0.2.0-rc.1 (/workspace/scratch/f26365fde030/termsense)
+   Compiling rustls-webpki v0.103.17
+   Compiling ureq v3.5.2
+    Finished `release` profile [optimized] target(s) in 30.91s
+Developer-command real TTY capture: PASS
+Interactive Bash integration: PASS
+Native Zsh integration: PASS
+Native Fish integration: SKIP (requires fish)
+Interactive passthrough TTY: PASS
+    Finished `release` profile [optimized] target(s) in 0.08s
+Restored previous TermSense binary: /tmp/tmp.Vu8UEuTsoY/home/.local/bin/termsense
+Malformed TermSense markers; Bash rc left unchanged: /tmp/tmp.Vu8UEuTsoY/home/.bashrc
+Purge requires absolute, non-root cache, state, and config directories.
+TermSense binary removed: /tmp/tmp.Vu8UEuTsoY/home/.local/bin/termsense
+TermSense Bash managed block removed from: /tmp/tmp.Vu8UEuTsoY/home/.bashrc
+TermSense binary removed: /tmp/tmp.Vu8UEuTsoY/home/.local/bin/termsense
+TermSense Bash managed block removed from: /tmp/tmp.Vu8UEuTsoY/home/.bashrc
+TermSense cache/state/config purged.
+Diagnostic-only installation regression: PASS
+TermSense local checks: PASS
+Debian package created: /tmp/tmp.Us88WbRNKX/dist/termsense_0.2.0-rc.1_amd64.deb
+Install with: sudo apt install /tmp/tmp.Us88WbRNKX/dist/termsense_0.2.0-rc.1_amd64.deb
+./termsense_0.2.0-rc.1_amd64.deb: OK
+./termsense_0.2.0-rc.1_linux_amd64.tar.gz: OK
+TermSense 0.2.0-rc.1
+platform: linux
+engine: deterministic diagnostics
+structured reasoning: available (analyze)
+unified troubleshooting: available (troubleshoot); research requires exact query approval
+knowledge retrieval: lexical (offline)
+draft knowledge: experimental isolated retrieval (draft-retrieve, knowledge-audit)
+web research: live HTTPS (opt-in)
+network required: no
+explicit command capture: available (termsense run -- COMMAND)
+shell integration: selective Bash capture; explicit Zsh and Fish capture
+universal automatic stderr capture: unavailable
+AI inference: experimental native CPU V1 and V2; explicit models and optional V2 calibration
+hybrid comparison: experimental (hybrid-analyze); production override disabled
+Release readiness: PASS

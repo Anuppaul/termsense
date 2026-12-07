@@ -1,5 +1,20 @@
 # TermSense Architecture
 
+## Diagnostic runtime
+
+The Rust CLI routes captured or supplied stderr to deterministic reasoning and versioned knowledge retrieval. Shell adapters preserve stdout and the native command boundary. The runner forwards stderr and uses bounded evidence for diagnosis. Interactive programs can use direct passthrough.
+
+- `src/diagnosis/reasoning.rs` locates and ranks possible symptoms.
+- `src/diagnosis/investigation.rs` creates ordered manual checks from the selected symptom and local observations.
+- `src/diagnosis/troubleshoot.rs` combines local evidence, experimental models, reviewed memory, and exact-query-approved research.
+- `src/diagnosis/research.rs`, `solutions.rs`, and `context.rs` fetch, attribute, and assess public evidence as data.
+- `src/diagnosis/neural.rs` and `neural_ood.rs` provide bounded experimental inference. The approved deterministic result is independent of those predictions.
+- `src/diagnosis/memory.rs` validates the private store and handles explicit review, revision checks, and atomic writes.
+
+## Historical autocomplete architecture
+
+The remaining document describes the published v0.1.0 autocomplete release.
+
 TermSense is split into a native Rust suggestion engine and a thin Bash/Readline integration layer.
 
 The design goal is simple: understand the current command-line context, produce ranked text candidates, and let the shell adapter render or insert them without taking control of command execution.

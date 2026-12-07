@@ -6,22 +6,25 @@ on:
       - "v*"
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  release:
-    name: Publish tagged release
+  verify:
+    name: Verify and package tagged release
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
     steps:
       - name: Checkout tag
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
 
       - name: Prepare Rust toolchain
         shell: bash
         run: |
-          rustup toolchain install stable --profile minimal --component rustfmt
+          rustup toolchain install stable --profile minimal --component rustfmt --component clippy
           rustup default stable
           rustc --version
           cargo --version
@@ -41,6 +44,7 @@ jobs:
               }
             ' Cargo.toml
           )"
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
           expected_tag="v${version}"
           if [[ "$GITHUB_REF_NAME" != "$expected_tag" ]]; then
             printf 'tag/version mismatch: tag=%s Cargo.toml=%s\n' "$GITHUB_REF_NAME" "$version" >&2
@@ -49,31 +53,66 @@ jobs:
 
       - name: Run release readiness gate
         shell: bash
-        run: bash scripts/release-readiness.sh
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends zsh fish python3-numpy
+          bash scripts/release-readiness.sh
+          PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s benchmarks/diagnosis
+          cargo install cargo-audit --locked --version 0.23.0
+          cargo audit --deny warnings
 
       - name: Build release artifacts
         shell: bash
         run: |
           set -euo pipefail
-          version="${GITHUB_REF_NAME#v}"
-          rm -rf dist
-          mkdir -p dist
+          portable=$(mktemp -d)
+          trap 'rm -rf -- "$portable"' EXIT
+          docker run --rm --user "$(id -u):$(id -g)" \
+            -e CARGO_HOME=/tmp/cargo \
+            -v "$PWD:/src:ro" -v "$portable:/out" -w /src rust:bookworm@sha256:49b7b30d7c9511319995d1d5f6ad7a1859588064d6d8cb67dac487c548d71d86 \
+            cargo build --release --locked --target-dir /out
+          for image in ubuntu:24.04 debian:12 fedora:43 archlinux:base; do
+            docker run --rm --network none \
+              -v "$portable/release/termsense:/termsense:ro" \
+              -v "$PWD/scripts/runtime-smoke.sh:/runtime-smoke.sh:ro" \
+              --entrypoint /bin/bash "$image" /runtime-smoke.sh /termsense
+          done
+          TERMSENSE_RELEASE_BINARY="$portable/release/termsense" bash scripts/package-release.sh dist
+          (cd dist && sha256sum -c SHA256SUMS)
 
-          TERMSENSE_SKIP_BUILD=1 bash scripts/package-deb.sh --output dist
+      - name: Upload verified release artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: termsense-release
+          if-no-files-found: error
+          path: |
+            dist/*.deb
+            dist/*.tar.gz
+            dist/SHA256SUMS
 
-          stage="$(mktemp -d)"
-          trap 'rm -rf -- "$stage"' EXIT
-          mkdir -p "$stage/termsense-${version}-linux-amd64"
-          install -m 0755 target/release/termsense "$stage/termsense-${version}-linux-amd64/termsense"
-          install -m 0644 README.md "$stage/termsense-${version}-linux-amd64/README.md"
-          install -m 0644 CHANGELOG.md "$stage/termsense-${version}-linux-amd64/CHANGELOG.md"
-          install -m 0644 LICENSE "$stage/termsense-${version}-linux-amd64/LICENSE"
-          install -m 0644 config/default.conf "$stage/termsense-${version}-linux-amd64/default.conf"
-
-          tar -C "$stage" -czf "dist/termsense_${version}_linux_amd64.tar.gz"             "termsense-${version}-linux-amd64"
-
-          sha256sum dist/* > dist/SHA256SUMS
-
+  publish:
+    name: Publish tagged release
+    needs: verify
+    # This candidate is distributed from the owner-signed staging bundle.
+    if: github.ref_name != 'v0.2.0-rc.1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout release notes
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Download verified artifacts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: termsense-release
+          path: dist
+      - name: Check artifact checksums
+        shell: bash
+        working-directory: dist
+        run: sha256sum -c SHA256SUMS
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -81,9 +120,13 @@ jobs:
         run: |
           set -euo pipefail
           notes_file="RELEASE_NOTES_${GITHUB_REF_NAME}.md"
-
-          if [[ -f "$notes_file" ]]; then
-            gh release create "$GITHUB_REF_NAME"               dist/*.deb               dist/*.tar.gz               dist/SHA256SUMS               --verify-tag               --title "TermSense ${GITHUB_REF_NAME}"               --notes-file "$notes_file"
-          else
-            gh release create "$GITHUB_REF_NAME"               dist/*.deb               dist/*.tar.gz               dist/SHA256SUMS               --verify-tag               --title "TermSense ${GITHUB_REF_NAME}"               --generate-notes
+          args=(--verify-tag --title "TermSense ${GITHUB_REF_NAME}")
+          if [[ $GITHUB_REF_NAME == *-* ]]; then
+            args+=(--prerelease)
           fi
+          if [[ -f "$notes_file" ]]; then
+            args+=(--notes-file "$notes_file")
+          else
+            args+=(--generate-notes)
+          fi
+          gh release create "$GITHUB_REF_NAME" dist/*.deb dist/*.tar.gz dist/SHA256SUMS "${args[@]}"

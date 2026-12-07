@@ -1,95 +1,34 @@
-# Compatibility
+# Diagnostic release candidate compatibility
 
-TermSense v0.1 is a Linux-only native application with a Bash/Readline integration.
+| Area | Candidate coverage |
+| --- | --- |
+| Linux amd64 | Native executable and portable archive |
+| Debian 12, Ubuntu 24.04 and Ubuntu 26.04 (amd64) | Offline Debian package installation, execution, and purge |
+| Fedora 43 and Arch Linux (amd64) | Offline portable runtime smoke tests |
+| Bash 5+, Fish 3.x/4.x | Package-managed interactive startup on verified distro configurations |
+| Zsh 5.9 | Automatic after a guarded system-wide include |
+| Other architectures and distributions | Outside this candidate's verified coverage |
 
-This document separates **supported by design** from **verified in the release process**.
+The Debian package declares the executable's minimum glibc version. The portable executable has the same glibc requirement. Normal operation requires no Python, network access, model, or background service. Run `termsense doctor` on the target system for local compatibility information.
 
-## Support matrix
+## Shell startup
 
-| Area | Status | Notes |
-| --- | --- | --- |
-| Linux | Supported | The Rust binary intentionally exits on non-Linux platforms. |
-| Bash 5.0+ | Supported | Required by the current interactive adapter. |
-| Bash 4.x | Unsupported | Installer/adapter reject the unsupported baseline. |
-| Zsh | Not yet supported | Planned as a separately scoped adapter. |
-| Fish | Not yet supported | Planned as a separately scoped adapter. |
-| x86_64 / amd64 | Supported | Release workflow publishes an amd64 Debian package and binary tarball. |
-| aarch64 / arm64 | Package builder supported | Local Debian package script maps arm64; public v0.1 workflow currently publishes amd64 artifacts. |
-| Debian/Ubuntu-style dpkg systems | Packaging supported | `dpkg-deb` is required to build the .deb. |
-| Other Linux distributions | Source install supported | Native source install does not depend on apt/dpkg except for Debian packaging. |
-| GNU Readline Bash terminals | Primary target | Current renderer uses Bash Readline bindings and ANSI terminal control sequences. |
-| vi-mode Readline customizations | Partial/needs more testing | Broader keymap compatibility is post-v0.1 work. |
-| Non-ASCII interactive typing | Conservative | Normal Bash input remains native; explicit Ctrl+Space discovery can still be used. |
-| Bracketed paste | Native Readline behavior | TermSense does not attempt to reinterpret paste as individual keystrokes. |
+The Debian package owns a Bash login profile hook, a Bash completion compatibility hook, and a Fish vendor configuration file. Default desktop-style interactive Bash and Fish start automatically. Bash configurations that skip the system login profile and bash-completion need their own include of `/usr/share/termsense/startup.bash`.
 
-## Release verification
+Stock Debian and Ubuntu Zsh have no vendor startup drop-in. An administrator can add this guarded line to `/etc/zsh/zshrc` once:
 
-The v0.1.0 release process verified:
-
-- Rust formatting;
-- Rust unit tests;
-- optimized release build;
-- Bash script syntax;
-- generated Bash integration syntax;
-- contextual suggestion smoke tests;
-- installer/uninstaller lifecycle;
-- Debian package metadata/content;
-- tag-triggered GitHub release packaging.
-
-The public release workflow runs on GitHub-hosted Ubuntu and publishes:
-
-```text
-termsense_<version>_amd64.deb
-termsense_<version>_linux_amd64.tar.gz
-SHA256SUMS
+```zsh
+[[ -r /usr/share/termsense/startup.zsh ]] && source /usr/share/termsense/startup.zsh
 ```
 
-## Local environment requirements
+The package leaves distro and personal startup files alone. The guarded include remains harmless after purge. For portable or source installation, source the appropriate adapter and call `termsense_auto_start /absolute/path/to/termsense` in interactive startup. Use `termsense_disable` to remove this session's integration or `command PROGRAM ARGS` to bypass a wrapper once. Explicit `termsense run -- PROGRAM ARGS` remains available.
 
-Source build:
+## Supported capture
 
-- Linux;
-- Rust/Cargo toolchain.
+Automatic capture recognizes the Git `status`, `status --short`, and `rev-parse HEAD` forms, including common preceding global options such as `-C`. It captures simple one-module Python imports, selected single-operand filesystem commands, and absolute-path `cd` failures. Bash additionally supports narrow APT, Cargo, Docker and systemd forms. Package-manager mutations, arbitrary Python and Node programs, interactive applications, unsupported option shapes, and most shell builtins run natively.
 
-Interactive Bash integration:
+The adapters keep commands native in scripts and bypass capture for pipelines, redirected descriptors, background jobs, and substitutions. Fish external capture runs only for standalone commands typed at the live prompt. An existing alias or function takes precedence. The stock Ubuntu Bash command-not-found handler supplies its normal output and status before TermSense adds its check. Non-stock Bash and existing Zsh handlers are left in charge. Fish composes supported vendor handlers and leaves customized handlers alone. Automatic diagnostics recognize supported error text formats and can abstain for other formats or locales.
 
-- Bash 5.0 or newer;
-- an interactive terminal using Bash Readline;
-- ANSI terminal behavior for the current overlay renderer.
+Native stdout and stderr are forwarded and the runner preserves command status and signal termination. Diagnostic lines go to stderr. Use `termsense run --passthrough -- PROGRAM ARGS` when an interactive program requires direct access to all terminal descriptors. Incomplete output, unsuitable terminal controls, or ambiguous evidence can withhold a diagnosis. Automatic activation adds no prompt status notices. The legacy manual Bash adapter still offers opt-in pipeline status notices.
 
-Full release-readiness gate additionally expects tools such as:
-
-- `git`;
-- `awk`;
-- `grep`;
-- `find`;
-- `install`;
-- `dpkg-deb`.
-
-## Optional provider dependencies
-
-TermSense degrades gracefully when a local provider tool is absent.
-
-Examples:
-
-- Git-specific dynamic refs require `git`;
-- Docker container discovery requires the Docker CLI/daemon to be usable;
-- systemd unit discovery depends on systemd tooling;
-- APT package metadata is richer when `apt-cache` is available;
-- generic man-page option discovery requires `man`.
-
-Missing optional provider tools should remove those candidates rather than break core command completion.
-
-## Reporting compatibility issues
-
-When filing a bug, include:
-
-- TermSense version;
-- Linux distribution;
-- Bash version;
-- terminal emulator;
-- relevant Readline mode/custom bindings;
-- minimal typed prefix and key sequence;
-- sanitized `termsense status` / `termsense doctor` output when useful.
-
-Do not include secrets, private hostnames, tokens, or sensitive shell history.
+See the [README](../README.md) for installation, scoped inspection, and removal. For a compatibility report, include the version, distribution, shell, and a sanitized command and doctor result.

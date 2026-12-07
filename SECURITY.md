@@ -6,7 +6,8 @@ Security fixes are currently targeted at the latest released TermSense version a
 
 | Version | Supported |
 | --- | --- |
-| 0.1.x | Yes |
+| 0.2.0-rc.1 | Diagnostic release candidate |
+| 0.1.x | Historical autocomplete release |
 | Older unreleased snapshots | Best effort |
 
 ## Reporting a vulnerability
@@ -30,32 +31,16 @@ Include, when available:
 
 Please remove passwords, access tokens, private SSH material, personal paths, and other unrelated sensitive information.
 
-## Security-sensitive areas
+## Diagnostic privacy and trust boundaries
 
-TermSense treats these areas as security-sensitive:
-
-- shell parsing and active-token replacement;
-- Readline bindings that could execute rather than insert text;
-- subprocess invocation in dynamic providers;
-- filesystem and SSH-host discovery;
-- persistent usage state;
-- cache path construction;
-- installer modifications to shell rc files;
-- release/package integrity.
-
-## Security invariants
-
-A valid change must preserve these properties:
-
-- suggestions do not execute automatically;
-- TermSense inserts text only after explicit user acceptance;
-- dynamic provider subprocesses are bounded;
-- arbitrary discovered binaries are not executed during indexing;
-- shell history is not uploaded;
-- no telemetry is required for completion;
-- sensitive dynamic identifiers are not persisted for adaptive ranking;
-- cache keys cannot escape their intended directories;
-- existing user configuration is not silently overwritten.
+- Default diagnosis is local. It has no telemetry or required network access.
+- Command capture forwards native outputs and uses bounded stderr evidence. Package-managed interactive startup enables only narrow command shapes and leaves ordinary shell scripts alone. Automatic capture does not authorize metadata inspection, probes, or network access. Interactive passthrough keeps direct terminal descriptors.
+- Supported contextual metadata inspection requires an explicit root. Treat local observations as current evidence and diagnostic hypotheses as unconfirmed. Repairs are manual.
+- Supported interactive terminals search GitHub Issues, Stack Exchange and the fixed official documentation catalog by default on eligible failures. Use `termsense research-policy revoke` to turn off research or `TERMSENSE_RESEARCH_OFFLINE=1` to override it for the shell. Single-provider and exact-query settings retain their scope, and obsolete or invalid policies fail closed. Only code-owned phrases are sent by automatic capture. Captured text, paths, arguments and environment values stay local. Explicit extended routing with `termsense research-policy auto` can send the optional Brave API key as an authentication header to the fixed Brave endpoint. TermSense never logs or stores the key. TermSense does not fetch arbitrary search-result URLs. The Brave cache stores throttle metadata only.
+- Native HTTPS requests use fixed provider endpoints, no redirects, public-address checks, response limits and a deadline. Cached online evidence is private, bounded and expires. Online text is treated as untrusted. The terminal emits validated source links and code-owned manual checks, without running commands from results or saving them as reviewed repairs.
+- Reviewed memory is stored at a user-chosen local path. Use a private directory and sanitize notes before saving or sharing them.
+- Legacy model research is explicit and uses pinned artifact digests. The primary release ships without a model.
+- Authenticate the detached Ed25519 manifest signature using a publisher key fingerprint confirmed through a separate trusted channel. Check all file digests after signature verification. See the [owner handoff](docs/release-completion-handoff.md).
 
 ## Disclosure process
 

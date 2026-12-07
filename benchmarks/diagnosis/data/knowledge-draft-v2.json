@@ -1,0 +1,2610 @@
+{
+  "schema_version": 1,
+  "entries": [
+    {
+      "id": "filesystem.path_missing",
+      "programs": [
+        "cat",
+        "stat",
+        "python3",
+        "node"
+      ],
+      "symptom": "Path lookup failed",
+      "hypotheses": [
+        "Missing path component",
+        "dangling symbolic link"
+      ],
+      "verification": "Inspect the requested path and each parent component without modifying them",
+      "confusable": [
+        "filesystem.not_directory",
+        "system.permission_denied"
+      ],
+      "source": "https://man7.org/linux/man-pages/man2/open.2.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "filesystem.not_directory",
+      "programs": [
+        "cat",
+        "stat",
+        "python3",
+        "node"
+      ],
+      "symptom": "A path component is not a directory",
+      "hypotheses": [
+        "A regular file is used as a parent directory"
+      ],
+      "verification": "Inspect the type of each parent path component",
+      "confusable": [
+        "filesystem.path_missing",
+        "filesystem.is_directory"
+      ],
+      "source": "https://man7.org/linux/man-pages/man2/open.2.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "filesystem.is_directory",
+      "programs": [
+        "cat",
+        "head",
+        "tail",
+        "python3",
+        "node"
+      ],
+      "symptom": "A file operation received a directory",
+      "hypotheses": [
+        "The supplied path identifies a directory rather than the expected file"
+      ],
+      "verification": "Inspect the target file type and requested operation",
+      "confusable": [
+        "filesystem.not_directory",
+        "filesystem.path_missing"
+      ],
+      "source": "https://man7.org/linux/man-pages/man2/open.2.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "filesystem.already_exists",
+      "programs": [
+        "mkdir",
+        "ln",
+        "python3",
+        "node"
+      ],
+      "symptom": "Creation encountered an existing entry",
+      "hypotheses": [
+        "The requested destination already exists"
+      ],
+      "verification": "Inspect the destination type and whether exclusive creation was requested",
+      "confusable": [
+        "filesystem.path_missing",
+        "filesystem.read_only"
+      ],
+      "source": "https://man7.org/linux/man-pages/man2/mkdir.2.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "filesystem.symlink_loop",
+      "programs": [
+        "cat",
+        "stat"
+      ],
+      "symptom": "Symbolic link resolution failed",
+      "hypotheses": [
+        "A cyclic or excessively deep link chain"
+      ],
+      "verification": "Inspect link targets with a bounded traversal",
+      "confusable": [
+        "filesystem.path_missing",
+        "filesystem.name_too_long"
+      ],
+      "source": "https://man7.org/linux/man-pages/man7/path_resolution.7.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "filesystem.name_too_long",
+      "programs": [
+        "cat",
+        "stat"
+      ],
+      "symptom": "Path length exceeded a supported limit",
+      "hypotheses": [
+        "A component or complete path exceeds a filesystem or kernel limit"
+      ],
+      "verification": "Inspect component lengths and filesystem limits",
+      "confusable": [
+        "filesystem.symlink_loop",
+        "filesystem.path_missing"
+      ],
+      "source": "https://man7.org/linux/man-pages/man7/path_resolution.7.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "shell.argument_error",
+      "programs": [
+        "bash",
+        "ls",
+        "head",
+        "tail",
+        "sort",
+        "grep"
+      ],
+      "symptom": "Command argument rejected",
+      "hypotheses": [
+        "Unsupported option",
+        "invalid argument syntax"
+      ],
+      "verification": "Compare the argument with documentation for the installed executable version",
+      "confusable": [
+        "shell.syntax_error",
+        "shell.command_not_found"
+      ],
+      "source": "https://www.gnu.org/software/coreutils/manual/html_node/Common-options.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "shell.syntax_error",
+      "programs": [
+        "bash"
+      ],
+      "symptom": "Shell parser rejected input",
+      "hypotheses": [
+        "Unclosed quotation",
+        "malformed compound command"
+      ],
+      "verification": "Inspect syntax without executing the script",
+      "confusable": [
+        "shell.expansion_error",
+        "shell.argument_error"
+      ],
+      "source": "https://www.gnu.org/software/bash/manual/html_node/Shell-Syntax.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "shell.invalid_identifier",
+      "programs": [
+        "bash"
+      ],
+      "symptom": "Invalid shell variable identifier",
+      "hypotheses": [
+        "Variable name violates shell identifier rules"
+      ],
+      "verification": "Inspect the identifier supplied to the shell builtin",
+      "confusable": [
+        "shell.syntax_error",
+        "shell.expansion_error"
+      ],
+      "source": "https://www.gnu.org/software/bash/manual/html_node/Shell-Parameters.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "shell.expansion_error",
+      "programs": [
+        "bash"
+      ],
+      "symptom": "Shell expansion failed",
+      "hypotheses": [
+        "Unset variable under nounset",
+        "invalid parameter expansion"
+      ],
+      "verification": "Inspect shell options and variable presence without exposing values",
+      "confusable": [
+        "shell.syntax_error",
+        "shell.invalid_identifier"
+      ],
+      "source": "https://www.gnu.org/software/bash/manual/html_node/Shell-Parameter-Expansion.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "shell.command_not_found",
+      "programs": [
+        "bash"
+      ],
+      "symptom": "Executable lookup failed",
+      "hypotheses": [
+        "Executable absent",
+        "PATH omission",
+        "misspelled name"
+      ],
+      "verification": "Inspect executable lookup and PATH directories",
+      "confusable": [
+        "shell.interpreter_missing",
+        "system.permission_denied"
+      ],
+      "source": "https://www.gnu.org/software/bash/manual/html_node/Command-Search-and-Execution.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "git.repository_missing",
+      "programs": [
+        "git"
+      ],
+      "symptom": "Git repository discovery failed",
+      "hypotheses": [
+        "Current directory lies outside a repository",
+        "repository metadata missing"
+      ],
+      "verification": "Inspect repository discovery and working directory",
+      "confusable": [
+        "git.reference_missing",
+        "git.upstream_missing"
+      ],
+      "source": "https://git-scm.com/docs/git-rev-parse",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "python.module_missing",
+      "programs": [
+        "python",
+        "python3",
+        "pytest"
+      ],
+      "symptom": "Python module lookup failed",
+      "hypotheses": [
+        "Module absent from active environment",
+        "import path mismatch"
+      ],
+      "verification": "Inspect active interpreter and module search path",
+      "confusable": [
+        "python.import_symbol_missing",
+        "python.circular_import"
+      ],
+      "source": "https://docs.python.org/3/library/exceptions.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "python.import_symbol_missing",
+      "programs": [
+        "python",
+        "python3"
+      ],
+      "symptom": "Import could not resolve a requested symbol",
+      "hypotheses": [
+        "Symbol absent from module",
+        "incompatible API",
+        "partially initialized module"
+      ],
+      "verification": "Inspect module origin and exported symbol without importing untrusted code",
+      "confusable": [
+        "python.module_missing",
+        "python.circular_import"
+      ],
+      "source": "https://docs.python.org/3/library/exceptions.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "python.syntax_error",
+      "programs": [
+        "python",
+        "python3"
+      ],
+      "symptom": "Python parser rejected source",
+      "hypotheses": [
+        "Invalid syntax",
+        "indentation mismatch",
+        "incompatible syntax version"
+      ],
+      "verification": "Inspect parser location and interpreter version",
+      "confusable": [
+        "python.type_error",
+        "python.value_error"
+      ],
+      "source": "https://docs.python.org/3/library/exceptions.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "python.type_error",
+      "programs": [
+        "python",
+        "python3"
+      ],
+      "symptom": "Operation received an incompatible object type",
+      "hypotheses": [
+        "Unsupported operand or call",
+        "incompatible argument type"
+      ],
+      "verification": "Inspect traceback location and expected operand or argument types",
+      "confusable": [
+        "python.value_error",
+        "python.syntax_error"
+      ],
+      "source": "https://docs.python.org/3/library/exceptions.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "python.value_error",
+      "programs": [
+        "python",
+        "python3"
+      ],
+      "symptom": "Operation rejected an argument value",
+      "hypotheses": [
+        "Value outside accepted domain or conversion format"
+      ],
+      "verification": "Inspect the operation's value contract and sanitized input shape",
+      "confusable": [
+        "python.type_error",
+        "python.syntax_error"
+      ],
+      "source": "https://docs.python.org/3/library/exceptions.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "node.module_missing",
+      "programs": [
+        "node",
+        "npm",
+        "pnpm"
+      ],
+      "symptom": "JavaScript module resolution failed",
+      "hypotheses": [
+        "Dependency missing",
+        "incorrect module path or package exports"
+      ],
+      "verification": "Inspect module specifier, package metadata and dependency presence",
+      "confusable": [
+        "node.esm_incompatible",
+        "node.type_error"
+      ],
+      "source": "https://nodejs.org/api/modules.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "node.type_error",
+      "programs": [
+        "node"
+      ],
+      "symptom": "JavaScript operation rejected a value type",
+      "hypotheses": [
+        "Invalid call target",
+        "property access on null or undefined"
+      ],
+      "verification": "Inspect stack frame and expected runtime value type",
+      "confusable": [
+        "node.module_missing",
+        "node.invalid_package_json"
+      ],
+      "source": "https://nodejs.org/api/errors.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "dpkg.package_corrupt",
+      "programs": [
+        "dpkg-deb",
+        "dpkg"
+      ],
+      "symptom": "Package archive could not be parsed",
+      "hypotheses": [
+        "Invalid archive format",
+        "truncated or damaged input"
+      ],
+      "verification": "Inspect archive format and compare checksum with trusted package metadata",
+      "confusable": [
+        "dpkg.configuration_failure",
+        "dpkg.file_conflict"
+      ],
+      "source": "https://manpages.debian.org/dpkg-deb",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "build.header_missing",
+      "programs": [
+        "gcc",
+        "clang"
+      ],
+      "symptom": "Compiler could not locate an included header",
+      "hypotheses": [
+        "Header absent",
+        "include search path incomplete"
+      ],
+      "verification": "Inspect include directive and compiler include paths",
+      "confusable": [
+        "build.compiler_missing",
+        "build.linker_symbol_missing"
+      ],
+      "source": "https://gcc.gnu.org/onlinedocs/cpp/Search-Path.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "build.target_missing",
+      "programs": [
+        "make"
+      ],
+      "symptom": "Build target has no applicable rule",
+      "hypotheses": [
+        "Target absent",
+        "incorrect makefile or target name"
+      ],
+      "verification": "Inspect makefile definitions and requested target without running recipes",
+      "confusable": [
+        "build.configuration_failure",
+        "build.header_missing"
+      ],
+      "source": "https://www.gnu.org/software/make/manual/html_node/Error-Messages.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "network.dns_resolution",
+      "programs": [
+        "curl",
+        "wget",
+        "ssh",
+        "git",
+        "apt"
+      ],
+      "symptom": "Hostname resolution failed",
+      "hypotheses": [
+        "Invalid hostname",
+        "resolver unavailable",
+        "missing DNS record"
+      ],
+      "verification": "Compare hostname and resolver results; distinguish name lookup from TCP failure",
+      "confusable": [
+        "network.connection_timeout",
+        "network.host_unreachable"
+      ],
+      "source": "https://man7.org/linux/man-pages/man3/getaddrinfo.3.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "network.connection_refused",
+      "programs": [
+        "curl",
+        "wget",
+        "ssh",
+        "git"
+      ],
+      "symptom": "Connection attempt was refused",
+      "hypotheses": [
+        "No listener on destination port",
+        "active rejection by network policy"
+      ],
+      "verification": "Inspect destination address and port, local listeners if applicable, and rejection evidence",
+      "confusable": [
+        "network.connection_timeout",
+        "network.connection_reset"
+      ],
+      "source": "https://man7.org/linux/man-pages/man2/connect.2.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "network.connection_timeout",
+      "programs": [
+        "curl",
+        "wget",
+        "ssh",
+        "git"
+      ],
+      "symptom": "Connection or operation exceeded a deadline",
+      "hypotheses": [
+        "Unresponsive endpoint",
+        "packet filtering",
+        "slow network or application"
+      ],
+      "verification": "Identify which phase timed out and inspect routing, endpoint availability and timing",
+      "confusable": [
+        "network.connection_refused",
+        "network.dns_resolution"
+      ],
+      "source": "https://curl.se/libcurl/c/libcurl-errors.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "network.network_unreachable",
+      "programs": [
+        "curl",
+        "ssh",
+        "ip",
+        "ping"
+      ],
+      "symptom": "No usable route to the destination network",
+      "hypotheses": [
+        "Missing route",
+        "unavailable interface",
+        "routing policy restriction"
+      ],
+      "verification": "Inspect routing table and interface state for the destination",
+      "confusable": [
+        "network.host_unreachable",
+        "network.connection_timeout"
+      ],
+      "source": "https://man7.org/linux/man-pages/man2/connect.2.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "network.host_unreachable",
+      "programs": [
+        "curl",
+        "ssh",
+        "ping"
+      ],
+      "symptom": "Destination host reported unreachable",
+      "hypotheses": [
+        "Next-hop resolution failure",
+        "routing failure",
+        "remote unreachable response"
+      ],
+      "verification": "Inspect destination route, neighbor state and reported network errors",
+      "confusable": [
+        "network.network_unreachable",
+        "network.connection_timeout"
+      ],
+      "source": "https://man7.org/linux/man-pages/man7/ip.7.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "network.connection_reset",
+      "programs": [
+        "curl",
+        "wget",
+        "ssh",
+        "node"
+      ],
+      "symptom": "Established or attempted connection was reset",
+      "hypotheses": [
+        "Peer closed abruptly",
+        "intermediary reset",
+        "protocol mismatch"
+      ],
+      "verification": "Inspect connection phase, peer logs if available and reset evidence",
+      "confusable": [
+        "network.connection_refused",
+        "network.broken_pipe"
+      ],
+      "source": "https://man7.org/linux/man-pages/man7/tcp.7.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "network.tls_certificate",
+      "programs": [
+        "curl",
+        "wget",
+        "git",
+        "openssl"
+      ],
+      "symptom": "TLS certificate validation failed",
+      "hypotheses": [
+        "Untrusted issuer",
+        "expired certificate",
+        "hostname mismatch",
+        "incorrect system clock"
+      ],
+      "verification": "Inspect certificate chain, validity dates, hostname and trust store without disabling verification",
+      "confusable": [
+        "network.tls_handshake",
+        "network.connection_reset"
+      ],
+      "source": "https://curl.se/libcurl/c/libcurl-errors.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "network.tls_handshake",
+      "programs": [
+        "curl",
+        "wget",
+        "openssl"
+      ],
+      "symptom": "TLS negotiation did not complete",
+      "hypotheses": [
+        "Incompatible protocol or cipher",
+        "peer alert",
+        "malformed negotiation"
+      ],
+      "verification": "Inspect negotiated protocol settings and exact TLS alert; retain certificate verification",
+      "confusable": [
+        "network.tls_certificate",
+        "network.connection_reset"
+      ],
+      "source": "https://curl.se/libcurl/c/libcurl-errors.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "network.address_unavailable",
+      "programs": [
+        "ip",
+        "ss",
+        "node"
+      ],
+      "symptom": "Requested local address cannot be assigned",
+      "hypotheses": [
+        "Address not configured locally",
+        "ephemeral port allocation exhausted"
+      ],
+      "verification": "Inspect bind address, interface addresses and relevant socket state",
+      "confusable": [
+        "node.port_in_use",
+        "network.network_unreachable"
+      ],
+      "source": "https://man7.org/linux/man-pages/man2/bind.2.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "network.http_error",
+      "programs": [
+        "curl",
+        "wget"
+      ],
+      "symptom": "HTTP response indicates an error status",
+      "hypotheses": [
+        "Remote application rejected request",
+        "missing resource",
+        "server failure"
+      ],
+      "verification": "Inspect status code, request method and sanitized response metadata; distinguish transport success from HTTP failure",
+      "confusable": [
+        "network.connection_timeout",
+        "system.authentication_failure"
+      ],
+      "source": "https://curl.se/libcurl/c/libcurl-errors.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "network.proxy_failure",
+      "programs": [
+        "curl",
+        "wget",
+        "git"
+      ],
+      "symptom": "Proxy communication or negotiation failed",
+      "hypotheses": [
+        "Proxy unavailable",
+        "proxy authentication failure",
+        "incorrect proxy configuration"
+      ],
+      "verification": "Inspect proxy endpoint and error phase without exposing credentials",
+      "confusable": [
+        "network.dns_resolution",
+        "network.tls_handshake"
+      ],
+      "source": "https://curl.se/libcurl/c/libcurl-errors.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "network.broken_pipe",
+      "programs": [
+        "bash",
+        "ssh",
+        "python3",
+        "node"
+      ],
+      "symptom": "Write failed because receiving endpoint closed",
+      "hypotheses": [
+        "Pipe reader exited",
+        "peer connection closed"
+      ],
+      "verification": "Inspect pipeline or socket lifecycle and receiving process status",
+      "confusable": [
+        "network.connection_reset",
+        "system.process_signaled"
+      ],
+      "source": "https://man7.org/linux/man-pages/man2/write.2.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "storage.allocation_failed",
+      "programs": [
+        "cp",
+        "dd",
+        "python3",
+        "apt"
+      ],
+      "symptom": "Storage allocation failed with insufficient space",
+      "hypotheses": [
+        "Data blocks exhausted",
+        "inode exhaustion",
+        "allocation constraints"
+      ],
+      "verification": "Inspect available blocks and inodes on the affected mount",
+      "confusable": [
+        "storage.inode_exhaustion",
+        "storage.quota_exceeded"
+      ],
+      "source": "https://man7.org/linux/man-pages/man2/write.2.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "storage.quota_exceeded",
+      "programs": [
+        "cp",
+        "dd",
+        "python3"
+      ],
+      "symptom": "Storage quota prevented allocation",
+      "hypotheses": [
+        "User or group quota reached",
+        "filesystem project quota reached"
+      ],
+      "verification": "Inspect relevant quota and usage with authorized read-only access",
+      "confusable": [
+        "storage.allocation_failed",
+        "storage.inode_exhaustion"
+      ],
+      "source": "https://man7.org/linux/man-pages/man2/write.2.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "storage.io_error",
+      "programs": [
+        "cp",
+        "dd",
+        "cat"
+      ],
+      "symptom": "Input or output operation returned an I/O error",
+      "hypotheses": [
+        "Device or transport failure",
+        "filesystem error",
+        "remote storage problem"
+      ],
+      "verification": "Inspect kernel diagnostics and device health evidence without writing to the device",
+      "confusable": [
+        "storage.filesystem_corrupt",
+        "storage.device_missing"
+      ],
+      "source": "https://man7.org/linux/man-pages/man2/read.2.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "storage.device_missing",
+      "programs": [
+        "mount",
+        "lsblk"
+      ],
+      "symptom": "Requested storage device is unavailable",
+      "hypotheses": [
+        "Device disconnected",
+        "wrong device identifier",
+        "driver discovery failure"
+      ],
+      "verification": "Inspect block device inventory and requested identifier",
+      "confusable": [
+        "storage.io_error",
+        "filesystem.mount_failure"
+      ],
+      "source": "https://man7.org/linux/man-pages/man8/lsblk.8.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "storage.filesystem_corrupt",
+      "programs": [
+        "mount",
+        "fsck"
+      ],
+      "symptom": "Filesystem metadata integrity issue reported",
+      "hypotheses": [
+        "Damaged metadata",
+        "interrupted write",
+        "underlying device failure"
+      ],
+      "verification": "Inspect existing diagnostics and device health; do not perform repair automatically",
+      "confusable": [
+        "storage.io_error",
+        "filesystem.mount_failure"
+      ],
+      "source": "https://man7.org/linux/man-pages/man8/fsck.8.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "storage.inode_exhaustion",
+      "programs": [
+        "mkdir",
+        "touch",
+        "cp"
+      ],
+      "symptom": "File creation blocked by exhausted inode availability",
+      "hypotheses": [
+        "Too many allocated inodes on the affected filesystem"
+      ],
+      "verification": "Inspect inode availability and block availability separately",
+      "confusable": [
+        "storage.allocation_failed",
+        "storage.quota_exceeded"
+      ],
+      "source": "https://man7.org/linux/man-pages/man1/df.1.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "system.permission_denied",
+      "programs": [
+        "bash",
+        "cp",
+        "python3"
+      ],
+      "symptom": "Operation denied by access control",
+      "hypotheses": [
+        "Insufficient effective permissions",
+        "restricted parent traversal",
+        "security policy"
+      ],
+      "verification": "Inspect effective identity, path permissions and relevant security policy",
+      "confusable": [
+        "system.security_policy",
+        "filesystem.read_only"
+      ],
+      "source": "https://man7.org/linux/man-pages/man2/open.2.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "system.authentication_failure",
+      "programs": [
+        "ssh",
+        "sudo"
+      ],
+      "symptom": "Identity authentication failed",
+      "hypotheses": [
+        "Invalid credentials",
+        "unavailable authentication method",
+        "account restriction"
+      ],
+      "verification": "Inspect sanitized authentication failure reason and permitted methods without collecting secrets",
+      "confusable": [
+        "system.permission_denied",
+        "system.security_policy"
+      ],
+      "source": "https://man7.org/linux/man-pages/man8/sshd.8.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "system.resource_exhausted",
+      "programs": [
+        "bash",
+        "python3"
+      ],
+      "symptom": "Operating system resource limit prevented an operation",
+      "hypotheses": [
+        "Process limit",
+        "descriptor limit",
+        "temporary resource pressure"
+      ],
+      "verification": "Inspect relevant resource limits and current usage",
+      "confusable": [
+        "shell.resource_limit",
+        "system.memory_allocation"
+      ],
+      "source": "https://man7.org/linux/man-pages/man2/getrlimit.2.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "system.process_signaled",
+      "programs": [
+        "bash",
+        "systemctl"
+      ],
+      "symptom": "Process terminated by a signal",
+      "hypotheses": [
+        "External termination",
+        "runtime fault",
+        "resource manager action"
+      ],
+      "verification": "Inspect actual termination signal and corroborating logs; do not infer OOM from status alone",
+      "confusable": [
+        "system.memory_allocation",
+        "systemd.service_failed"
+      ],
+      "source": "https://man7.org/linux/man-pages/man2/wait.2.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "system.process_missing",
+      "programs": [
+        "kill",
+        "ps"
+      ],
+      "symptom": "Requested process was not found",
+      "hypotheses": [
+        "Process exited",
+        "stale PID",
+        "different PID namespace"
+      ],
+      "verification": "Inspect process existence and namespace context",
+      "confusable": [
+        "system.permission_denied",
+        "system.process_signaled"
+      ],
+      "source": "https://man7.org/linux/man-pages/man2/kill.2.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "system.memory_allocation",
+      "programs": [
+        "python3",
+        "bash"
+      ],
+      "symptom": "Memory allocation failed",
+      "hypotheses": [
+        "Address-space limit",
+        "memory pressure",
+        "allocation too large"
+      ],
+      "verification": "Inspect memory and resource limits and allocation context",
+      "confusable": [
+        "system.resource_exhausted",
+        "system.process_signaled"
+      ],
+      "source": "https://man7.org/linux/man-pages/man3/malloc.3.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "system.security_policy",
+      "programs": [
+        "sudo",
+        "systemctl"
+      ],
+      "symptom": "Operation blocked by security policy",
+      "hypotheses": [
+        "Mandatory access-control rule",
+        "sandbox or capability restriction"
+      ],
+      "verification": "Inspect relevant policy denial records and process privileges",
+      "confusable": [
+        "system.permission_denied",
+        "system.authentication_failure"
+      ],
+      "source": "https://man7.org/linux/man-pages/man7/capabilities.7.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "apt.package_unavailable",
+      "programs": [
+        "apt",
+        "apt-get"
+      ],
+      "symptom": "Package cannot be selected for installation",
+      "hypotheses": [
+        "Package name incorrect",
+        "repository index missing",
+        "no eligible candidate"
+      ],
+      "verification": "Inspect configured repositories and local package candidate metadata",
+      "confusable": [
+        "apt.repository_metadata",
+        "apt.architecture_mismatch"
+      ],
+      "source": "https://manpages.debian.org/apt-cache",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "apt.lock_busy",
+      "programs": [
+        "apt",
+        "apt-get"
+      ],
+      "symptom": "Package manager could not acquire a lock",
+      "hypotheses": [
+        "Another package operation holds the lock",
+        "permission failure"
+      ],
+      "verification": "Inspect lock ownership and active package processes; do not delete lock files",
+      "confusable": [
+        "dpkg.interrupted",
+        "system.permission_denied"
+      ],
+      "source": "https://manpages.debian.org/apt-get",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "apt.dependency_conflict",
+      "programs": [
+        "apt",
+        "apt-get"
+      ],
+      "symptom": "Package dependency constraints cannot be satisfied",
+      "hypotheses": [
+        "Incompatible versions",
+        "held package",
+        "unavailable dependency"
+      ],
+      "verification": "Inspect dependency relationships, installed versions and candidate versions",
+      "confusable": [
+        "apt.package_unavailable",
+        "dpkg.configuration_failure"
+      ],
+      "source": "https://manpages.debian.org/apt-get",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "apt.signature_failure",
+      "programs": [
+        "apt",
+        "apt-get"
+      ],
+      "symptom": "Repository authentication failed",
+      "hypotheses": [
+        "Missing or expired signing key",
+        "invalid metadata signature",
+        "trust configuration mismatch"
+      ],
+      "verification": "Inspect repository identity and trusted signing-key configuration; do not bypass signature checks",
+      "confusable": [
+        "apt.repository_metadata",
+        "apt.hash_mismatch"
+      ],
+      "source": "https://manpages.debian.org/apt-secure",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "apt.repository_metadata",
+      "programs": [
+        "apt",
+        "apt-get"
+      ],
+      "symptom": "Repository metadata missing or unusable",
+      "hypotheses": [
+        "Invalid repository URL or suite",
+        "expired metadata",
+        "unavailable index"
+      ],
+      "verification": "Inspect repository configuration and exact metadata error without changing trust settings",
+      "confusable": [
+        "apt.signature_failure",
+        "network.dns_resolution"
+      ],
+      "source": "https://manpages.debian.org/sources.list",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "apt.hash_mismatch",
+      "programs": [
+        "apt",
+        "apt-get"
+      ],
+      "symptom": "Downloaded content hash differs from expected metadata",
+      "hypotheses": [
+        "Mirror inconsistency",
+        "corrupted download",
+        "stale cache"
+      ],
+      "verification": "Compare expected and observed hashes and repository metadata age",
+      "confusable": [
+        "apt.signature_failure",
+        "dpkg.package_corrupt"
+      ],
+      "source": "https://manpages.debian.org/apt-secure",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "apt.architecture_mismatch",
+      "programs": [
+        "apt",
+        "apt-get",
+        "dpkg"
+      ],
+      "symptom": "Package architecture incompatible with configured architecture",
+      "hypotheses": [
+        "Incorrect package build",
+        "unsupported or unconfigured foreign architecture"
+      ],
+      "verification": "Inspect package architecture and configured native and foreign architectures",
+      "confusable": [
+        "apt.package_unavailable",
+        "apt.dependency_conflict"
+      ],
+      "source": "https://manpages.debian.org/dpkg",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "dpkg.interrupted",
+      "programs": [
+        "dpkg",
+        "apt"
+      ],
+      "symptom": "Package transaction left unfinished state",
+      "hypotheses": [
+        "Interrupted unpack or configuration",
+        "previous transaction failure"
+      ],
+      "verification": "Inspect package database states and transaction diagnostics without changing them",
+      "confusable": [
+        "dpkg.configuration_failure",
+        "apt.lock_busy"
+      ],
+      "source": "https://manpages.debian.org/dpkg",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "dpkg.file_conflict",
+      "programs": [
+        "dpkg",
+        "apt"
+      ],
+      "symptom": "Package installation encountered an owned-file conflict",
+      "hypotheses": [
+        "Another package owns destination",
+        "inconsistent replacement metadata"
+      ],
+      "verification": "Inspect installed package ownership and package relationship metadata",
+      "confusable": [
+        "dpkg.configuration_failure",
+        "apt.dependency_conflict"
+      ],
+      "source": "https://manpages.debian.org/dpkg",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "dpkg.configuration_failure",
+      "programs": [
+        "dpkg",
+        "apt"
+      ],
+      "symptom": "Package configuration step failed",
+      "hypotheses": [
+        "Maintainer script failure",
+        "unsatisfied configuration prerequisite"
+      ],
+      "verification": "Inspect exact failing package and sanitized maintainer-script diagnostics without rerunning scripts",
+      "confusable": [
+        "dpkg.interrupted",
+        "apt.dependency_conflict"
+      ],
+      "source": "https://manpages.debian.org/dpkg",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "filesystem.read_only",
+      "programs": [
+        "cp",
+        "mount",
+        "python3"
+      ],
+      "symptom": "Write rejected by read-only filesystem",
+      "hypotheses": [
+        "Mount is read-only",
+        "filesystem remounted after errors"
+      ],
+      "verification": "Inspect mount flags and kernel diagnostics before proposing changes",
+      "confusable": [
+        "system.permission_denied",
+        "storage.io_error"
+      ],
+      "source": "https://man7.org/linux/man-pages/man2/open.2.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "filesystem.cross_device_link",
+      "programs": [
+        "ln",
+        "mv"
+      ],
+      "symptom": "Link or rename cannot cross filesystem boundary",
+      "hypotheses": [
+        "Source and destination reside on different mounts"
+      ],
+      "verification": "Inspect source and destination mount identities and requested operation",
+      "confusable": [
+        "filesystem.already_exists",
+        "system.permission_denied"
+      ],
+      "source": "https://man7.org/linux/man-pages/man2/rename.2.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "filesystem.file_busy",
+      "programs": [
+        "umount",
+        "mount"
+      ],
+      "symptom": "Requested resource is busy",
+      "hypotheses": [
+        "Active references or mounts prevent operation"
+      ],
+      "verification": "Inspect mount relationships and relevant active references without terminating processes",
+      "confusable": [
+        "filesystem.mount_failure",
+        "system.permission_denied"
+      ],
+      "source": "https://man7.org/linux/man-pages/man2/umount.2.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "filesystem.mount_failure",
+      "programs": [
+        "mount"
+      ],
+      "symptom": "Filesystem mount attempt failed",
+      "hypotheses": [
+        "Invalid mount options",
+        "unsupported filesystem",
+        "device or metadata issue"
+      ],
+      "verification": "Inspect exact mount error, filesystem type, device presence and kernel diagnostics",
+      "confusable": [
+        "storage.filesystem_corrupt",
+        "storage.device_missing"
+      ],
+      "source": "https://man7.org/linux/man-pages/man8/mount.8.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "shell.exec_format",
+      "programs": [
+        "bash"
+      ],
+      "symptom": "Executable format rejected",
+      "hypotheses": [
+        "Wrong architecture",
+        "invalid executable format",
+        "unsupported binary format"
+      ],
+      "verification": "Inspect executable header and host architecture without executing the file",
+      "confusable": [
+        "shell.interpreter_missing",
+        "system.permission_denied"
+      ],
+      "source": "https://man7.org/linux/man-pages/man2/execve.2.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "shell.interpreter_missing",
+      "programs": [
+        "bash"
+      ],
+      "symptom": "Executable interpreter cannot be located",
+      "hypotheses": [
+        "Missing shebang interpreter",
+        "absent dynamic loader"
+      ],
+      "verification": "Inspect script interpreter or binary loader path without executing the target",
+      "confusable": [
+        "shell.command_not_found",
+        "shell.exec_format"
+      ],
+      "source": "https://man7.org/linux/man-pages/man2/execve.2.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "shell.resource_limit",
+      "programs": [
+        "bash"
+      ],
+      "symptom": "Shell operation exceeded a resource limit",
+      "hypotheses": [
+        "Process count limit",
+        "file descriptor limit",
+        "allocation restriction"
+      ],
+      "verification": "Inspect shell resource limits and relevant usage",
+      "confusable": [
+        "system.resource_exhausted",
+        "system.memory_allocation"
+      ],
+      "source": "https://www.gnu.org/software/bash/manual/html_node/Bash-Builtins.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "rpm.dependency_conflict",
+      "programs": [
+        "rpm",
+        "dnf"
+      ],
+      "symptom": "RPM dependency constraints unsatisfied",
+      "hypotheses": [
+        "Required package or capability missing",
+        "incompatible installed versions"
+      ],
+      "verification": "Inspect package requires, provides and installed versions",
+      "confusable": [
+        "rpm.transaction_conflict",
+        "apt.dependency_conflict"
+      ],
+      "source": "https://rpm.org/docs/",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "rpm.signature_failure",
+      "programs": [
+        "rpm",
+        "dnf"
+      ],
+      "symptom": "RPM authenticity or integrity check failed",
+      "hypotheses": [
+        "Untrusted signing key",
+        "damaged package",
+        "invalid signature"
+      ],
+      "verification": "Inspect package signature and trusted key metadata without bypassing checks",
+      "confusable": [
+        "rpm.database_error",
+        "dpkg.package_corrupt"
+      ],
+      "source": "https://rpm.org/docs/",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "rpm.database_error",
+      "programs": [
+        "rpm",
+        "dnf"
+      ],
+      "symptom": "RPM database operation failed",
+      "hypotheses": [
+        "Database inaccessible",
+        "backend metadata damaged",
+        "storage failure"
+      ],
+      "verification": "Inspect database location, permissions and existing diagnostics without rebuilding",
+      "confusable": [
+        "rpm.transaction_conflict",
+        "storage.io_error"
+      ],
+      "source": "https://rpm.org/docs/",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "rpm.transaction_conflict",
+      "programs": [
+        "rpm",
+        "dnf"
+      ],
+      "symptom": "RPM transaction cannot proceed",
+      "hypotheses": [
+        "Conflicting file ownership",
+        "incompatible package transaction"
+      ],
+      "verification": "Inspect transaction conflict details and installed file ownership",
+      "confusable": [
+        "rpm.dependency_conflict",
+        "dpkg.file_conflict"
+      ],
+      "source": "https://rpm.org/docs/",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "pacman.lock_busy",
+      "programs": [
+        "pacman"
+      ],
+      "symptom": "Package database lock unavailable",
+      "hypotheses": [
+        "Another package transaction active",
+        "stale lock",
+        "access denied"
+      ],
+      "verification": "Inspect active package processes and lock ownership without deleting the lock",
+      "confusable": [
+        "pacman.database_sync",
+        "system.permission_denied"
+      ],
+      "source": "https://man.archlinux.org/man/pacman.8",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "pacman.signature_failure",
+      "programs": [
+        "pacman"
+      ],
+      "symptom": "Package signature validation failed",
+      "hypotheses": [
+        "Untrusted key",
+        "expired key",
+        "damaged package"
+      ],
+      "verification": "Inspect signing identity and trusted keyring status without disabling verification",
+      "confusable": [
+        "pacman.database_sync",
+        "rpm.signature_failure"
+      ],
+      "source": "https://man.archlinux.org/man/pacman.8",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "pacman.dependency_conflict",
+      "programs": [
+        "pacman"
+      ],
+      "symptom": "Package dependency or conflict prevents transaction",
+      "hypotheses": [
+        "Incompatible versions",
+        "missing dependency",
+        "conflicting installed package"
+      ],
+      "verification": "Inspect dependency requirements and candidate versions",
+      "confusable": [
+        "rpm.dependency_conflict",
+        "pacman.database_sync"
+      ],
+      "source": "https://man.archlinux.org/man/pacman.8",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "pacman.database_sync",
+      "programs": [
+        "pacman"
+      ],
+      "symptom": "Repository database synchronization failed",
+      "hypotheses": [
+        "Unavailable mirror",
+        "invalid database",
+        "network failure"
+      ],
+      "verification": "Inspect repository and exact transfer or parsing error",
+      "confusable": [
+        "pacman.signature_failure",
+        "network.dns_resolution"
+      ],
+      "source": "https://man.archlinux.org/man/pacman.8",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "apk.package_unavailable",
+      "programs": [
+        "apk"
+      ],
+      "symptom": "Requested APK package cannot be selected",
+      "hypotheses": [
+        "Package absent from configured repositories",
+        "incompatible architecture or version"
+      ],
+      "verification": "Inspect repository list and local package selection metadata",
+      "confusable": [
+        "apk.dependency_conflict",
+        "apt.package_unavailable"
+      ],
+      "source": "https://wiki.alpinelinux.org/wiki/Alpine_Package_Keeper",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "apk.dependency_conflict",
+      "programs": [
+        "apk"
+      ],
+      "symptom": "APK dependency solver cannot satisfy constraints",
+      "hypotheses": [
+        "Incompatible world constraints",
+        "unavailable required package"
+      ],
+      "verification": "Inspect world constraints and package dependency metadata without modifying them",
+      "confusable": [
+        "apk.package_unavailable",
+        "rpm.dependency_conflict"
+      ],
+      "source": "https://wiki.alpinelinux.org/wiki/Alpine_Package_Keeper",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "apk.signature_failure",
+      "programs": [
+        "apk"
+      ],
+      "symptom": "APK package or index signature rejected",
+      "hypotheses": [
+        "Untrusted key",
+        "invalid package signature",
+        "corrupted input"
+      ],
+      "verification": "Inspect trusted key configuration and package or index provenance",
+      "confusable": [
+        "apk.package_unavailable",
+        "pacman.signature_failure"
+      ],
+      "source": "https://wiki.alpinelinux.org/wiki/Alpine_Package_Keeper",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "git.upstream_missing",
+      "programs": [
+        "git"
+      ],
+      "symptom": "Current branch lacks upstream tracking",
+      "hypotheses": [
+        "No tracking branch configured",
+        "upstream removed"
+      ],
+      "verification": "Inspect branch configuration and remote tracking references",
+      "confusable": [
+        "git.reference_missing",
+        "git.non_fast_forward"
+      ],
+      "source": "https://git-scm.com/docs/git-push",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "git.authentication_failure",
+      "programs": [
+        "git"
+      ],
+      "symptom": "Git remote authentication failed",
+      "hypotheses": [
+        "Invalid or expired credentials",
+        "unsupported authentication method",
+        "missing repository authorization"
+      ],
+      "verification": "Inspect remote scheme and sanitized authentication error without exposing tokens",
+      "confusable": [
+        "system.authentication_failure",
+        "network.tls_certificate"
+      ],
+      "source": "https://git-scm.com/docs",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "git.merge_conflict",
+      "programs": [
+        "git"
+      ],
+      "symptom": "Merge encountered incompatible changes",
+      "hypotheses": [
+        "Overlapping edits",
+        "incompatible path changes"
+      ],
+      "verification": "Inspect unmerged index entries and merge state without resolving automatically",
+      "confusable": [
+        "git.unrelated_histories",
+        "git.dirty_worktree"
+      ],
+      "source": "https://git-scm.com/docs/git-merge",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "git.non_fast_forward",
+      "programs": [
+        "git"
+      ],
+      "symptom": "Remote reference update rejected as non-fast-forward",
+      "hypotheses": [
+        "Remote contains commits not reachable from proposed update"
+      ],
+      "verification": "Inspect local and remote tracking history before recommending any update",
+      "confusable": [
+        "git.merge_conflict",
+        "git.reference_missing"
+      ],
+      "source": "https://git-scm.com/docs/git-push",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "git.unrelated_histories",
+      "programs": [
+        "git"
+      ],
+      "symptom": "Merge refused histories without a common ancestor",
+      "hypotheses": [
+        "Independent repository histories",
+        "incomplete history"
+      ],
+      "verification": "Inspect commit ancestry and shallow repository state",
+      "confusable": [
+        "git.merge_conflict",
+        "git.reference_missing"
+      ],
+      "source": "https://git-scm.com/docs/git-merge",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "git.dirty_worktree",
+      "programs": [
+        "git"
+      ],
+      "symptom": "Local changes prevent requested Git operation",
+      "hypotheses": [
+        "Tracked changes or untracked paths would be overwritten"
+      ],
+      "verification": "Inspect worktree status and operation conflict without discarding changes",
+      "confusable": [
+        "git.merge_conflict",
+        "git.reference_missing"
+      ],
+      "source": "https://git-scm.com/docs/git-status",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "git.reference_missing",
+      "programs": [
+        "git"
+      ],
+      "symptom": "Requested revision or reference cannot be resolved",
+      "hypotheses": [
+        "Invalid ref name",
+        "absent branch or commit",
+        "incomplete history"
+      ],
+      "verification": "Inspect available refs and requested revision syntax",
+      "confusable": [
+        "git.repository_missing",
+        "git.upstream_missing"
+      ],
+      "source": "https://git-scm.com/docs/gitrevisions",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "python.externally_managed",
+      "programs": [
+        "pip",
+        "pip3",
+        "python3"
+      ],
+      "symptom": "Package installation rejected by externally managed environment",
+      "hypotheses": [
+        "Interpreter managed by distribution policy",
+        "installation outside permitted environment"
+      ],
+      "verification": "Inspect interpreter environment and externally managed marker; do not override protection",
+      "confusable": [
+        "python.dependency_conflict",
+        "system.permission_denied"
+      ],
+      "source": "https://packaging.python.org/en/latest/specifications/externally-managed-environments/",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "python.circular_import",
+      "programs": [
+        "python",
+        "python3"
+      ],
+      "symptom": "Import encounters partially initialized module",
+      "hypotheses": [
+        "Circular imports",
+        "local module shadowing"
+      ],
+      "verification": "Inspect import dependency graph and module origin without executing untrusted modules",
+      "confusable": [
+        "python.import_symbol_missing",
+        "python.module_missing"
+      ],
+      "source": "https://docs.python.org/3/library/exceptions.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "python.dependency_conflict",
+      "programs": [
+        "pip",
+        "pip3"
+      ],
+      "symptom": "Python dependency resolver found incompatible requirements",
+      "hypotheses": [
+        "Conflicting version constraints",
+        "incompatible Python version"
+      ],
+      "verification": "Inspect requirement metadata and available candidates",
+      "confusable": [
+        "python.module_missing",
+        "python.externally_managed"
+      ],
+      "source": "https://pip.pypa.io/en/stable/topics/dependency-resolution/",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "python.abi_mismatch",
+      "programs": [
+        "python",
+        "python3"
+      ],
+      "symptom": "Native extension incompatible with interpreter or platform",
+      "hypotheses": [
+        "Binary built for another ABI",
+        "incompatible shared library"
+      ],
+      "verification": "Inspect extension metadata, interpreter ABI and linked library requirements",
+      "confusable": [
+        "python.import_symbol_missing",
+        "build.linker_symbol_missing"
+      ],
+      "source": "https://docs.python.org/3/library/exceptions.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "node.port_in_use",
+      "programs": [
+        "node",
+        "npm"
+      ],
+      "symptom": "Requested listening address already occupied",
+      "hypotheses": [
+        "Existing listener",
+        "duplicate application instance"
+      ],
+      "verification": "Inspect listening sockets and intended bind address without stopping processes",
+      "confusable": [
+        "network.address_unavailable",
+        "docker.network_conflict"
+      ],
+      "source": "https://nodejs.org/api/errors.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "node.esm_incompatible",
+      "programs": [
+        "node"
+      ],
+      "symptom": "Module loading mode incompatible with requested import",
+      "hypotheses": [
+        "CommonJS versus ES module mismatch",
+        "unsupported runtime behavior"
+      ],
+      "verification": "Inspect package type, file extension, runtime version and import syntax",
+      "confusable": [
+        "node.module_missing",
+        "node.engine_mismatch"
+      ],
+      "source": "https://nodejs.org/api/esm.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "node.dependency_conflict",
+      "programs": [
+        "npm",
+        "pnpm",
+        "yarn"
+      ],
+      "symptom": "JavaScript dependency resolution failed",
+      "hypotheses": [
+        "Peer dependency mismatch",
+        "incompatible package constraints"
+      ],
+      "verification": "Inspect package and lockfile metadata and dependency requirements",
+      "confusable": [
+        "node.module_missing",
+        "node.engine_mismatch"
+      ],
+      "source": "https://docs.npmjs.com/cli/",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "node.engine_mismatch",
+      "programs": [
+        "node",
+        "npm",
+        "pnpm"
+      ],
+      "symptom": "Runtime version does not satisfy package requirements",
+      "hypotheses": [
+        "Unsupported Node version",
+        "package-manager version mismatch"
+      ],
+      "verification": "Inspect installed versions and declared engine constraints",
+      "confusable": [
+        "node.dependency_conflict",
+        "node.esm_incompatible"
+      ],
+      "source": "https://docs.npmjs.com/cli/configuring-npm/package-json",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "node.invalid_package_json",
+      "programs": [
+        "node",
+        "npm",
+        "pnpm"
+      ],
+      "symptom": "Package manifest cannot be parsed or interpreted",
+      "hypotheses": [
+        "Invalid JSON",
+        "invalid manifest field"
+      ],
+      "verification": "Inspect manifest syntax and reported field without executing scripts",
+      "confusable": [
+        "node.module_missing",
+        "node.dependency_conflict"
+      ],
+      "source": "https://nodejs.org/api/errors.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "docker.daemon_unavailable",
+      "programs": [
+        "docker"
+      ],
+      "symptom": "Docker client cannot communicate with configured daemon",
+      "hypotheses": [
+        "Daemon not running",
+        "incorrect endpoint",
+        "socket access restriction"
+      ],
+      "verification": "Inspect selected context, endpoint and service or socket state",
+      "confusable": [
+        "system.permission_denied",
+        "systemd.service_failed"
+      ],
+      "source": "https://docs.docker.com/reference/cli/docker/",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "docker.image_missing",
+      "programs": [
+        "docker"
+      ],
+      "symptom": "Requested container image unavailable",
+      "hypotheses": [
+        "Incorrect image name or tag",
+        "image not present locally",
+        "registry lookup failed"
+      ],
+      "verification": "Inspect image reference and local inventory; distinguish authentication from absence",
+      "confusable": [
+        "docker.registry_authentication",
+        "docker.build_failure"
+      ],
+      "source": "https://docs.docker.com/reference/cli/docker/",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "docker.registry_authentication",
+      "programs": [
+        "docker"
+      ],
+      "symptom": "Registry request rejected for authentication or authorization",
+      "hypotheses": [
+        "Missing or expired credentials",
+        "insufficient repository access"
+      ],
+      "verification": "Inspect registry identity and sanitized response status without collecting credentials",
+      "confusable": [
+        "docker.image_missing",
+        "system.authentication_failure"
+      ],
+      "source": "https://docs.docker.com/reference/cli/docker/",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "docker.container_conflict",
+      "programs": [
+        "docker"
+      ],
+      "symptom": "Container creation conflicts with existing identity",
+      "hypotheses": [
+        "Container name already assigned",
+        "conflicting operation"
+      ],
+      "verification": "Inspect container inventory and requested name without removing containers",
+      "confusable": [
+        "docker.network_conflict",
+        "docker.image_missing"
+      ],
+      "source": "https://docs.docker.com/reference/cli/docker/",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "docker.mount_invalid",
+      "programs": [
+        "docker"
+      ],
+      "symptom": "Container mount specification rejected",
+      "hypotheses": [
+        "Invalid source or destination",
+        "incompatible mount options"
+      ],
+      "verification": "Inspect mount specification and source path metadata without creating or changing mounts",
+      "confusable": [
+        "filesystem.path_missing",
+        "docker.build_failure"
+      ],
+      "source": "https://docs.docker.com/reference/cli/docker/",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "docker.network_conflict",
+      "programs": [
+        "docker"
+      ],
+      "symptom": "Container network or port configuration conflicts",
+      "hypotheses": [
+        "Host port occupied",
+        "overlapping network allocation"
+      ],
+      "verification": "Inspect requested network and port mapping and existing allocations",
+      "confusable": [
+        "node.port_in_use",
+        "network.address_unavailable"
+      ],
+      "source": "https://docs.docker.com/reference/cli/docker/",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "docker.build_failure",
+      "programs": [
+        "docker"
+      ],
+      "symptom": "Container image build step failed",
+      "hypotheses": [
+        "Build instruction failed",
+        "missing context input",
+        "dependency failure"
+      ],
+      "verification": "Inspect failing build stage and exact underlying error without rerunning unknown instructions",
+      "confusable": [
+        "docker.image_missing",
+        "build.configuration_failure"
+      ],
+      "source": "https://docs.docker.com/reference/cli/docker/",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "podman.storage_failure",
+      "programs": [
+        "podman"
+      ],
+      "symptom": "Container storage operation failed",
+      "hypotheses": [
+        "Storage backend unavailable",
+        "permissions or allocation issue"
+      ],
+      "verification": "Inspect configured storage driver and storage diagnostics without resetting storage",
+      "confusable": [
+        "storage.allocation_failed",
+        "system.permission_denied"
+      ],
+      "source": "https://docs.podman.io/en/latest/",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "podman.user_namespace",
+      "programs": [
+        "podman"
+      ],
+      "symptom": "User namespace mapping or setup failed",
+      "hypotheses": [
+        "Missing subordinate ID ranges",
+        "unsupported namespace configuration"
+      ],
+      "verification": "Inspect UID and GID mapping configuration and namespace support",
+      "confusable": [
+        "system.security_policy",
+        "podman.storage_failure"
+      ],
+      "source": "https://docs.podman.io/en/latest/",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "podman.registry_authentication",
+      "programs": [
+        "podman"
+      ],
+      "symptom": "Registry authentication or authorization rejected",
+      "hypotheses": [
+        "Missing credentials",
+        "insufficient access"
+      ],
+      "verification": "Inspect registry identity and sanitized authentication status without collecting secrets",
+      "confusable": [
+        "docker.registry_authentication",
+        "system.authentication_failure"
+      ],
+      "source": "https://docs.podman.io/en/latest/",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "podman.container_conflict",
+      "programs": [
+        "podman"
+      ],
+      "symptom": "Container name or identity conflicts",
+      "hypotheses": [
+        "Existing container occupies name",
+        "conflicting operation"
+      ],
+      "verification": "Inspect local container inventory without removing containers",
+      "confusable": [
+        "docker.container_conflict",
+        "podman.storage_failure"
+      ],
+      "source": "https://docs.podman.io/en/latest/",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "systemd.unit_missing",
+      "programs": [
+        "systemctl"
+      ],
+      "symptom": "Requested unit cannot be located or loaded",
+      "hypotheses": [
+        "Incorrect unit name",
+        "unit file absent",
+        "unavailable unit definition"
+      ],
+      "verification": "Inspect unit inventory and load state",
+      "confusable": [
+        "systemd.unit_masked",
+        "systemd.service_failed"
+      ],
+      "source": "https://www.freedesktop.org/software/systemd/man/latest/systemctl.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "systemd.unit_masked",
+      "programs": [
+        "systemctl"
+      ],
+      "symptom": "Unit activation prohibited by mask",
+      "hypotheses": [
+        "Unit deliberately masked"
+      ],
+      "verification": "Inspect unit file state and mask target without unmasking",
+      "confusable": [
+        "systemd.unit_missing",
+        "systemd.dependency_failure"
+      ],
+      "source": "https://www.freedesktop.org/software/systemd/man/latest/systemctl.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "systemd.service_failed",
+      "programs": [
+        "systemctl"
+      ],
+      "symptom": "Service entered failed state",
+      "hypotheses": [
+        "Process exited unsuccessfully",
+        "startup prerequisite failed"
+      ],
+      "verification": "Inspect service result, exit status and sanitized journal evidence",
+      "confusable": [
+        "systemd.start_timeout",
+        "systemd.dependency_failure"
+      ],
+      "source": "https://www.freedesktop.org/software/systemd/man/latest/systemctl.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "systemd.bus_unavailable",
+      "programs": [
+        "systemctl"
+      ],
+      "symptom": "System or user manager bus connection failed",
+      "hypotheses": [
+        "Wrong manager context",
+        "bus unavailable",
+        "access restriction"
+      ],
+      "verification": "Inspect runtime environment, selected manager and bus availability",
+      "confusable": [
+        "systemd.unit_missing",
+        "system.permission_denied"
+      ],
+      "source": "https://www.freedesktop.org/software/systemd/man/latest/systemctl.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "systemd.dependency_failure",
+      "programs": [
+        "systemctl"
+      ],
+      "symptom": "Unit job failed because dependency did not succeed",
+      "hypotheses": [
+        "Required unit unavailable or failed"
+      ],
+      "verification": "Inspect dependency graph and failed prerequisite units",
+      "confusable": [
+        "systemd.service_failed",
+        "systemd.unit_missing"
+      ],
+      "source": "https://www.freedesktop.org/software/systemd/man/latest/systemctl.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "systemd.start_timeout",
+      "programs": [
+        "systemctl"
+      ],
+      "symptom": "Unit start exceeded configured deadline",
+      "hypotheses": [
+        "Initialization blocked",
+        "readiness notification absent",
+        "dependency delayed"
+      ],
+      "verification": "Inspect service timeout configuration, startup phase and journal evidence",
+      "confusable": [
+        "systemd.service_failed",
+        "network.connection_timeout"
+      ],
+      "source": "https://www.freedesktop.org/software/systemd/man/latest/systemctl.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "rust.type_mismatch",
+      "programs": [
+        "rustc",
+        "cargo"
+      ],
+      "symptom": "Rust compiler found incompatible types",
+      "hypotheses": [
+        "Expression type differs from expected type",
+        "generic constraint mismatch"
+      ],
+      "verification": "Inspect compiler spans, expected and found types",
+      "confusable": [
+        "rust.borrow_conflict",
+        "rust.unresolved_import"
+      ],
+      "source": "https://doc.rust-lang.org/error_codes/",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "rust.borrow_conflict",
+      "programs": [
+        "rustc",
+        "cargo"
+      ],
+      "symptom": "Rust ownership or borrowing constraint violated",
+      "hypotheses": [
+        "Overlapping mutable and immutable borrows",
+        "use after move",
+        "lifetime mismatch"
+      ],
+      "verification": "Inspect ownership and lifetime diagnostics at reported spans",
+      "confusable": [
+        "rust.type_mismatch",
+        "rust.unresolved_import"
+      ],
+      "source": "https://doc.rust-lang.org/error_codes/",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "rust.unresolved_import",
+      "programs": [
+        "rustc",
+        "cargo"
+      ],
+      "symptom": "Rust import or module path unresolved",
+      "hypotheses": [
+        "Missing dependency",
+        "unavailable module",
+        "incorrect path or feature"
+      ],
+      "verification": "Inspect module declarations, dependency manifest and enabled features",
+      "confusable": [
+        "rust.dependency_conflict",
+        "build.header_missing"
+      ],
+      "source": "https://doc.rust-lang.org/error_codes/",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "rust.linker_failure",
+      "programs": [
+        "rustc",
+        "cargo"
+      ],
+      "symptom": "Rust compilation reached unsuccessful linking",
+      "hypotheses": [
+        "Linker unavailable",
+        "native dependency missing",
+        "unresolved symbols"
+      ],
+      "verification": "Inspect underlying linker diagnostic and target configuration",
+      "confusable": [
+        "build.linker_symbol_missing",
+        "build.compiler_missing"
+      ],
+      "source": "https://doc.rust-lang.org/error_codes/",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "rust.manifest_invalid",
+      "programs": [
+        "cargo"
+      ],
+      "symptom": "Cargo manifest cannot be parsed or validated",
+      "hypotheses": [
+        "Malformed TOML",
+        "invalid manifest structure",
+        "inconsistent workspace configuration"
+      ],
+      "verification": "Inspect manifest syntax and workspace metadata without running build scripts",
+      "confusable": [
+        "rust.dependency_conflict",
+        "build.configuration_failure"
+      ],
+      "source": "https://doc.rust-lang.org/cargo/reference/manifest.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "rust.dependency_conflict",
+      "programs": [
+        "cargo"
+      ],
+      "symptom": "Cargo dependency selection failed",
+      "hypotheses": [
+        "Incompatible version requirements",
+        "feature or source constraints"
+      ],
+      "verification": "Inspect manifest requirements and lockfile metadata",
+      "confusable": [
+        "rust.manifest_invalid",
+        "rust.unresolved_import"
+      ],
+      "source": "https://doc.rust-lang.org/cargo/reference/resolver.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "build.compiler_missing",
+      "programs": [
+        "cmake",
+        "make",
+        "cargo"
+      ],
+      "symptom": "Required compiler or toolchain executable unavailable",
+      "hypotheses": [
+        "Compiler absent",
+        "invalid configured compiler path"
+      ],
+      "verification": "Inspect configured compiler path and executable availability",
+      "confusable": [
+        "shell.command_not_found",
+        "rust.linker_failure"
+      ],
+      "source": "https://cmake.org/cmake/help/latest/manual/cmake.1.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "build.linker_symbol_missing",
+      "programs": [
+        "ld",
+        "gcc",
+        "clang"
+      ],
+      "symptom": "Linker could not resolve required symbol",
+      "hypotheses": [
+        "Missing library or object",
+        "incompatible ABI",
+        "incorrect link inputs"
+      ],
+      "verification": "Inspect exact unresolved symbol and link command metadata",
+      "confusable": [
+        "rust.linker_failure",
+        "build.header_missing"
+      ],
+      "source": "https://cmake.org/cmake/help/latest/manual/cmake.1.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "build.configuration_failure",
+      "programs": [
+        "cmake",
+        "make"
+      ],
+      "symptom": "Build configuration failed",
+      "hypotheses": [
+        "Missing prerequisite",
+        "invalid configuration option",
+        "inconsistent target settings"
+      ],
+      "verification": "Inspect configuration diagnostics and build metadata without running recipes",
+      "confusable": [
+        "build.compiler_missing",
+        "build.target_missing"
+      ],
+      "source": "https://cmake.org/cmake/help/latest/manual/cmake.1.html",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "hardware.gpu_driver_failure",
+      "programs": [
+        "nvidia-smi",
+        "modprobe"
+      ],
+      "symptom": "GPU driver initialization or communication failed",
+      "hypotheses": [
+        "Driver absent",
+        "incompatible kernel module",
+        "unavailable device"
+      ],
+      "verification": "Inspect PCI inventory, module state and driver diagnostics without loading or unloading modules",
+      "confusable": [
+        "hardware.kernel_module_missing",
+        "hardware.firmware_missing"
+      ],
+      "source": "https://docs.kernel.org/admin-guide/",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "hardware.usb_device_missing",
+      "programs": [
+        "lsusb"
+      ],
+      "symptom": "Expected USB device not enumerated",
+      "hypotheses": [
+        "Disconnected device",
+        "cable or port issue",
+        "enumeration failure"
+      ],
+      "verification": "Inspect USB inventory and existing kernel enumeration logs",
+      "confusable": [
+        "hardware.device_permission",
+        "hardware.firmware_missing"
+      ],
+      "source": "https://docs.kernel.org/admin-guide/",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "hardware.kernel_module_missing",
+      "programs": [
+        "modprobe"
+      ],
+      "symptom": "Requested kernel module not available",
+      "hypotheses": [
+        "Module absent for running kernel",
+        "incorrect module name"
+      ],
+      "verification": "Inspect running kernel version and available module metadata without loading modules",
+      "confusable": [
+        "hardware.gpu_driver_failure",
+        "hardware.firmware_missing"
+      ],
+      "source": "https://docs.kernel.org/admin-guide/",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "hardware.firmware_missing",
+      "programs": [
+        "dmesg",
+        "journalctl"
+      ],
+      "symptom": "Device firmware loading failed",
+      "hypotheses": [
+        "Firmware file absent",
+        "incompatible firmware",
+        "device initialization issue"
+      ],
+      "verification": "Inspect exact requested firmware name and available firmware metadata",
+      "confusable": [
+        "hardware.kernel_module_missing",
+        "hardware.gpu_driver_failure"
+      ],
+      "source": "https://docs.kernel.org/admin-guide/",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    },
+    {
+      "id": "hardware.device_permission",
+      "programs": [
+        "lsusb",
+        "udevadm"
+      ],
+      "symptom": "Device access blocked by permissions",
+      "hypotheses": [
+        "Device node permissions",
+        "access-control rule",
+        "insufficient group membership"
+      ],
+      "verification": "Inspect device node metadata and relevant access policy without changing permissions",
+      "confusable": [
+        "system.permission_denied",
+        "hardware.usb_device_missing"
+      ],
+      "source": "https://docs.kernel.org/admin-guide/",
+      "source_status": "reference_pending_review",
+      "review_state": "draft",
+      "license": "MIT (original TermSense authored text)"
+    }
+  ]
+}

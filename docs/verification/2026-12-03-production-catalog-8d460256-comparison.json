@@ -1,0 +1,88 @@
+{
+  "scenarios": [
+    {
+      "name": "full-deterministic",
+      "baseline_p95_ms": [
+        1.256,
+        1.289
+      ],
+      "candidate_p95_ms": [
+        1.213,
+        1.251
+      ],
+      "improvement_percent": [
+        3.423566878980886,
+        2.9480217222653247
+      ],
+      "repeatable_improvement": false
+    },
+    {
+      "name": "full-inference",
+      "baseline_p95_ms": [
+        2.185,
+        2.229
+      ],
+      "candidate_p95_ms": [
+        2.135,
+        2.223
+      ],
+      "improvement_percent": [
+        2.288329519450813,
+        0.26917900403769524
+      ],
+      "repeatable_improvement": false
+    },
+    {
+      "name": "full-successful_capture",
+      "baseline_p95_ms": [
+        1.667,
+        1.692
+      ],
+      "candidate_p95_ms": [
+        1.651,
+        1.892
+      ],
+      "improvement_percent": [
+        0.9598080383923223,
+        -11.820330969267138
+      ],
+      "repeatable_improvement": false
+    },
+    {
+      "name": "half",
+      "baseline_p95_ms": [
+        2.246,
+        2.286
+      ],
+      "candidate_p95_ms": [
+        2.208,
+        2.334
+      ],
+      "improvement_percent": [
+        1.6918967052537763,
+        -2.0997375328084007
+      ],
+      "repeatable_improvement": false
+    },
+    {
+      "name": "short",
+      "baseline_p95_ms": [
+        5.399,
+        5.993
+      ],
+      "candidate_p95_ms": [
+        5.083,
+        5.99
+      ],
+      "improvement_percent": [
+        5.852935728838671,
+        0.05005840146838166
+      ],
+      "repeatable_improvement": false
+    }
+  ],
+  "candidate_performance_accepted": false,
+  "minimum_improvement_percent": 5.0,
+  "release_gate_evaluated": false,
+  "note": "Repeat P95 is not a confidence interval; safety, parity and release gates remain separate."
+}

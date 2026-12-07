@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
+umask 022
+export LC_ALL=C TZ=UTC
 
 repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 output_dir="${TERMSENSE_DIST_DIR:-$repo_root/dist}"
 skip_build="${TERMSENSE_SKIP_BUILD:-0}"
 arch_override=""
+binary="${TERMSENSE_RELEASE_BINARY:-$repo_root/target/release/termsense}"
 
 usage() {
   cat <<'EOF'
@@ -57,9 +60,15 @@ command -v dpkg-deb >/dev/null 2>&1 || {
 }
 
 cd "$repo_root"
+SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct)}
+[[ "$SOURCE_DATE_EPOCH" =~ ^[0-9]+$ ]] || {
+  printf 'Invalid SOURCE_DATE_EPOCH\n' >&2
+  exit 2
+}
+export SOURCE_DATE_EPOCH
 
 if [[ "$skip_build" == "1" ]]; then
-  [[ -x target/release/termsense ]] || {
+  [[ -x "$binary" ]] || {
     printf 'target/release/termsense not found; remove --skip-build or build first.\n' >&2
     exit 1
   }
@@ -68,7 +77,7 @@ else
     printf 'cargo is required to build TermSense.\n' >&2
     exit 1
   }
-  cargo build --release
+  cargo build --release --locked
 fi
 
 version="$(
@@ -104,33 +113,54 @@ fi
 stage="$(mktemp -d)"
 trap 'rm -rf -- "$stage"' EXIT
 
-mkdir -p   "$stage/DEBIAN"   "$stage/usr/bin"   "$stage/usr/share/doc/termsense" \
-  "$stage/usr/share/termsense"
+mkdir -p "$stage/DEBIAN" "$stage/usr/bin" "$stage/usr/share/doc/termsense" "$stage/usr/share/termsense"
+mkdir -p "$stage/etc/profile.d" "$stage/etc/bash_completion.d" "$stage/usr/share/fish/vendor_conf.d"
+chmod 0755 "$stage"
 
-install -m 0755 target/release/termsense "$stage/usr/bin/termsense"
+install -m 0755 "$binary" "$stage/usr/bin/termsense"
 install -m 0644 README.md "$stage/usr/share/doc/termsense/README.md"
 install -m 0644 CHANGELOG.md "$stage/usr/share/doc/termsense/CHANGELOG.md"
 install -m 0644 LICENSE "$stage/usr/share/doc/termsense/copyright"
-install -m 0644 config/default.conf "$stage/usr/share/termsense/default.conf"
+for shell in bash zsh fish; do
+  install -m 0644 "scripts/terminal-integration.$shell" "$stage/usr/share/termsense/terminal-integration.$shell"
+done
+install -m 0644 scripts/shell-startup/termsense.bash "$stage/usr/share/termsense/startup.bash"
+install -m 0644 scripts/shell-startup/termsense.zsh "$stage/usr/share/termsense/startup.zsh"
+install -m 0644 scripts/shell-startup/termsense.fish "$stage/usr/share/fish/vendor_conf.d/termsense.fish"
+# dpkg owns both entry points, so removal needs no edits to another package's conffiles.
+ln -s /usr/share/termsense/startup.bash "$stage/etc/profile.d/termsense.sh"
+ln -s /usr/share/termsense/startup.bash "$stage/etc/bash_completion.d/termsense"
+# The integrated-research candidate supersedes the earlier local package.
+deb_version=${version/-/\~}-6
+glibc=$(readelf --version-info "$binary" | awk '
+  { while (match($0, /GLIBC_[0-9]+(\.[0-9]+)+/)) {
+    print substr($0,RSTART+6,RLENGTH-6); $0=substr($0,RSTART+RLENGTH)
+  } }
+' | sort -Vu | tail -n 1)
+depends=bash-completion
+if [[ -n "$glibc" ]]; then depends="libc6 (>= $glibc), $depends"; fi
+installed_bytes=$(find "$stage" \( -type f -o -type l \) -printf '%s\n' | awk '{ total += $1 } END { print total }')
 
 cat > "$stage/DEBIAN/control" <<EOF
 Package: termsense
-Version: $version
+Version: $deb_version
 Section: utils
 Priority: optional
 Architecture: $deb_arch
 Maintainer: TermSense Contributors
-Depends: bash (>= 5.0)
-Description: Context-aware inline command suggestions for Linux terminals
- TermSense provides local, context-aware terminal suggestions and Bash
- integration while keeping command execution under the user's control.
+Depends: $depends
+Installed-Size: $(( (installed_bytes + 1023) / 1024 ))
+Description: Offline terminal error diagnosis for Linux
+ TermSense diagnoses command failures locally and offers manual checks.
+ Automatically integrates with supported interactive Bash and Fish sessions.
+ Includes a Zsh loader for site configuration. Contextual inspection is opt-in.
 Homepage: https://github.com/Anuppaul/termsense
 EOF
 
 mkdir -p "$output_dir"
 artifact="$output_dir/termsense_${version}_${deb_arch}.deb"
+find "$stage" -exec touch -h -d "@$SOURCE_DATE_EPOCH" {} +
 dpkg-deb --build --root-owner-group "$stage" "$artifact" >/dev/null
 
 printf 'Debian package created: %s\n' "$artifact"
 printf 'Install with: sudo apt install %q\n' "$artifact"
-printf 'Then enable Bash for your user with: eval "$(termsense init bash)"\n'

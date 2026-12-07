@@ -1,0 +1,48 @@
+{
+  "schema_version": 1,
+  "baseline_commit": "b6660dbf6d75b4bff90d1a364447967bf012ecab",
+  "baseline_binary_sha256": "879252f0a0842e0ed3c51d63d8d4ab37568c6de2d8699bcaa8251bdcb06ff129",
+  "candidate_binary_sha256": "66189e086727463237533cc606df497133b0a2f4bd79d767932ade9eedfbc26d",
+  "model_sha256": "c722ceffd437af29acdb4183a115ca081a535c433d97947160918354c095ae2d",
+  "model_provenance": "two-epoch authored synthetic model trained from baseline solely for regression parity",
+  "compared": [
+    "stdout bytes",
+    "stderr bytes",
+    "exit status"
+  ],
+  "dataset": "evaluate_expanded.cases (authored synthetic fixtures)",
+  "independent_accuracy_measured": false,
+  "commands": {
+    "retrieve": {
+      "cases": 1021,
+      "baseline_sha256": "823f5faa3e48d0c7b7b199e3270c230105812d6a51354ff9068f917e0c2e60cb",
+      "candidate_sha256": "823f5faa3e48d0c7b7b199e3270c230105812d6a51354ff9068f917e0c2e60cb",
+      "equal": true
+    },
+    "analyze": {
+      "cases": 1021,
+      "baseline_sha256": "e7d08f26b1df160b304465a49e8401fd27c26307b8ee40e8d9bb7ffdf8b16f51",
+      "candidate_sha256": "e7d08f26b1df160b304465a49e8401fd27c26307b8ee40e8d9bb7ffdf8b16f51",
+      "equal": true
+    },
+    "draft-retrieve": {
+      "cases": 1021,
+      "baseline_sha256": "bba51e5acb97837a05227b1acc378eece9326a64ceee34c335f2dbff73017ad5",
+      "candidate_sha256": "bba51e5acb97837a05227b1acc378eece9326a64ceee34c335f2dbff73017ad5",
+      "equal": true
+    },
+    "hybrid-analyze": {
+      "cases": 1021,
+      "baseline_sha256": "a63895db897fd3edbbd846303fec07d708897f797def8572c9186ad83f81b811",
+      "candidate_sha256": "a63895db897fd3edbbd846303fec07d708897f797def8572c9186ad83f81b811",
+      "equal": true
+    },
+    "neural-expanded": {
+      "cases": 1021,
+      "baseline_sha256": "cb4b6993130952fe2fe1c6dad5e27781fdc4b6d2e22ae623af5c46513b13c926",
+      "candidate_sha256": "cb4b6993130952fe2fe1c6dad5e27781fdc4b6d2e22ae623af5c46513b13c926",
+      "equal": true
+    }
+  },
+  "failures": []
+}

@@ -1,29 +1,14 @@
-mod apt_cache;
-mod man_cache;
-mod providers;
-mod runtime_cache;
-mod shell_parse;
-mod usage;
+mod diagnosis;
 
-use clap::{Parser, Subcommand};
-use serde::{Deserialize, Serialize};
-use std::{
-    collections::{BTreeMap, HashSet},
-    env, fs,
-    io::Write,
-    os::unix::fs::PermissionsExt,
-    path::{Path, PathBuf},
-    process::ExitCode,
-    time::UNIX_EPOCH,
-};
-
-const INDEX_VERSION: u32 = 2;
+use clap::{Args, FromArgMatches, Parser, Subcommand};
+use std::ffi::{OsStr, OsString};
+use std::process::ExitCode;
 
 #[derive(Parser, Debug)]
 #[command(
     name = "termsense",
     version,
-    about = "Context-aware terminal suggestions for Linux"
+    about = "Offline terminal error diagnosis for Linux"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -32,63 +17,459 @@ struct Cli {
 
 #[derive(Subcommand, Debug)]
 enum Command {
-    /// List commands currently discoverable through PATH.
-    ListCommands {
-        /// Return JSON instead of plain text.
+    /// Run one external command with opt-in local stderr diagnosis.
+    Run {
+        /// Keep terminal descriptors intact and execute the application directly.
         #[arg(long)]
-        json: bool,
+        passthrough: bool,
+        #[arg(required = true, num_args = 1.., trailing_var_arg = true, allow_hyphen_values = true)]
+        command: Vec<std::ffi::OsString>,
     },
-    /// Suggest commands or arguments for the current command-line buffer.
-    Suggest {
-        /// Current shell buffer.
-        buffer: String,
-        /// Cursor position in bytes. Defaults to the end of the buffer.
-        #[arg(long)]
-        cursor: Option<usize>,
-        /// Maximum number of candidates. Use 0 for no truncation.
-        #[arg(short = 'n', long, default_value_t = 12)]
-        limit: usize,
-        /// Return JSON instead of tab-separated text.
-        #[arg(long)]
-        json: bool,
-    },
-    /// Refresh the local command index immediately.
-    Index,
-    /// Record an accepted TermSense suggestion for local ranking.
+    /// Internal shell hook for a native command lookup failure.
     #[command(hide = true)]
-    Record {
-        /// Privacy-safe derived usage key.
-        value: String,
+    ShellMissing {
+        #[arg(last = true)]
+        command: Vec<std::ffi::OsString>,
     },
-    /// Print shell integration code.
-    Init {
-        #[arg(value_parser = ["bash"])]
-        shell: String,
+    /// Classify a supplied command outcome; reads bounded UTF-8 output from stdin.
+    Diagnose {
+        /// Executable name, not a shell command line.
+        program: String,
+        #[arg(long)]
+        status: i32,
+        /// Mark output as incomplete; suppress diagnostic hypotheses.
+        #[arg(long)]
+        incomplete: bool,
     },
-    /// Check whether the current environment can run TermSense.
-    Doctor,
-    /// Print the current engine status.
+    /// Produce a structured reasoning report from bounded stderr supplied on stdin.
+    Analyze(AnalyzeArgs),
+    /// Explain experimental catalog evidence and manual checks without a model.
+    EvidenceAnalyze {
+        /// Executable name or path; diagnostic text is read from stdin.
+        program: String,
+        #[arg(long)]
+        status: i32,
+        /// Mark output as incomplete; suppress diagnostic hypotheses.
+        #[arg(long)]
+        incomplete: bool,
+    },
+    /// Interpret structured experimental evidence and suggest manual verification.
+    Interpret(InterpretArgs),
+    /// Combine diagnostic, experimental and explicitly approved research stages.
+    Troubleshoot {
+        program: String,
+        #[arg(long)]
+        status: i32,
+        #[arg(long)]
+        incomplete: bool,
+        #[arg(long)]
+        local: bool,
+        /// Authorize a fixed system binary version probe, never arbitrary commands.
+        #[arg(long, requires = "local")]
+        approve_probes: bool,
+        /// Explicit local reviewed-reference store to read.
+        #[arg(long, requires = "local")]
+        memory: Option<std::path::PathBuf>,
+        /// Use a pinned expanded model for optional local solution recall.
+        #[arg(long, requires_all = ["memory", "memory_model_sha256"])]
+        memory_model: Option<std::path::PathBuf>,
+        #[arg(long, requires = "memory_model")]
+        memory_model_sha256: Option<String>,
+        #[arg(long)]
+        model: Option<std::path::PathBuf>,
+        #[arg(long, value_enum, default_value = "ask-ubuntu")]
+        provider: diagnosis::research::Provider,
+        /// Authorize only this exact fixed public query.
+        #[arg(long)]
+        approve_query: Option<String>,
+        #[arg(last = true)]
+        arguments: Vec<std::ffi::OsString>,
+    },
+    /// Run experimental native V1 inference using an explicitly supplied model.
+    NeuralPredict {
+        program: String,
+        #[arg(long)]
+        status: i32,
+        #[arg(long)]
+        model: std::path::PathBuf,
+        #[arg(long)]
+        incomplete: bool,
+    },
+    /// Evaluate expanded V2 scores with an explicitly supplied artifact digest.
+    NeuralExpanded(NeuralExpandedArgs),
+    /// Collect a local diagnostic snapshot without running probes or repairs.
+    Investigate {
+        program: String,
+        #[arg(long)]
+        status: i32,
+        #[arg(long)]
+        incomplete: bool,
+        /// Optional command arguments, used only for issue-specific inspection.
+        #[arg(last = true)]
+        arguments: Vec<std::ffi::OsString>,
+    },
+    /// Compare production, draft and optional neural evidence without promotion.
+    HybridAnalyze {
+        program: String,
+        #[arg(long)]
+        status: i32,
+        #[arg(long)]
+        model: Option<std::path::PathBuf>,
+        #[arg(long)]
+        incomplete: bool,
+    },
+    /// Store a manually reviewed or rejected public reference (no automatic approval).
+    MemoryRecord {
+        issue: String,
+        source: String,
+        #[arg(long)]
+        store: std::path::PathBuf,
+        #[arg(long, required = true)]
+        reviewed: bool,
+        #[arg(long)]
+        reject: bool,
+        /// Record an unsuccessful attempt based on this source for this issue.
+        #[arg(long, conflicts_with = "reject")]
+        failed: bool,
+        /// Record a user-observed successful attempt based on this source.
+        #[arg(long, conflicts_with_all = ["reject", "failed"])]
+        succeeded: bool,
+        /// Read a reviewed solution summary, steps, verification, and optional environment from JSON.
+        #[arg(long, conflicts_with_all = ["reject", "failed", "succeeded"])]
+        solution_stdin: bool,
+        /// Compare the saved solution digest before replacing its notes.
+        #[arg(long, requires = "solution_stdin")]
+        expect_solution_sha256: Option<String>,
+    },
+    /// Retrieve reviewed references from a local store.
+    MemoryLookup {
+        issue: String,
+        #[arg(long)]
+        store: std::path::PathBuf,
+        /// Compare saved solution context with a caller-supplied environment JSON on stdin.
+        #[arg(long)]
+        environment_stdin: bool,
+    },
+    /// Rank reviewed solutions by similarity to a supplied symptom using an explicit expanded model.
+    MemorySearch {
+        program: String,
+        #[arg(long)]
+        status: i32,
+        #[arg(long)]
+        store: std::path::PathBuf,
+        #[arg(long)]
+        model: std::path::PathBuf,
+        #[arg(long)]
+        sha256: String,
+        #[arg(long)]
+        incomplete: bool,
+    },
+    /// Copy a validated memory snapshot to a new private backup file.
+    MemoryBackup {
+        #[arg(long)]
+        store: std::path::PathBuf,
+        #[arg(long)]
+        output: std::path::PathBuf,
+    },
+    /// Recover a validated backup into a new private store.
+    MemoryRestore {
+        #[arg(long)]
+        backup: std::path::PathBuf,
+        #[arg(long)]
+        store: std::path::PathBuf,
+    },
+    /// Repack reviewed memory and remove unreferenced solution payloads.
+    MemoryCompact {
+        #[arg(long)]
+        store: std::path::PathBuf,
+    },
+    /// Compare explicitly supplied before and after observations as JSON on stdin.
+    VerifyOutcome,
+    /// Validate the bundled experimental knowledge catalog without network access.
+    KnowledgeAudit,
+    /// Retrieve unreviewed draft candidates; never used for production diagnosis.
+    DraftRetrieve {
+        program: String,
+        #[arg(long)]
+        status: i32,
+        #[arg(long)]
+        incomplete: bool,
+    },
+    /// Retrieve relevant diagnostic knowledge without confirming a root cause.
+    Retrieve {
+        /// Executable name or path; diagnostic text is read from stdin.
+        program: String,
+    },
+    /// Preview a privacy-safe search query without making network requests.
+    ResearchPreview {
+        /// Executable name or path; diagnostic text is read from stdin.
+        program: String,
+    },
+    /// View, grant or revoke authorization for automatic terminal research.
+    ResearchPolicy {
+        #[command(subcommand)]
+        command: diagnosis::research_policy::PolicyCommand,
+    },
+    /// Search an approved public provider or preview the request.
+    Research {
+        #[arg(long, value_enum)]
+        provider: diagnosis::research::Provider,
+        #[arg(long)]
+        query: String,
+        /// Explicitly approve sending this exact query to the selected provider.
+        #[arg(long)]
+        approve: bool,
+        /// Preview the request without accessing the network.
+        #[arg(long)]
+        dry_run: bool,
+        /// Also fetch linked Stack Exchange answer candidates.
+        #[arg(long)]
+        solutions: bool,
+    },
+    /// Normalize a saved provider JSON response without network access.
+    ResearchNormalize {
+        #[arg(long, value_enum)]
+        provider: diagnosis::research::Provider,
+        /// Optional local query used to rank evidence; no network access.
+        #[arg(long)]
+        query: Option<String>,
+    },
+    /// Link saved Stack Exchange questions and answers without network access.
+    ResearchSolutions {
+        #[arg(long, value_enum)]
+        provider: diagnosis::research::Provider,
+        #[arg(long)]
+        query: String,
+    },
+    /// Inspect Debian package metadata without running package managers.
+    PackageContext {
+        package: String,
+        /// Parse a saved dpkg status database from stdin.
+        #[arg(long)]
+        dpkg_status_stdin: bool,
+    },
+    /// Inspect a named executable candidate without running it.
+    SoftwareContext { program: String },
+    /// Assess saved solution candidates against explicit or detected local system context.
+    ResearchAssess {
+        #[arg(
+            long,
+            required_unless_present = "auto_context",
+            conflicts_with = "auto_context"
+        )]
+        os: Option<String>,
+        #[arg(
+            long,
+            required_unless_present = "auto_context",
+            conflicts_with = "auto_context"
+        )]
+        os_version: Option<String>,
+        #[arg(long)]
+        auto_context: bool,
+        #[arg(long)]
+        query: String,
+        /// Name of the executable whose installed release was verified.
+        #[arg(long, requires = "software_version")]
+        software: Option<String>,
+        #[arg(long, requires = "software")]
+        software_version: Option<String>,
+        /// Consult manually recorded source outcomes for the given issue.
+        #[arg(long, requires = "issue")]
+        memory: Option<std::path::PathBuf>,
+        #[arg(long, requires = "memory")]
+        issue: Option<String>,
+    },
+    /// Inspect bounded local Linux metadata without executing commands.
+    SystemContext {
+        /// Parse os-release data from stdin instead of inspecting the host.
+        #[arg(long)]
+        os_release_stdin: bool,
+    },
+    /// Inspect local runtime environment hints without launching programs.
+    RuntimeContext {
+        /// Read isolated runtime metadata JSON from stdin.
+        #[arg(long)]
+        fixture_stdin: bool,
+    },
+    /// List registered model identities and experimental eligibility.
+    ModelRegistry,
+    /// Report compiled model identity without loading or evaluating it.
+    EmbeddedModelIdentity,
+    /// Report the diagnostic engine's current capabilities.
     Status,
+    /// Check whether the diagnostic engine can run.
+    Doctor,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub(crate) struct CommandEntry {
-    pub(crate) name: String,
-    pub(crate) path: PathBuf,
+#[derive(Args, Debug, PartialEq, Eq)]
+struct AnalyzeArgs {
+    program: String,
+    #[arg(long)]
+    status: i32,
+    #[arg(long)]
+    incomplete: bool,
+    /// Inspect current local metadata; disabled by default for historical input.
+    #[arg(long)]
+    local_context: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-struct DirStamp {
-    path: PathBuf,
-    modified_ns: Option<u64>,
+#[derive(Args, Debug)]
+struct InterpretArgs {
+    program: String,
+    #[arg(long)]
+    status: i32,
+    #[arg(long)]
+    incomplete: bool,
+    /// One recorded command argument. No arguments are executed.
+    #[arg(long = "arg", allow_hyphen_values = true)]
+    arguments: Vec<String>,
+    /// Read reviewed source references from an explicitly supplied local store.
+    #[arg(long)]
+    memory: Option<std::path::PathBuf>,
+    /// Authorize operand-specific metadata checks within this absolute directory.
+    #[arg(long)]
+    context_root: Option<std::path::PathBuf>,
+    #[arg(long, conflicts_with = "embedded", requires_all = ["sha256", "calibration", "calibration_sha256"])]
+    model: Option<std::path::PathBuf>,
+    #[arg(long, requires_all = ["sha256", "calibration", "calibration_sha256"])]
+    embedded: bool,
+    #[arg(long, requires = "calibration")]
+    sha256: Option<String>,
+    #[arg(long, requires_all = ["sha256", "calibration_sha256"])]
+    calibration: Option<std::path::PathBuf>,
+    #[arg(long, requires = "calibration")]
+    calibration_sha256: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct CommandIndex {
-    version: u32,
-    path_env: String,
-    dirs: Vec<DirStamp>,
-    commands: Vec<CommandEntry>,
+impl InterpretArgs {
+    fn run(self) -> Result<(), String> {
+        if !(0..=255).contains(&self.status) {
+            return Err("shell exit status must be between 0 and 255".into());
+        }
+        if self.calibration.is_some() && !(self.embedded || self.model.is_some()) {
+            return Err("Select an embedded or external model with the calibration".into());
+        }
+        let text = read_diagnostic_input()?;
+        let mut report = diagnosis::interpretation::analyze(
+            &self.program,
+            self.status,
+            &text,
+            !self.incomplete,
+            &self.arguments,
+        );
+        if let Some(root) = self.context_root.as_deref() {
+            report.inspect_authorized(&self.program, &text, &self.arguments, root);
+        }
+        if let (Some(path), Some(model_pin), Some(calibration_pin)) =
+            (self.calibration, self.sha256, self.calibration_sha256)
+        {
+            let model = if self.embedded {
+                #[cfg(feature = "embedded-model")]
+                {
+                    diagnosis::neural::Model::load_embedded(&model_pin)?
+                }
+                #[cfg(not(feature = "embedded-model"))]
+                {
+                    return Err("Embedded model is not enabled in this build".into());
+                }
+            } else {
+                let external = self.model.as_deref().ok_or("Missing model path")?;
+                diagnosis::neural::Model::load_expanded(external, &model_pin)?
+            };
+            let calibration = diagnosis::neural_ood::Calibration::load(
+                &path,
+                &calibration_pin,
+                &model_pin,
+                &model,
+            )?;
+            report.apply_neural(&self.program, self.status, &text, &model, &calibration)?;
+        }
+        if let Some(path) = self.memory.as_deref() {
+            report.attach_reviewed_memory(path)?;
+        }
+        println!(
+            "{}",
+            serde_json::to_string(&report).map_err(|error| error.to_string())?
+        );
+        Ok(())
+    }
+}
+
+#[derive(Args, Debug, PartialEq, Eq)]
+struct NeuralExpandedArgs {
+    program: String,
+    #[arg(long)]
+    status: i32,
+    #[arg(
+        long,
+        required_unless_present = "embedded",
+        conflicts_with = "embedded"
+    )]
+    model: Option<std::path::PathBuf>,
+    /// Use the explicitly compiled experimental model, not an external file.
+    #[arg(long, conflicts_with = "model")]
+    embedded: bool,
+    #[arg(long)]
+    sha256: String,
+    /// Apply an experimental OOD calibration report bound to this model.
+    #[arg(long, requires = "calibration_sha256")]
+    calibration: Option<std::path::PathBuf>,
+    #[arg(long, requires = "calibration")]
+    calibration_sha256: Option<String>,
+    #[arg(long)]
+    incomplete: bool,
+}
+
+// Build just the arguments for the frequent cold inference command. Clap
+// still owns the argument definitions. The complete CLI renders help and
+// errors, including any root-level context.
+fn try_parse_expanded(args: impl IntoIterator<Item = OsString>) -> Option<Cli> {
+    let mut args = args.into_iter();
+    if args.nth(1).as_deref() != Some(OsStr::new("neural-expanded")) {
+        return None;
+    }
+    let command = NeuralExpandedArgs::augment_args(
+        clap::Command::new("neural-expanded").no_binary_name(true),
+    );
+    let mut matches = command.try_get_matches_from(args).ok()?;
+    let args = NeuralExpandedArgs::from_arg_matches_mut(&mut matches).ok()?;
+    Some(Cli {
+        command: Command::NeuralExpanded(args),
+    })
+}
+
+// Only the explicit separator form is unambiguous. Everything else retains
+// the complete Clap parser, including help, missing arguments and flags.
+fn try_parse_run(args: impl IntoIterator<Item = OsString>) -> Option<Cli> {
+    let mut args = args.into_iter();
+    if args.nth(1).as_deref() != Some(OsStr::new("run"))
+        || args.next().as_deref() != Some(OsStr::new("--"))
+    {
+        return None;
+    }
+    let command: Vec<_> = args.collect();
+    if command.is_empty() {
+        return None;
+    }
+    Some(Cli {
+        command: Command::Run {
+            command,
+            passthrough: false,
+        },
+    })
+}
+
+fn try_parse_analyze(args: impl IntoIterator<Item = OsString>) -> Option<Cli> {
+    let mut args = args.into_iter();
+    if args.nth(1).as_deref() != Some(OsStr::new("analyze")) {
+        return None;
+    }
+    let command = AnalyzeArgs::augment_args(clap::Command::new("analyze").no_binary_name(true));
+    let mut matches = command.try_get_matches_from(args).ok()?;
+    let args = AnalyzeArgs::from_arg_matches_mut(&mut matches).ok()?;
+    Some(Cli {
+        command: Command::Analyze(args),
+    })
 }
 
 fn main() -> ExitCode {
@@ -97,9 +478,12 @@ fn main() -> ExitCode {
         return ExitCode::FAILURE;
     }
 
-    let cli = Cli::parse();
+    let cli = try_parse_run(std::env::args_os())
+        .or_else(|| try_parse_expanded(std::env::args_os()))
+        .or_else(|| try_parse_analyze(std::env::args_os()))
+        .unwrap_or_else(Cli::parse);
     match run(cli) {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(code) => code,
         Err(err) => {
             eprintln!("termsense: {err}");
             ExitCode::FAILURE
@@ -107,449 +491,697 @@ fn main() -> ExitCode {
     }
 }
 
-fn run(cli: Cli) -> Result<(), String> {
+fn run(cli: Cli) -> Result<ExitCode, String> {
     match cli.command {
-        Command::ListCommands { json } => {
-            let index = load_or_refresh_index(false)?;
-            if json {
-                let commands: BTreeMap<&str, &Path> = index
-                    .commands
-                    .iter()
-                    .map(|entry| (entry.name.as_str(), entry.path.as_path()))
-                    .collect();
-                println!(
-                    "{}",
-                    serde_json::to_string(&commands).map_err(|e| e.to_string())?
-                );
-            } else {
-                for entry in index.commands {
-                    println!("{}", entry.name);
-                }
-            }
-        }
-        Command::Suggest {
-            buffer,
-            cursor,
-            limit,
-            json,
+        Command::Run {
+            command,
+            passthrough,
         } => {
-            let cursor = cursor.unwrap_or(buffer.len());
-            if cursor > buffer.len() || !buffer.is_char_boundary(cursor) {
-                return Err("cursor is outside the UTF-8 buffer boundary".into());
+            let status =
+                if passthrough || std::env::var("TERMSENSE_OUTPUT").as_deref() == Ok("quiet") {
+                    diagnosis::terminal_capture::run_passthrough(&command)
+                } else {
+                    diagnosis::terminal_capture::run(&command)
+                };
+            return Ok(ExitCode::from(status));
+        }
+        Command::ShellMissing { command } => {
+            diagnosis::terminal_capture::shell_missing(&command);
+        }
+        Command::Diagnose {
+            program,
+            status,
+            incomplete,
+        } => {
+            if !(0..=255).contains(&status) {
+                return Err("shell exit status must be between 0 and 255".into());
             }
-
-            let index = load_or_refresh_index(false)?;
-            let usage = usage::UsageState::load();
-            let candidates = providers::suggest(&index.commands, &usage, &buffer, cursor, limit);
-            if json {
+            let output = read_diagnostic_input()?;
+            let result = if incomplete {
+                diagnosis::incomplete()
+            } else {
+                diagnosis::classify(&program, status, &output)
+            };
+            println!(
+                "{}",
+                serde_json::to_string(&result).map_err(|e| e.to_string())?
+            );
+        }
+        Command::Analyze(AnalyzeArgs {
+            program,
+            status,
+            incomplete,
+            local_context,
+        }) => {
+            if !(0..=255).contains(&status) {
+                return Err("shell exit status must be between 0 and 255".into());
+            }
+            let output = read_diagnostic_input()?;
+            let report = diagnosis::reasoning::analyze(
+                &program,
+                status,
+                &output,
+                !incomplete,
+                &[],
+                local_context,
+            );
+            println!(
+                "{}",
+                serde_json::to_string(&report).map_err(|e| e.to_string())?
+            );
+        }
+        Command::EvidenceAnalyze {
+            program,
+            status,
+            incomplete,
+        } => {
+            if !(0..=255).contains(&status) {
+                return Err("shell exit status must be between 0 and 255".into());
+            }
+            let output = read_diagnostic_input()?;
+            let report =
+                diagnosis::evidence_analysis::analyze(&program, status, &output, !incomplete);
+            println!(
+                "{}",
+                serde_json::to_string(&report).map_err(|e| e.to_string())?
+            );
+        }
+        Command::Interpret(args) => args.run()?,
+        Command::Troubleshoot {
+            program,
+            status,
+            incomplete,
+            local,
+            approve_probes,
+            memory,
+            memory_model,
+            memory_model_sha256,
+            model,
+            provider,
+            approve_query,
+            arguments,
+        } => {
+            if !(0..=255).contains(&status) {
+                return Err("shell exit status must be between 0 and 255".into());
+            }
+            let output = read_diagnostic_input()?;
+            let report = diagnosis::troubleshoot::run(
+                &program,
+                status,
+                &output,
+                !incomplete,
+                &arguments,
+                diagnosis::troubleshoot::Options {
+                    model: model.as_deref(),
+                    local,
+                    approve_probes,
+                    memory: memory.as_deref(),
+                    memory_model: memory_model.as_deref().zip(memory_model_sha256.as_deref()),
+                    provider,
+                    approved_query: approve_query.as_deref(),
+                },
+            );
+            println!(
+                "{}",
+                serde_json::to_string(&report).map_err(|e| e.to_string())?
+            );
+        }
+        Command::NeuralExpanded(NeuralExpandedArgs {
+            program,
+            status,
+            model,
+            embedded,
+            sha256,
+            calibration,
+            calibration_sha256,
+            incomplete,
+        }) => {
+            if !(0..=255).contains(&status) {
+                return Err("shell exit status must be between 0 and 255".into());
+            }
+            let output = read_diagnostic_input()?;
+            let model = if embedded {
+                #[cfg(feature = "embedded-model")]
+                {
+                    diagnosis::neural::Model::load_embedded(&sha256)?
+                }
+                #[cfg(not(feature = "embedded-model"))]
+                {
+                    return Err("Embedded model is not enabled in this build".into());
+                }
+            } else {
+                let path = model.as_deref().ok_or("Missing external model path")?;
+                diagnosis::neural::Model::load_expanded(path, &sha256)?
+            };
+            let (report, embedding) =
+                model.predict_with_embedding(&program, status, &output, !incomplete);
+            let mut decision =
+                diagnosis::expanded_gate::assess(&program, status, &output, !incomplete, &report)?;
+            let mut value = serde_json::to_value(&report).map_err(|e| e.to_string())?;
+            if let Some((path, pin)) = calibration.zip(calibration_sha256) {
+                let calibration =
+                    diagnosis::neural_ood::Calibration::load(&path, &pin, &sha256, &model)?;
+                let assessment = calibration.restrict(&mut decision, &report, &embedding);
+                value["ood"] = serde_json::to_value(assessment).map_err(|e| e.to_string())?;
+            }
+            value["consensus"] = serde_json::to_value(decision).map_err(|e| e.to_string())?;
+            println!(
+                "{}",
+                serde_json::to_string(&value).map_err(|e| e.to_string())?
+            );
+        }
+        Command::NeuralPredict {
+            program,
+            status,
+            model,
+            incomplete,
+        } => {
+            if !(0..=255).contains(&status) {
+                return Err("shell exit status must be between 0 and 255".into());
+            }
+            let output = read_diagnostic_input()?;
+            let model = diagnosis::neural::Model::load(&model)?;
+            let report = model.predict(&program, status, &output, !incomplete);
+            println!(
+                "{}",
+                serde_json::to_string(&report).map_err(|e| e.to_string())?
+            );
+        }
+        Command::Investigate {
+            program,
+            status,
+            incomplete,
+            arguments,
+        } => {
+            if !(0..=255).contains(&status) {
+                return Err("shell exit status must be between 0 and 255".into());
+            }
+            let output = read_diagnostic_input()?;
+            let report = diagnosis::local_snapshot::inspect(
+                &program,
+                status,
+                &output,
+                !incomplete,
+                &arguments,
+            );
+            println!(
+                "{}",
+                serde_json::to_string(&report).map_err(|e| e.to_string())?
+            );
+        }
+        Command::HybridAnalyze {
+            program,
+            status,
+            model,
+            incomplete,
+        } => {
+            if !(0..=255).contains(&status) {
+                return Err("shell exit status must be between 0 and 255".into());
+            }
+            let output = read_diagnostic_input()?;
+            let report = diagnosis::hybrid::analyze(
+                &program,
+                status,
+                &output,
+                !incomplete,
+                model.as_deref(),
+            )?;
+            println!(
+                "{}",
+                serde_json::to_string(&report).map_err(|e| e.to_string())?
+            );
+        }
+        Command::MemoryRecord {
+            issue,
+            source,
+            store,
+            reviewed,
+            reject,
+            failed,
+            succeeded,
+            solution_stdin,
+            expect_solution_sha256,
+        } => {
+            if !reviewed {
+                return Err("Explicit review required".into());
+            }
+            let disposition = match (failed, succeeded, reject) {
+                (true, _, _) => diagnosis::memory::Disposition::FailedSolution,
+                (_, true, _) => diagnosis::memory::Disposition::SuccessfulSolution,
+                (_, _, true) => diagnosis::memory::Disposition::RejectedReference,
+                _ => diagnosis::memory::Disposition::ReviewedReference,
+            };
+            let solution = if solution_stdin {
+                Some(diagnosis::memory::Solution::from_json(
+                    &read_memory_input()?
+                )?)
+            } else {
+                None
+            };
+            let report = diagnosis::memory::record(
+                &store,
+                &issue,
+                &source,
+                disposition,
+                solution,
+                expect_solution_sha256.as_deref(),
+            )?;
+            println!(
+                "{}",
+                serde_json::to_string(&report).map_err(|e| e.to_string())?
+            );
+        }
+        Command::MemoryLookup {
+            issue,
+            store,
+            environment_stdin,
+        } => {
+            let mut report = diagnosis::memory::lookup(&store, &issue)?;
+            if environment_stdin {
+                report.assess_environment(&diagnosis::memory::Environment::from_json(
+                    &read_memory_input()?,
+                )?);
+            }
+            println!(
+                "{}",
+                serde_json::to_string(&report).map_err(|e| e.to_string())?
+            );
+        }
+        Command::MemorySearch {
+            program,
+            status,
+            store,
+            model,
+            sha256,
+            incomplete,
+        } => {
+            if !(0..=255).contains(&status) {
+                return Err("shell exit status must be between 0 and 255".into());
+            }
+            let output = read_diagnostic_input()?;
+            let model = diagnosis::neural::Model::load_expanded(&model, &sha256)?;
+            let report =
+                diagnosis::memory::search(&store, &model, &program, status, &output, !incomplete)?;
+            println!(
+                "{}",
+                serde_json::to_string(&report).map_err(|e| e.to_string())?
+            );
+        }
+        Command::MemoryBackup { store, output } => {
+            let stored_entries = diagnosis::memory::copy_store(&store, &output)?;
+            println!(
+                "{}",
+                serde_json::json!({ "stored_entries": stored_entries })
+            );
+        }
+        Command::MemoryRestore { backup, store } => {
+            let stored_entries = diagnosis::memory::copy_store(&backup, &store)?;
+            println!(
+                "{}",
+                serde_json::json!({ "stored_entries": stored_entries })
+            );
+        }
+        Command::MemoryCompact { store } => {
+            let stored_entries = diagnosis::memory::compact_store(&store)?;
+            println!(
+                "{}",
+                serde_json::json!({ "stored_entries": stored_entries })
+            );
+        }
+        Command::VerifyOutcome => {
+            use std::io::Read;
+            let mut bytes = Vec::new();
+            std::io::stdin()
+                .lock()
+                .take(512 * 1024 + 1)
+                .read_to_end(&mut bytes)
+                .map_err(|_| "Unable to read verification input")?;
+            let report = diagnosis::verification::compare(&bytes)?;
+            println!(
+                "{}",
+                serde_json::to_string(&report).map_err(|e| e.to_string())?
+            );
+        }
+        Command::KnowledgeAudit => {
+            let report = diagnosis::draft_knowledge::audit()?;
+            println!(
+                "{}",
+                serde_json::to_string(&report).map_err(|e| e.to_string())?
+            );
+        }
+        Command::DraftRetrieve {
+            program,
+            status,
+            incomplete,
+        } => {
+            if !(0..=255).contains(&status) {
+                return Err("shell exit status must be between 0 and 255".into());
+            }
+            let output = read_diagnostic_input()?;
+            let report =
+                diagnosis::draft_knowledge::retrieve(&program, status, &output, !incomplete)?;
+            println!(
+                "{}",
+                serde_json::to_string(&report).map_err(|e| e.to_string())?
+            );
+        }
+        Command::Retrieve { program } => {
+            let output = read_diagnostic_input()?;
+            let result = diagnosis::retrieval::retrieve(&program, &output)?;
+            println!(
+                "{}",
+                serde_json::to_string(&result).map_err(|e| e.to_string())?
+            );
+        }
+        Command::ResearchPreview { program } => {
+            let output = read_diagnostic_input()?;
+            let result = diagnosis::web_query::preview(&program, &output)?;
+            println!(
+                "{}",
+                serde_json::to_string(&result).map_err(|e| e.to_string())?
+            );
+        }
+        Command::ResearchPolicy { command } => command.run()?,
+        Command::Research {
+            provider,
+            query,
+            approve,
+            dry_run,
+            solutions,
+        } => {
+            let request = diagnosis::research::prepare(provider, &query, approve)?;
+            if solutions {
+                let report = if dry_run {
+                    diagnosis::research::solution_preview(provider, &request)?
+                } else {
+                    diagnosis::research::execute_solutions(provider, &request)?
+                };
                 println!(
                     "{}",
-                    serde_json::to_string(&candidates).map_err(|e| e.to_string())?
+                    serde_json::to_string(&report).map_err(|e| e.to_string())?
+                );
+            } else if dry_run {
+                println!(
+                    "{}",
+                    serde_json::to_string(&request).map_err(|e| e.to_string())?
                 );
             } else {
-                for candidate in candidates {
-                    println!(
-                        "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
-                        candidate.insert_text,
-                        shell_safe_display(&candidate.display_text),
-                        candidate.kind,
-                        candidate.source,
-                        candidate.score,
-                        byte_to_char_offset(&buffer, candidate.replacement_start),
-                        byte_to_char_offset(&buffer, candidate.replacement_end),
-                        candidate.usage_key,
-                        shell_safe_display(&candidate.description)
-                    );
-                }
+                let report = diagnosis::research::execute(provider, &request)?;
+                println!(
+                    "{}",
+                    serde_json::to_string(&report).map_err(|e| e.to_string())?
+                );
             }
         }
-        Command::Index => {
-            runtime_cache::clear();
-            let index = load_or_refresh_index(true)?;
-            println!("indexed {} commands", index.commands.len());
-            if let Some(path) = cache_path() {
-                println!("cache: {}", path.display());
+        Command::ResearchNormalize { provider, query } => {
+            use std::io::Read;
+            let mut bytes = Vec::new();
+            std::io::stdin()
+                .lock()
+                .take((diagnosis::evidence::MAX_RESPONSE + 1) as u64)
+                .read_to_end(&mut bytes)
+                .map_err(|_| "Unable to read provider response".to_string())?;
+            let report = diagnosis::evidence::normalize(provider, &bytes, query.as_deref())?;
+            println!(
+                "{}",
+                serde_json::to_string(&report).map_err(|e| e.to_string())?
+            );
+        }
+        Command::ResearchSolutions { provider, query } => {
+            use std::io::Read;
+            let mut bytes = Vec::new();
+            std::io::stdin()
+                .lock()
+                .take((diagnosis::solutions::MAX_INPUT + 1) as u64)
+                .read_to_end(&mut bytes)
+                .map_err(|_| "Unable to read solution input".to_string())?;
+            println!(
+                "{}",
+                diagnosis::solutions::discover(provider, &query, &bytes)?
+            );
+        }
+        Command::PackageContext {
+            package,
+            dpkg_status_stdin,
+        } => {
+            let report = diagnosis::package_context::inspect(&package, dpkg_status_stdin)?;
+            println!(
+                "{}",
+                serde_json::to_string(&report).map_err(|e| e.to_string())?
+            );
+        }
+        Command::SoftwareContext { program } => {
+            let report = diagnosis::software_context::inspect(&program)?;
+            println!(
+                "{}",
+                serde_json::to_string(&report).map_err(|e| e.to_string())?
+            );
+        }
+        Command::ResearchAssess {
+            os,
+            os_version,
+            auto_context,
+            query,
+            software,
+            software_version,
+            memory,
+            issue,
+        } => {
+            let (os, os_version, source) = if auto_context {
+                let local = diagnosis::system_context::local()?;
+                (
+                    local
+                        .os
+                        .ok_or("Local OS is unknown; supply explicit context")?,
+                    local.os_version,
+                    "local",
+                )
+            } else {
+                (os.ok_or("Missing --os")?, os_version, "explicit")
+            };
+            use std::io::Read;
+            let mut bytes = Vec::new();
+            std::io::stdin()
+                .lock()
+                .take((diagnosis::context::MAX_INPUT + 1) as u64)
+                .read_to_end(&mut bytes)
+                .map_err(|_| "Unable to read assessment input".to_string())?;
+            let installed = software.as_deref().zip(software_version.as_deref());
+            let mut report = diagnosis::context::assess_with_version(
+                &os,
+                os_version.as_deref(),
+                &query,
+                &bytes,
+                installed,
+            )?;
+            if let Some((path, issue)) = memory.as_deref().zip(issue.as_deref()) {
+                let history = diagnosis::memory::lookup(path, issue)?;
+                report.apply_failed_sources(&history.failed_source_links);
             }
+            let mut value = serde_json::to_value(report).map_err(|e| e.to_string())?;
+            value["context_source"] = serde_json::json!(source);
+            println!(
+                "{}",
+                serde_json::to_string(&value).map_err(|e| e.to_string())?
+            );
         }
-        Command::Record { value } => {
-            usage::UsageState::record(&value)?;
+        Command::SystemContext { os_release_stdin } => {
+            let context = if os_release_stdin {
+                diagnosis::system_context::fixture()?
+            } else {
+                diagnosis::system_context::local()?
+            };
+            println!(
+                "{}",
+                serde_json::to_string(&context).map_err(|e| e.to_string())?
+            );
         }
-        Command::Init { shell } if shell == "bash" => {
-            print!("{}", include_str!("../shell/termsense.bash"));
+        Command::RuntimeContext { fixture_stdin } => {
+            let report = diagnosis::runtime_context::inspect(fixture_stdin)?;
+            println!(
+                "{}",
+                serde_json::to_string(&report).map_err(|e| e.to_string())?
+            );
         }
-        Command::Init { .. } => unreachable!(),
-        Command::Doctor => doctor()?,
+        Command::EmbeddedModelIdentity => {
+            println!(
+                "{}",
+                serde_json::to_string(&diagnosis::model_registry::embedded_identity())
+                    .map_err(|e| e.to_string())?
+            );
+        }
+        Command::ModelRegistry => {
+            println!(
+                "{}",
+                serde_json::to_string(&diagnosis::model_registry::inventory())
+                    .map_err(|e| e.to_string())?
+            );
+        }
         Command::Status => {
-            let index = load_or_refresh_index(false)?;
             println!("TermSense {}", env!("CARGO_PKG_VERSION"));
             println!("platform: linux");
-            println!("engine: local");
-            println!("commands indexed: {}", index.commands.len());
-            println!("context providers: shell, git, systemd, docker, filesystem, ssh, apt, project manifests");
+            println!("engine: deterministic diagnostics");
+            println!("structured reasoning: available (analyze)");
+            println!("unified troubleshooting: available (troubleshoot); research requires exact query approval");
+            println!("knowledge retrieval: lexical (offline)");
+            println!("draft knowledge: experimental isolated retrieval (draft-retrieve, knowledge-audit)");
+            println!("web research: live HTTPS (opt-in)");
             println!("network required: no");
-            if let Some(path) = cache_path() {
-                println!("command cache: {}", path.display());
-            }
-            let usage = usage::UsageState::load();
-            println!("accepted usage keys: {}", usage.entries());
-            println!("accepted usage events: {}", usage.total_events());
-            if let Some(path) = usage::state_path() {
-                println!("usage state: {}", path.display());
-            }
-            if let Some(path) = apt_cache::cache_path() {
-                println!("apt package cache: {}", path.display());
-            }
-            if let Some(path) = man_cache::cache_root() {
-                println!("man option cache: {}", path.display());
-            }
-            if let Some(path) = runtime_cache::root_path() {
-                println!("ephemeral runtime cache: {}", path.display());
-            }
-            if let Some(path) = config_path() {
-                println!("config file: {}", path.display());
-            }
+            println!("explicit command capture: available (termsense run -- COMMAND)");
+            println!("shell integration: automatic selective capture in configured interactive Bash, Zsh, and Fish sessions");
+            println!("universal automatic stderr capture: unavailable");
+            println!("AI inference: experimental native CPU V1 and V2; explicit models and optional V2 calibration");
+            println!(
+                "hybrid comparison: experimental (hybrid-analyze); production override disabled"
+            );
+        }
+        Command::Doctor => {
+            println!("TermSense doctor");
+            println!("  Linux: ok");
+            println!("  Manual diagnostic CLI: available");
         }
     }
-    Ok(())
+    Ok(ExitCode::SUCCESS)
 }
 
-fn doctor() -> Result<(), String> {
-    println!("TermSense doctor");
-    println!("  Linux: ok");
-
-    match env::var("PATH") {
-        Ok(path) if !path.trim().is_empty() => println!("  PATH: ok"),
-        _ => return Err("PATH is missing".into()),
-    }
-
-    let index = load_or_refresh_index(false)?;
-    if index.commands.is_empty() {
-        return Err("command discovery returned 0 commands".into());
-    }
-    println!(
-        "  command discovery: ok ({} commands)",
-        index.commands.len()
-    );
-
-    if let Some(path) = cache_path() {
-        println!("  command cache: {}", path.display());
-    } else {
-        println!("  command cache: disabled (HOME/XDG_CACHE_HOME unavailable)");
-    }
-
-    println!(
-        "  git provider: {}",
-        if command_available(&index, "git") {
-            "available"
-        } else {
-            "not installed"
-        }
-    );
-    println!(
-        "  docker provider: {}",
-        if command_available(&index, "docker") {
-            "available"
-        } else {
-            "not installed"
-        }
-    );
-    println!(
-        "  systemctl provider: {}",
-        if command_available(&index, "systemctl") {
-            "available"
-        } else {
-            "not installed"
-        }
-    );
-
-    if let Some(path) = config_path() {
-        if path.is_file() {
-            println!("  config: {}", path.display());
-        } else {
-            println!("  config: defaults ({} not found)", path.display());
-        }
-    }
-
-    let shell = env::var("SHELL").unwrap_or_default();
-    if shell.ends_with("/bash") || shell == "bash" {
-        println!("  shell: Bash configured ({shell})");
-    } else if shell.is_empty() {
-        println!("  shell: unknown (SHELL is unset)");
-    } else {
-        println!("  shell: {shell} (Bash adapter remains available)");
-    }
-
-    Ok(())
+fn read_memory_input() -> Result<Vec<u8>, String> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    std::io::stdin()
+        .lock()
+        .take(diagnosis::memory::MAX_SOLUTION_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| "Cannot read memory input")?;
+    Ok(bytes)
 }
 
-fn byte_to_char_offset(value: &str, byte_offset: usize) -> usize {
-    value[..byte_offset].chars().count()
-}
-
-fn shell_safe_display(value: &str) -> String {
-    let mut output = String::with_capacity(value.len());
-
-    for ch in value.chars() {
-        match ch {
-            '\n' => output.push_str(" ↵ "),
-            '\t' => output.push_str(" ⇥ "),
-            '\r' => output.push(' '),
-            ch if ch.is_control() => output.push('�'),
-            ch => output.push(ch),
-        }
+fn read_diagnostic_input() -> Result<String, String> {
+    use std::io::Read;
+    const MAX_OUTPUT: usize = 64 * 1024;
+    let mut bytes = Vec::new();
+    std::io::stdin()
+        .lock()
+        .take((MAX_OUTPUT + 1) as u64)
+        .read_to_end(&mut bytes)
+        .map_err(|e| e.to_string())?;
+    if bytes.len() > MAX_OUTPUT {
+        return Err("diagnostic input exceeds 64 KiB".into());
     }
-
-    output
-}
-
-fn command_available(index: &CommandIndex, name: &str) -> bool {
-    index.commands.iter().any(|entry| entry.name == name)
-}
-
-fn path_dirs() -> Vec<PathBuf> {
-    let Some(path) = env::var_os("PATH") else {
-        return Vec::new();
-    };
-
-    let cwd = env::current_dir().ok();
-    let mut seen = HashSet::new();
-
-    env::split_paths(&path)
-        .map(|dir| resolve_path_entry(dir, cwd.as_deref()))
-        .filter(|dir| seen.insert(dir.clone()))
-        .collect()
-}
-
-fn resolve_path_entry(dir: PathBuf, cwd: Option<&Path>) -> PathBuf {
-    if dir.as_os_str().is_empty() {
-        return cwd
-            .map(Path::to_path_buf)
-            .unwrap_or_else(|| PathBuf::from("."));
-    }
-
-    if dir.is_relative() {
-        if let Some(cwd) = cwd {
-            return cwd.join(dir);
-        }
-    }
-
-    dir
-}
-
-fn dir_stamps(dirs: &[PathBuf]) -> Vec<DirStamp> {
-    dirs.iter()
-        .map(|path| {
-            let modified_ns = fs::metadata(path)
-                .and_then(|meta| meta.modified())
-                .ok()
-                .and_then(|modified| modified.duration_since(UNIX_EPOCH).ok())
-                .and_then(|duration| u64::try_from(duration.as_nanos()).ok());
-            DirStamp {
-                path: path.clone(),
-                modified_ns,
-            }
-        })
-        .collect()
-}
-
-fn discover_path_commands(dirs: &[PathBuf]) -> Vec<CommandEntry> {
-    let mut result: BTreeMap<String, PathBuf> = BTreeMap::new();
-
-    for dir in dirs {
-        let Ok(entries) = fs::read_dir(dir) else {
-            continue;
-        };
-
-        for entry in entries.flatten() {
-            let path = entry.path();
-            // DirEntry::metadata is lstat-like on Unix: it can describe
-            // the symlink rather than the executable it points to.
-            // PATH commands often use executable symlinks, so follow them.
-            let Ok(meta) = fs::metadata(&path) else {
-                continue;
-            };
-            if !is_executable_file(&meta) {
-                continue;
-            }
-            let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
-                continue;
-            };
-            if name.is_empty() {
-                continue;
-            }
-            result.entry(name.to_owned()).or_insert(path);
-        }
-    }
-
-    result
-        .into_iter()
-        .map(|(name, path)| CommandEntry { name, path })
-        .collect()
-}
-
-fn is_executable_file(meta: &fs::Metadata) -> bool {
-    meta.is_file() && meta.permissions().mode() & 0o111 != 0
-}
-
-fn config_path() -> Option<PathBuf> {
-    if let Some(dir) = env::var_os("XDG_CONFIG_HOME").filter(|value| !value.is_empty()) {
-        return Some(PathBuf::from(dir).join("termsense/config.conf"));
-    }
-
-    env::var_os("HOME")
-        .filter(|value| !value.is_empty())
-        .map(PathBuf::from)
-        .map(|home| home.join(".config/termsense/config.conf"))
-}
-
-fn cache_path() -> Option<PathBuf> {
-    if let Some(dir) = env::var_os("XDG_CACHE_HOME").filter(|value| !value.is_empty()) {
-        return Some(PathBuf::from(dir).join("termsense/commands-v1.json"));
-    }
-
-    env::var_os("HOME")
-        .filter(|value| !value.is_empty())
-        .map(PathBuf::from)
-        .map(|home| home.join(".cache/termsense/commands-v1.json"))
-}
-
-fn load_or_refresh_index(force: bool) -> Result<CommandIndex, String> {
-    let path_env = env::var("PATH").unwrap_or_default();
-    let dirs = path_dirs();
-    let stamps = dir_stamps(&dirs);
-
-    if !force {
-        if let Some(path) = cache_path() {
-            if let Ok(raw) = fs::read_to_string(&path) {
-                if let Ok(index) = serde_json::from_str::<CommandIndex>(&raw) {
-                    if index.version == INDEX_VERSION
-                        && index.path_env == path_env
-                        && index.dirs == stamps
-                    {
-                        return Ok(index);
-                    }
-                }
-            }
-        }
-    }
-
-    let index = CommandIndex {
-        version: INDEX_VERSION,
-        path_env,
-        dirs: stamps,
-        commands: discover_path_commands(&dirs),
-    };
-
-    if let Some(path) = cache_path() {
-        let _ = write_index_cache(&path, &index);
-    }
-
-    Ok(index)
-}
-
-fn write_index_cache(path: &Path, index: &CommandIndex) -> Result<(), String> {
-    let Some(parent) = path.parent() else {
-        return Err("invalid cache path".into());
-    };
-    fs::create_dir_all(parent).map_err(|err| format!("create cache directory: {err}"))?;
-
-    let mut temp = path.to_path_buf();
-    temp.set_extension(format!("tmp-{}", std::process::id()));
-    let bytes =
-        serde_json::to_vec(index).map_err(|err| format!("serialize command index: {err}"))?;
-
-    let mut file = fs::File::create(&temp).map_err(|err| format!("create command cache: {err}"))?;
-    file.write_all(&bytes)
-        .map_err(|err| format!("write command cache: {err}"))?;
-    file.sync_all()
-        .map_err(|err| format!("sync command cache: {err}"))?;
-    fs::rename(&temp, path).map_err(|err| format!("replace command cache: {err}"))?;
-    Ok(())
+    String::from_utf8(bytes).map_err(|_| "diagnostic input is not valid UTF-8".into())
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{
-        byte_to_char_offset, discover_path_commands, resolve_path_entry, shell_safe_display,
-    };
-    use std::{fs, os::unix::fs::PermissionsExt};
+mod cli_tests {
+    use super::*;
 
     #[test]
-    fn relative_path_entries_are_resolved_against_cwd() {
-        let cwd = std::path::Path::new("/tmp/example");
-        assert_eq!(
-            resolve_path_entry(std::path::PathBuf::from("bin"), Some(cwd)),
-            cwd.join("bin")
+    fn analyze_parser_matches_complete_cli() {
+        for args in [
+            vec!["termsense", "analyze", "git", "--status", "128"],
+            vec![
+                "termsense",
+                "analyze",
+                "--status=1",
+                "--incomplete",
+                "--local-context",
+                "--",
+                "git",
+            ],
+        ] {
+            let full = Cli::try_parse_from(args.clone()).unwrap();
+            let fast = try_parse_analyze(args.into_iter().map(OsString::from)).unwrap();
+            let (Command::Analyze(full), Command::Analyze(fast)) = (full.command, fast.command)
+            else {
+                panic!("expected analyze");
+            };
+            assert_eq!(full, fast);
+        }
+        for args in [
+            vec!["termsense", "analyze", "--help"],
+            vec!["termsense", "analyze", "git"],
+            vec!["termsense", "analyze", "git", "--status", "bad"],
+        ] {
+            assert!(try_parse_analyze(args.into_iter().map(OsString::from)).is_none());
+        }
+    }
+
+    #[test]
+    fn explicit_run_parser_matches_complete_cli() {
+        for command in [
+            vec!["/bin/true"],
+            vec!["printf", "--help", "%s", "a b"],
+            vec!["--", "--passthrough"],
+            vec!["", "argument"],
+        ] {
+            let args: Vec<_> = ["termsense", "run", "--"]
+                .into_iter()
+                .chain(command)
+                .map(OsString::from)
+                .collect();
+            let full = Cli::try_parse_from(args.clone()).unwrap();
+            let fast = try_parse_run(args).unwrap();
+            assert_eq!(format!("{:?}", full.command), format!("{:?}", fast.command));
+        }
+        for args in [
+            vec!["termsense", "run", "--"],
+            vec!["termsense", "run", "--help"],
+            vec!["termsense", "run", "--passthrough", "--", "true"],
+        ] {
+            assert!(try_parse_run(args.into_iter().map(OsString::from)).is_none());
+        }
+    }
+
+    #[test]
+    fn embedded_and_external_model_sources_are_exclusive() {
+        let args = [
+            "termsense",
+            "neural-expanded",
+            "git",
+            "--status",
+            "128",
+            "--sha256",
+            "pin",
+        ];
+        assert!(Cli::try_parse_from(args).is_err());
+        assert!(Cli::try_parse_from(args.into_iter().chain(["--embedded"])).is_ok());
+        assert!(Cli::try_parse_from(args.into_iter().chain(["--model", "fixture"])).is_ok());
+        assert!(
+            Cli::try_parse_from(args.into_iter().chain(["--embedded", "--model", "fixture"]))
+                .is_err()
         );
-        assert_eq!(
-            resolve_path_entry(std::path::PathBuf::new(), Some(cwd)),
-            cwd
-        );
     }
 
     #[test]
-    fn path_discovery_only_keeps_executables() {
-        let root = std::env::temp_dir().join(format!(
-            "termsense-test-{}-{}",
-            std::process::id(),
-            std::thread::current().name().unwrap_or("path")
-        ));
-        let _ = fs::remove_dir_all(&root);
-        fs::create_dir_all(&root).unwrap();
+    fn cold_inference_parser_matches_complete_cli() {
+        let args = [
+            "termsense",
+            "neural-expanded",
+            "--sha256=pin",
+            "--model",
+            "/fixture/model",
+            "--status=128",
+            "--calibration-sha256",
+            "cal-pin",
+            "--calibration",
+            "/fixture/calibration",
+            "--incomplete",
+            "--",
+            "git",
+        ];
+        let full = Cli::try_parse_from(args).unwrap();
+        let fast = try_parse_expanded(args.map(OsString::from)).unwrap();
+        let (Command::NeuralExpanded(full), Command::NeuralExpanded(fast)) =
+            (full.command, fast.command)
+        else {
+            panic!("expected expanded inference");
+        };
+        assert_eq!(full, fast);
 
-        let executable = root.join("hello");
-        let plain = root.join("notes");
-        fs::write(&executable, "#!/bin/sh\n").unwrap();
-        fs::write(&plain, "text\n").unwrap();
-
-        let mut permissions = fs::metadata(&executable).unwrap().permissions();
-        permissions.set_mode(0o755);
-        fs::set_permissions(&executable, permissions).unwrap();
-
-        let commands = discover_path_commands(&[root.clone()]);
-        assert!(commands.iter().any(|entry| entry.name == "hello"));
-        assert!(!commands.iter().any(|entry| entry.name == "notes"));
-
-        let _ = fs::remove_dir_all(root);
-    }
-
-    #[test]
-    fn path_discovery_includes_executable_symlinks_but_not_broken_links() {
-        use std::os::unix::fs::symlink;
-
-        let root =
-            std::env::temp_dir().join(format!("termsense-symlink-test-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&root);
-        fs::create_dir_all(&root).unwrap();
-
-        let target = root.join("target");
-        fs::write(&target, "#!/bin/sh\n").unwrap();
-        let mut permissions = fs::metadata(&target).unwrap().permissions();
-        permissions.set_mode(0o755);
-        fs::set_permissions(&target, permissions).unwrap();
-
-        symlink("target", root.join("sudo")).unwrap();
-        symlink("does-not-exist", root.join("broken")).unwrap();
-
-        let commands = discover_path_commands(&[root.clone()]);
-        assert!(commands.iter().any(|entry| entry.name == "sudo"));
-        assert!(!commands.iter().any(|entry| entry.name == "broken"));
-
-        let _ = fs::remove_dir_all(root);
-    }
-
-    #[test]
-    fn shell_offsets_convert_utf8_bytes_to_character_positions() {
-        let value = "écho git";
-        assert_eq!(byte_to_char_offset(value, 2), 1);
-        assert_eq!(byte_to_char_offset(value, 6), 5);
-    }
-
-    #[test]
-    fn shell_display_is_single_line_and_strips_controls() {
-        assert_eq!(
-            shell_safe_display("one\ntwo\tthree\u{1b}"),
-            "one ↵ two ⇥ three�"
-        );
+        for argument in ["--help", "--version", "--unexpected"] {
+            assert!(try_parse_expanded(
+                ["termsense", "neural-expanded", argument].map(OsString::from)
+            )
+            .is_none());
+        }
     }
 }

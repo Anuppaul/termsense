@@ -4,7 +4,8 @@ set -euo pipefail
 repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 prefix="${TERMSENSE_PREFIX:-$HOME/.local}"
 bashrc="${TERMSENSE_BASHRC:-$HOME/.bashrc}"
-enable_shell=1
+migrate_shell=1
+rollback=0
 skip_build="${TERMSENSE_SKIP_BUILD:-0}"
 
 usage() {
@@ -13,8 +14,9 @@ Usage: scripts/install.sh [options]
 
 Options:
   --prefix PATH   Install under PATH (default: ~/.local)
-  --bashrc PATH   Bash rc file to manage (default: ~/.bashrc)
-  --no-shell      Install binary only; do not edit Bash rc
+  --bashrc PATH   Bash rc file to migrate (default: ~/.bashrc)
+  --no-shell      Leave Bash rc unchanged
+  --rollback      Restore the saved previous binary without building
   --skip-build    Reuse target/release/termsense instead of running Cargo
   -h, --help      Show this help
 EOF
@@ -33,7 +35,11 @@ while (($#)); do
       shift 2
       ;;
     --no-shell)
-      enable_shell=0
+      migrate_shell=0
+      shift
+      ;;
+    --rollback)
+      rollback=1
       shift
       ;;
     --skip-build)
@@ -57,12 +63,30 @@ done
   exit 1
 }
 
-if (( enable_shell && BASH_VERSINFO[0] < 5 )); then
-  printf 'TermSense Bash integration requires Bash 5.0 or newer.\n' >&2
-  exit 1
-fi
-
 cd "$repo_root"
+
+source "$repo_root/scripts/shell-migration.sh"
+bin_dir="$prefix/bin"
+binary="$bin_dir/termsense"
+previous="$bin_dir/termsense.previous"
+
+replace_binary() (
+  local source=$1 destination=$2 pending
+  pending=$(mktemp -- "$bin_dir/.termsense-bin.XXXXXXXX") || return 1
+  trap 'rm -f -- "$pending"' EXIT
+  install -m 0755 -- "$source" "$pending" || return 1
+  mv -fT -- "$pending" "$destination"
+)
+
+if (( rollback )); then
+  [[ -f "$previous" && ! -L "$previous" && -x "$previous" ]] || {
+    printf 'No saved previous TermSense binary.\n' >&2
+    exit 1
+  }
+  replace_binary "$previous" "$binary"
+  printf 'Restored previous TermSense binary: %s\n' "$binary"
+  exit 0
+fi
 
 if [[ "$skip_build" == "1" ]]; then
   [[ -x target/release/termsense ]] || {
@@ -74,13 +98,27 @@ else
     printf 'cargo is required to build TermSense from source.\n' >&2
     exit 1
   }
-  cargo build --release
+  cargo build --release --locked
 fi
 
-bin_dir="$prefix/bin"
-binary="$bin_dir/termsense"
-mkdir -p "$bin_dir"
-install -m 0755 target/release/termsense "$binary"
+share="$prefix/share/termsense"
+[[ ! -L "$share" ]] || { printf 'Cannot install shell adapters through a symlink.\n' >&2; exit 1; }
+if (( migrate_shell )); then
+  termsense_migrate_bashrc "$bashrc"
+fi
+
+mkdir -p "$bin_dir" "$share"
+for shell in bash zsh fish; do
+  pending=$(mktemp -- "$share/.termsense-adapter.XXXXXXXX")
+  trap 'rm -f -- "$pending"' EXIT
+  install -m 0644 -- "scripts/terminal-integration.$shell" "$pending"
+  mv -fT -- "$pending" "$share/terminal-integration.$shell"
+  trap - EXIT
+done
+if [[ -f "$binary" && ! -L "$binary" && -x "$binary" ]] && ! cmp -s "$binary" target/release/termsense; then
+  replace_binary "$binary" "$previous"
+fi
+replace_binary target/release/termsense "$binary"
 
 _termsense_canonical_dir() {
   local dir="${1:-.}"
@@ -105,94 +143,12 @@ if _termsense_path_contains "$bin_dir"; then
   bin_dir_on_path=1
 fi
 
-config_root="${XDG_CONFIG_HOME:-$HOME/.config}/termsense"
-config_file="$config_root/config.conf"
-mkdir -p "$config_root"
-if [[ ! -e "$config_file" ]]; then
-  install -m 0644 config/default.conf "$config_file"
+printf '\nTermSense — offline terminal error diagnosis\n'
+printf 'Installed binary: %s\n' "$binary"
+printf 'Optional shell adapters: %s\n' "$share"
+printf 'For this source install, source the matching adapter and run termsense_auto_start %q in interactive shell startup.\n' "$binary"
+printf 'Check capabilities: %q status\n' "$binary"
+if (( ! bin_dir_on_path )); then
+  printf 'Note: %s is not on your PATH.\n' "$bin_dir"
+  printf 'To add it for this session: export PATH=%q:$PATH\n' "$bin_dir"
 fi
-
-if (( enable_shell )); then
-  mkdir -p "$(dirname -- "$bashrc")"
-  touch "$bashrc"
-
-  temp="$(mktemp)"
-  trap 'rm -f -- "$temp"' EXIT
-  awk '
-    BEGIN { managed = 0 }
-    /^# >>> termsense >>>$/ { managed = 1; next }
-    /^# <<< termsense <<</ { managed = 0; next }
-    managed == 0 { print }
-  ' "$bashrc" > "$temp"
-
-  printf -v binary_q '%q' "$binary"
-
-  cat >> "$temp" <<EOF
-
-# >>> termsense >>>
-TERMSENSE_BIN=$binary_q
-if [[ -x "\$TERMSENSE_BIN" ]]; then
-  eval "\$("\$TERMSENSE_BIN" init bash)"
-fi
-# <<< termsense <<<
-EOF
-
-  chmod --reference="$bashrc" "$temp" 2>/dev/null || true
-  mv "$temp" "$bashrc"
-  trap - EXIT
-fi
-
-"$binary" index >/dev/null 2>&1 || true
-
-_termsense_install_welcome() {
-  local version command_count
-  version="$("$binary" --version 2>/dev/null | awk '{print $2}')"
-  command_count="$("$binary" status 2>/dev/null | awk -F': ' '/^commands indexed:/ {print $2; exit}')"
-
-  local bold="" dim="" cyan="" green="" reset=""
-  if [[ -t 1 && -z "${NO_COLOR:-}" ]]; then
-    printf -v bold '\033[1m'
-    printf -v dim '\033[2m'
-    printf -v cyan '\033[36m'
-    printf -v green '\033[32m'
-    printf -v reset '\033[0m'
-  fi
-
-  printf '\n'
-  printf '%s' "$cyan$bold"
-  cat <<'EOF'
- _____                   _____
-|_   _|__ _ __ _ __ ___/ ___/  ___ _ __  ___  ___
-  | |/ _ \ '__| '_ ` _ \___ \ / _ \ '_ \/ __|/ _ \
-  | |  __/ |  | | | | | |__) |  __/ | | \__ \  __/
-  |_|\___|_|  |_| |_| |_|____/ \___|_| |_|___/\___|
-EOF
-  printf '%s' "$reset"
-  printf '\n'
-  printf '  %sTerminal intelligence for Bash%s\n' "$bold" "$reset"
-  printf '  %s✓%s TermSense %s installed\n' "$green" "$reset" "${version:-0.1.0}"
-  if [[ -n "$command_count" ]]; then
-    printf '  %s✓%s %s commands indexed\n' "$green" "$reset" "$command_count"
-  fi
-  if (( enable_shell )); then
-    printf '  %s✓%s Bash integration enabled\n' "$green" "$reset"
-  fi
-  printf '\n'
-  printf '  %sStart typing%s      live suggestions\n' "$bold" "$reset"
-  printf '  %sCtrl+Space%s        browse all commands\n' "$bold" "$reset"
-  printf '  %sTab / Enter / →%s   accept suggestion\n' "$bold" "$reset"
-  printf '\n'
-  if (( enable_shell )); then
-    printf '  %sOpen a new Bash shell or run:%s source %q\n' "$dim" "$reset" "$bashrc"
-  fi
-  if (( ! bin_dir_on_path )); then
-    printf '  %sNote:%s %s is not on your PATH yet.\n' "$bold" "$reset" "$bin_dir"
-    printf '  To run termsense directly, add it with: export PATH=%q:\$PATH\n' "$bin_dir"
-  fi
-  printf '\n'
-}
-
-_termsense_install_welcome
-
-printf '%s\n' "Installed binary: $binary"
-printf '%s\n' "Config: $config_file"
