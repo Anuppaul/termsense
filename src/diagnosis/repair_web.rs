@@ -1,4 +1,4 @@
-//! Interpret untrusted web prose as references for locally scoped read-only checks.
+//! Interpret untrusted web prose as evidence for locally scoped read-only checks.
 
 use super::context::{self, ResearchCompatibility};
 use super::dynamic_fetch::PublicPageUrl;
@@ -51,11 +51,117 @@ pub(super) enum ProcedureKind {
     Contradiction,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+enum DiagnosticProperty {
+    PathExists,
+    WorkingDirectory,
+    EntryType,
+    ReadAccess,
+    InputEncoding,
+    FileSignature,
+    DependencyResolution,
+    RuntimeVersion,
+    Ownership,
+    PermissionBits,
+    ConfigurationBinding,
+    VariablePresence,
+    PackageVersions,
+    ServiceStatus,
+    ResolverConfiguration,
+    EndpointConfiguration,
+    FreeSpace,
+    AvailableInodes,
+    ResourceLimit,
+    ArgumentValue,
+}
+
+impl DiagnosticProperty {
+    fn instruction(self) -> &'static str {
+        match self {
+            Self::PathExists => {
+                "Check whether the affected path exists in the original working directory or mount namespace."
+            }
+            Self::WorkingDirectory => {
+                "Compare the original working directory with the directory used to resolve the relative input."
+            }
+            Self::EntryType => {
+                "Check the affected entry's type against the file or directory required by the original operation."
+            }
+            Self::ReadAccess => {
+                "Check whether the user that ran the original command can read the affected entry."
+            }
+            Self::InputEncoding => {
+                "Compare the affected input's encoding with the encoding selected by the original operation."
+            }
+            Self::FileSignature => {
+                "Compare the affected input's header with the format required by the original operation."
+            }
+            Self::DependencyResolution => {
+                "Check whether the named dependency resolves under the original executable and its runtime environment."
+            }
+            Self::RuntimeVersion => {
+                "Compare the installed executable's version with the applicable requirement in the source."
+            }
+            Self::Ownership => {
+                "Compare the affected entry's owner and group with the original process identity."
+            }
+            Self::PermissionBits => {
+                "Check the affected entry and parent directories for the access required by the original process."
+            }
+            Self::ConfigurationBinding => {
+                "Check which configuration source supplies the affected setting and whether its value has the expected type."
+            }
+            Self::VariablePresence => {
+                "Check whether the named variable is set in the original process environment without displaying its value."
+            }
+            Self::PackageVersions => {
+                "Compare installed package versions and dependency constraints with the local package metadata."
+            }
+            Self::ServiceStatus => {
+                "Inspect the selected service's current status and its existing failure log."
+            }
+            Self::ResolverConfiguration => {
+                "Inspect the resolver settings used by the original process and compare them with the intended network context."
+            }
+            Self::EndpointConfiguration => {
+                "Compare the configured endpoint with the endpoint intended for the original request."
+            }
+            Self::FreeSpace => {
+                "Check available space on the filesystem containing the affected resource."
+            }
+            Self::AvailableInodes => {
+                "Check available inodes on the filesystem containing the affected resource."
+            }
+            Self::ResourceLimit => {
+                "Compare the affected process's quota or resource limit with the requirements of the original operation."
+            }
+            Self::ArgumentValue => {
+                "Compare the affected token with the type or range documented for its argument position."
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, serde::Serialize)]
+struct CheckGuidance {
+    check: DiagnosticProperty,
+    instruction: &'static str,
+}
+
 #[derive(Clone, Debug, serde::Serialize)]
 pub(super) struct ProcedureEvidence {
     pub(super) kind: ProcedureKind,
     pub(super) family: CheckKind,
     pub(super) source: EvidenceRef,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    guidance: Option<CheckGuidance>,
+}
+
+impl ProcedureEvidence {
+    pub(super) fn instruction(&self) -> Option<&'static str> {
+        self.guidance.map(|guidance| guidance.instruction)
+    }
 }
 
 #[derive(Default, serde::Serialize)]
@@ -77,6 +183,8 @@ impl Assessment {
             && !self.procedures.iter().any(|item| {
                 item.kind == procedure.kind
                     && item.family == procedure.family
+                    && item.guidance.map(|guidance| guidance.check)
+                        == procedure.guidance.map(|guidance| guidance.check)
                     && item.source.location == procedure.source.location
             })
         {
@@ -106,6 +214,8 @@ impl CheckKind {
                 "dependency",
                 "dependencies",
                 "interpreter",
+                "module",
+                "header file",
                 "shared library",
             ],
             Self::Version => &["version", "release", "version requirement"],
@@ -138,7 +248,14 @@ impl CheckKind {
                 "quota",
                 "resource limit",
             ],
-            Self::Input => &["input", "argument", "operand", "parameter"],
+            Self::Input => &[
+                "input",
+                "argument",
+                "operand",
+                "parameter",
+                "option",
+                "flag",
+            ],
         }
     }
 }
@@ -286,7 +403,14 @@ fn check_directive(text: &str) -> Option<(bool, &str)> {
         return Some((true, target));
     }
     [
-        "check ", "inspect ", "verify ", "compare ", "review ", "examine ", "look at ",
+        "check ",
+        "inspect ",
+        "verify ",
+        "compare ",
+        "review ",
+        "examine ",
+        "look at ",
+        "make sure ",
     ]
     .iter()
     .find_map(|verb| phrase.strip_prefix(verb))
@@ -333,6 +457,9 @@ fn generic_target(text: &str, qualifier: &str, noun: &str) -> bool {
                 " has ",
                 " have ",
                 " matches ",
+                " names ",
+                " points ",
+                " resolves ",
                 " for ",
                 " before ",
                 " without ",
@@ -490,6 +617,112 @@ fn classify_procedure(scope: &Scope<'_>, original: &str) -> Option<ProcedureKind
     None
 }
 
+/// Map applicable clauses to descriptions owned by TermSense. Neither the
+/// instructions nor the operands of any future action come from a web page.
+fn checked_guidance(
+    scope: &Scope<'_>,
+    source: &EvidenceRef,
+    kind: ProcedureKind,
+    original: &str,
+) -> Option<CheckGuidance> {
+    use DiagnosticProperty::*;
+
+    if !matches!(
+        source.kind,
+        EvidenceKind::OfficialDocumentation
+            | EvidenceKind::AcceptedAnswer
+            | EvidenceKind::UpstreamIssue
+    ) || matches!(
+        kind,
+        ProcedureKind::ProcedureReference | ProcedureKind::Contradiction
+    ) {
+        return None;
+    }
+    let clause = original.to_ascii_lowercase();
+    let mentions = |terms: &[&str]| terms.iter().any(|term| contains_phrase(&clause, term));
+    let check = match scope.family {
+        CheckKind::Path if mentions(&["working directory", "relative path"]) => WorkingDirectory,
+        CheckKind::Path
+            if mentions(&["regular file", "file type", "entry type", "is a directory"]) =>
+        {
+            EntryType
+        }
+        CheckKind::Path | CheckKind::Permission
+            if mentions(&["readable", "read access", "read permission"]) =>
+        {
+            ReadAccess
+        }
+        CheckKind::Path if mentions(&["exists", "exist", "present", "absent", "missing"]) => {
+            PathExists
+        }
+        CheckKind::Format if mentions(&["encoding", "utf-8", "character set"]) => InputEncoding,
+        CheckKind::Format if mentions(&["format", "signature", "header"]) => FileSignature,
+        CheckKind::Dependency
+            if mentions(&[
+                "installed",
+                "available",
+                "missing",
+                "resolve",
+                "resolves",
+                "load",
+                "loaded",
+            ]) =>
+        {
+            DependencyResolution
+        }
+        CheckKind::Version => RuntimeVersion,
+        CheckKind::Permission if mentions(&["ownership", "owner", "group"]) => Ownership,
+        CheckKind::Permission if mentions(&["permissions", "access rights"]) => PermissionBits,
+        CheckKind::Configuration
+            if mentions(&[
+                "setting",
+                "config file",
+                "configuration source",
+                "value",
+                "type",
+            ]) =>
+        {
+            ConfigurationBinding
+        }
+        CheckKind::Environment if mentions(&["variable", "set", "unset", "present", "missing"]) => {
+            VariablePresence
+        }
+        CheckKind::PackageConflict
+            if mentions(&[
+                "package versions",
+                "package dependencies",
+                "package metadata",
+            ]) =>
+        {
+            PackageVersions
+        }
+        CheckKind::Service
+            if mentions(&["service status", "running", "stopped", "active", "failed"]) =>
+        {
+            ServiceStatus
+        }
+        CheckKind::Network if mentions(&["resolver", "dns"]) => ResolverConfiguration,
+        CheckKind::Network if mentions(&["host", "port", "socket", "proxy"]) => {
+            EndpointConfiguration
+        }
+        CheckKind::Capacity if mentions(&["inodes"]) => AvailableInodes,
+        CheckKind::Capacity if mentions(&["free space", "available space", "disk capacity"]) => {
+            FreeSpace
+        }
+        CheckKind::Capacity if mentions(&["quota", "resource limit"]) => ResourceLimit,
+        CheckKind::Input
+            if mentions(&["value", "type", "format", "range", "numeric", "integer"]) =>
+        {
+            ArgumentValue
+        }
+        _ => return None,
+    };
+    Some(CheckGuidance {
+        check,
+        instruction: check.instruction(),
+    })
+}
+
 pub(super) fn assess<'a>(
     scope: &Scope<'_>,
     pages: impl IntoIterator<Item = Page<'a>>,
@@ -545,6 +778,7 @@ pub(super) fn assess<'a>(
             assessment.record_procedure(ProcedureEvidence {
                 kind,
                 family: scope.family,
+                guidance: checked_guidance(scope, &source, kind, original),
                 source: source.clone(),
             });
         }
@@ -614,13 +848,34 @@ mod tests {
     fn mismatched_version_platform_target_and_preconditions_do_not_support_a_check() {
         let source = source("diagnostics", EvidenceKind::OfficialDocumentation);
         for (title, html) in [
-            ("Quartz 3.3.0", "<p>Check that the affected path exists.</p>"),
-            ("Quartz", "<p>On Windows only. Check that the affected path exists.</p>"),
-            ("Quartz", "<p>Check that the path /srv/quartz/legacy exists.</p>"),
-            ("Quartz", "<p>Requires the optional server component. Check that the affected path exists.</p>"),
-            ("Quartz", "<p>For version 2.9.0 only. Check that the affected path exists.</p>"),
-            ("Quartz", "<p>Check that the selected service is running.</p>"),
-            ("Unrelated Quartz-Addon", "<p>Check that the affected path exists.</p>"),
+            (
+                "Quartz 3.3.0",
+                "<p>Check that the affected path exists.</p>",
+            ),
+            (
+                "Quartz",
+                "<p>On Windows only. Check that the affected path exists.</p>",
+            ),
+            (
+                "Quartz",
+                "<p>Check that the path /srv/quartz/legacy exists.</p>",
+            ),
+            (
+                "Quartz",
+                "<p>Requires the optional server component. Check that the affected path exists.</p>",
+            ),
+            (
+                "Quartz",
+                "<p>For version 2.9.0 only. Check that the affected path exists.</p>",
+            ),
+            (
+                "Quartz",
+                "<p>Check that the selected service is running.</p>",
+            ),
+            (
+                "Unrelated Quartz-Addon",
+                "<p>Check that the affected path exists.</p>",
+            ),
         ] {
             let document = page(title, html);
             let assessment = assess(
@@ -674,15 +929,141 @@ mod tests {
             "<p hidden>Check that the affected path exists.</p><p>Unrelated text.</p>",
         ] {
             let document = page("Quartz", html);
-            let assessment = assess(&scope(), [Page { document: &document, source: &source }]);
+            let assessment = assess(
+                &scope(),
+                [Page {
+                    document: &document,
+                    source: &source,
+                }],
+            );
             assert!(assessment.compatible_sources.is_empty(), "{html}");
             assert!(assessment.conflicting_sources.is_empty(), "{html}");
         }
     }
     #[test]
+    fn page_guidance_distinguishes_entry_existence_from_input_kind() {
+        let source = source("input-errors", EvidenceKind::OfficialDocumentation);
+        let document = page(
+            "Quartz 3.4.0",
+            "<p>Check that the affected path exists.</p>\
+             <p>Check that the requested path names a regular file.</p>\
+             <p>Verify that the affected path names a regular file.</p>",
+        );
+        let report = assess(
+            &scope(),
+            [Page {
+                document: &document,
+                source: &source,
+            }],
+        );
+        let actual = serde_json::to_value(report).unwrap();
+        let procedures = actual["procedures"].as_array().unwrap();
+        let guidance: Vec<_> = procedures
+            .iter()
+            .map(|item| {
+                (
+                    item["kind"].as_str().unwrap(),
+                    item["guidance"]["check"].as_str(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            guidance,
+            [
+                ("diagnostic_check", Some("path_exists")),
+                ("diagnostic_check", Some("entry_type")),
+                ("verification", Some("entry_type")),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_cause_and_a_conditional_prerequisite_supply_canonical_guidance() {
+        let source = source("troubleshooting", EvidenceKind::OfficialDocumentation);
+        let explanatory = page(
+            "Quartz 3.4.0",
+            "<p>An absent affected path can cause a failure.</p>",
+        );
+        let conditional = page(
+            "Quartz 3.4.0",
+            "<p>This only works if the affected path is readable.</p>\
+            <p>Check that the affected path exists.</p>",
+        );
+        let report = assess(
+            &scope(),
+            [
+                Page {
+                    document: &explanatory,
+                    source: &source,
+                },
+                Page {
+                    document: &conditional,
+                    source: &source,
+                },
+            ],
+        );
+        let actual = serde_json::to_value(report).unwrap();
+        let items = actual["procedures"].as_array().unwrap();
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0]["kind"], "possible_cause");
+        assert_eq!(items[0]["guidance"]["check"], "path_exists");
+        assert_eq!(items[1]["kind"], "prerequisite_to_verify");
+        assert_eq!(items[1]["guidance"]["check"], "read_access");
+        assert!(actual["compatible_sources"].as_array().unwrap().is_empty());
+        assert!(!actual.to_string().contains("This only works"));
+    }
+
+    #[test]
+    fn prose_binds_dependency_resolution_without_recommending_a_package() {
+        let source = source("imports", EvidenceKind::OfficialDocumentation);
+        let document = page(
+            "Python 3.14.0",
+            "<p>Make sure the requested module resolves under the same interpreter.</p>",
+        );
+        let scope = Scope {
+            executable: "/usr/bin/python3",
+            version: Some("3.14.0"),
+            resource: Some("example_module"),
+            family: CheckKind::Dependency,
+            ..scope()
+        };
+        let report = assess(
+            &scope,
+            [Page {
+                document: &document,
+                source: &source,
+            }],
+        );
+        assert_eq!(report.procedures.len(), 1);
+        let instruction = report.procedures[0].instruction().unwrap();
+        assert!(instruction.contains("original executable"));
+        assert!(!instruction.contains("install"));
+    }
+
+    #[test]
+    fn arbitrary_repair_prose_cannot_supply_canonical_guidance() {
+        let source = source("discussion", EvidenceKind::Other);
+        let document = page(
+            "Quartz 3.4.0",
+            "<p>Check that the affected path exists.</p>",
+        );
+        let report = assess(
+            &scope(),
+            [Page {
+                document: &document,
+                source: &source,
+            }],
+        );
+        assert!(serde_json::to_value(report).unwrap()["procedures"][0]["guidance"].is_null());
+    }
+
+    #[test]
     fn classifies_procedure_references_without_importing_actions() {
         let source = source("recovery", EvidenceKind::OfficialDocumentation);
-        let document = page("Quartz 3.4.0", "<p>An incorrect affected path can cause a failure.</p><p>Select the affected path used by Quartz.</p><p>Verify that the affected path exists.</p>");
+        let document = page(
+            "Quartz 3.4.0",
+            "<p>An incorrect affected path can cause a failure.</p><p>Select the affected path used by Quartz.</p><p>Verify that the affected path exists.</p>",
+        );
         let report = assess(
             &scope(),
             [Page {
@@ -698,7 +1079,10 @@ mod tests {
             .procedures
             .iter()
             .any(|item| item.kind == ProcedureKind::Verification));
-        let conditional = page("Quartz 3.4.0", "<p>Check that the affected path exists.</p><p>Continue only if the affected path exists locally.</p>");
+        let conditional = page(
+            "Quartz 3.4.0",
+            "<p>Check that the affected path exists.</p><p>Continue only if the affected path exists locally.</p>",
+        );
         let report = assess(
             &scope(),
             [Page {

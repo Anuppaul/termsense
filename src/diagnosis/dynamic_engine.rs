@@ -21,7 +21,7 @@ fn local_source(path: &std::path::Path) -> String {
 }
 
 fn local_claims(knowledge: &CommandKnowledge) -> Vec<OptionClaim> {
-    knowledge
+    let mut claims: Vec<_> = knowledge
         .options
         .iter()
         .filter_map(|(option, requirement)| {
@@ -44,7 +44,33 @@ fn local_claims(knowledge: &CommandKnowledge) -> Vec<OptionClaim> {
                 },
             })
         })
-        .collect()
+        .collect();
+    if let Some((_, valued)) = super::repair_local::utility_input_contract(knowledge) {
+        for &option in valued {
+            let description = match option {
+                "--lines" => "Print the specified number of lines.",
+                "--bytes" => "Print the specified number of bytes.",
+                "--width" => "Format the output using the specified number of columns.",
+                "--head-count" => "Output at most the specified number of input lines.",
+                _ => continue,
+            };
+            if !claims.iter().any(|claim| claim.option == option) {
+                claims.push(OptionClaim {
+                    option: option.into(),
+                    takes_value: true,
+                    safe: true,
+                    description: description.into(),
+                    source: EvidenceRef {
+                        location: super::repair_local::utility_documentation(knowledge).into(),
+                        section: None,
+                        kind: EvidenceKind::LocalDocumentation,
+                        compatibility: Compatibility::Installed,
+                    },
+                });
+            }
+        }
+    }
+    claims
 }
 
 fn resolve(
@@ -473,6 +499,7 @@ const INVESTIGATION_BUDGET: Duration = Duration::from_millis(350);
 struct ActiveOutcome {
     investigation: Option<active_investigation::InvestigationReport>,
     action: Option<active_repairs::ManualAction>,
+    runtime: Option<super::runtime_evidence::RuntimeEvidence>,
 }
 
 fn investigate_failure(
@@ -483,34 +510,62 @@ fn investigate_failure(
     plan: Option<&super::repair_local::RepairReport>,
     syntax: &SolutionDecision,
 ) -> ActiveOutcome {
-    if !(1..128).contains(&context.status) || context.category == ErrorCategory::ExpectedNonMatch {
+    if (!(1..128).contains(&context.status)
+        && !(context.status == 128 && context.native_finding.is_some()))
+        || context.category == ErrorCategory::ExpectedNonMatch
+    {
         return ActiveOutcome {
             investigation: None,
             action: None,
+            runtime: None,
         };
     }
     if let SolutionDecision::Recommend(repair) = syntax {
         return ActiveOutcome {
             investigation: None,
             action: Some(active_repairs::from_command_repair(context, repair)),
+            runtime: None,
         };
     }
     if let Some(action) = plan.and_then(active_repairs::from_local_repair) {
         return ActiveOutcome {
             investigation: None,
             action: Some(action),
+            runtime: None,
         };
     }
 
     let deadline = Instant::now() + INVESTIGATION_BUDGET;
-    let investigation =
-        active_investigation::investigate(context, stderr, knowledge, observation_root, deadline);
+    let runtime = super::runtime_evidence::observe(
+        context,
+        stderr,
+        knowledge.map(|known| known.executable.as_path()),
+        observation_root,
+        deadline,
+    );
+    let investigation = active_investigation::investigate(
+        context,
+        stderr,
+        knowledge,
+        observation_root,
+        deadline,
+        runtime.as_ref(),
+    );
     let action = (Instant::now() < deadline)
-        .then(|| active_repairs::for_failure(context, stderr, knowledge, observation_root))
-        .flatten();
+        .then(|| {
+            runtime
+                .as_ref()
+                .and_then(active_repairs::from_runtime_evidence)
+                .or_else(|| {
+                    active_repairs::for_failure(context, stderr, knowledge, observation_root)
+                })
+        })
+        .flatten()
+        .filter(|action| action.corroborated_by(&investigation));
     ActiveOutcome {
         investigation: Some(investigation),
         action,
+        runtime,
     }
 }
 
@@ -597,6 +652,7 @@ pub fn inspect_failure(
         "repair_reasoning": plan,
         "investigation": active.investigation,
         "manual_action": active.action,
+        "runtime_evidence": active.runtime,
         "official_evidence": web,
         "web_repair_evidence": web_repair,
         "network_used": network_used,
@@ -768,6 +824,23 @@ fn render_repair_plan(
     }
     if web.conflicting_sources.is_empty() {
         use super::repair_web::ProcedureKind;
+        let mut displayed_checks = std::collections::BTreeSet::new();
+        for procedure in &web.procedures {
+            if let Some(instruction) = procedure.instruction() {
+                if displayed_checks.len() == 3 {
+                    break;
+                }
+                if displayed_checks.insert(instruction) {
+                    terminal_capture::line(&format!(
+                        "  Documented diagnostic check: {instruction}"
+                    ));
+                    terminal_capture::line(&format!(
+                        "  Source: {}",
+                        display(&procedure.source.location)
+                    ));
+                }
+            }
+        }
         for procedure in web
             .procedures
             .iter()
@@ -914,9 +987,15 @@ pub(super) fn render(
                 .investigation
                 .as_ref()
                 .and_then(active_investigation::InvestigationReport::supported_cause)
-        });
+        })
+        .or_else(|| context.native_finding.map(|finding| finding.description()));
     if let Some(cause) = supported_cause {
         terminal_capture::line(&format!("  Root cause: {cause}"));
+    }
+    if let Some(runtime) = &active.runtime {
+        for item in &runtime.missing_evidence {
+            terminal_capture::line(&format!("  Evidence needed: {item}"));
+        }
     }
     if active.investigation.is_some() {
         timing(
@@ -973,9 +1052,13 @@ pub(super) fn render(
             if let Some(root) = knowledge.official_root.as_deref() {
                 terminal_capture::line(&format!("  Documentation from package metadata: {root}"));
             }
+        }
+        if matches!(decision, SolutionDecision::Abstain(_))
+            && !authoritative_web_conflict(&web_repair)
+        {
             if let (Some(scope), Some((query, issue))) = (
                 &repair_scope,
-                super::web_query::repair_route(context.category, stderr),
+                super::web_query::repair_route(executable, context.category, stderr),
             ) {
                 let research_start = Instant::now();
                 web_repair.merge(terminal_research::collect_for_repair(

@@ -5,8 +5,44 @@ use crate::diagnosis::repair_local::{
     explicitly_reads, input_operand, missing_path_message, mutating_words, native_messages,
     resource_report, safe_resource, FileFormat,
 };
+use crate::diagnosis::runtime_evidence::RuntimeEvidence;
 use serde::Serialize;
 use std::path::Path;
+
+fn numeric_version(value: &str) -> Option<[u32; 3]> {
+    let mut parts = value.split('.');
+    let major = parts.next()?.parse().ok()?;
+    let minor = parts.next()?.parse().ok()?;
+    let patch = parts.next().map_or(Some(0), |part| part.parse().ok())?;
+    parts.next().is_none().then_some([major, minor, patch])
+}
+
+fn minimum_version_check(
+    category: ErrorCategory,
+    messages: &[&str],
+    knowledge: Option<&CommandKnowledge>,
+) -> Option<(Outcome, String)> {
+    if category != ErrorCategory::VersionIncompatible || messages.len() != 1 {
+        return None;
+    }
+    let knowledge = knowledge?;
+    knowledge.package.as_ref()?;
+    let installed = knowledge.upstream_version.as_deref()?;
+    // The native comparison must describe this packaged CLI's own version.
+    // Dependency versions and pre-release syntax use different ordering rules.
+    let (required, found) = messages[0]
+        .strip_prefix("requires at least version ")?
+        .split_once(", found ")?;
+    if found != installed {
+        return None;
+    }
+    let result = if numeric_version(found)? < numeric_version(required)? {
+        Outcome::BelowMinimumVersion
+    } else {
+        Outcome::MeetsMinimumVersion
+    };
+    Some((result, format!("The native report names {found}; package metadata confirms it. Required minimum: {required}.")))
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -22,6 +58,7 @@ pub(super) enum Check {
     PackageOwnership,
     PackageInstallation,
     InstalledVersion,
+    RequiredVersion,
     DependencyAvailability,
     JsonConfigurationSyntax,
     ConfigurationValidity,
@@ -46,6 +83,11 @@ impl Check {
         Self::PackageInstallation,
         Self::InstalledVersion,
         Self::JsonConfigurationSyntax,
+        Self::DependencyAvailability,
+        Self::EnvironmentCompatibility,
+        Self::ServiceAvailability,
+        Self::PortAvailability,
+        Self::RequiredVersion,
     ];
 
     pub(super) fn is_filesystem(self) -> bool {
@@ -74,6 +116,7 @@ impl Check {
             Self::PackageOwnership => "Identify the owner of the exact executable in the local package database.",
             Self::PackageInstallation => "Confirm that the relevant package is installed in the original runtime.",
             Self::InstalledVersion => "Identify the installed release and compare it with the applicable supported versions.",
+            Self::RequiredVersion => "Compare the installed release with the minimum version asserted by the native executable.",
             Self::DependencyAvailability => "Identify the exact required dependency and check its availability in the original runtime.",
             Self::JsonConfigurationSyntax => {
                 "Validate the explicitly identified configuration with a strict JSON parser."
@@ -124,6 +167,14 @@ pub(super) enum Outcome {
     InstalledVersion,
     InvalidJson,
     ValidJson,
+    ModuleNotVisible,
+    CompatibleProjectInterpreter,
+    ServiceUnitMissing,
+    EndpointRefused,
+    EndpointNameUnresolved,
+    EndpointTimedOut,
+    BelowMinimumVersion,
+    MeetsMinimumVersion,
     Unavailable,
     ScopeRejected,
 }
@@ -148,6 +199,9 @@ pub(super) struct Observer<'a> {
     storage_bound: bool,
     json_config_bound: bool,
     invocation_bound: bool,
+    runtime: Option<&'a RuntimeEvidence>,
+    finding: Option<dynamic_reason::NativeFinding>,
+    version_comparison: Option<(Outcome, String)>,
 }
 
 impl<'a> Observer<'a> {
@@ -156,6 +210,7 @@ impl<'a> Observer<'a> {
         stderr: &str,
         knowledge: Option<&'a CommandKnowledge>,
         root: Option<&'a Path>,
+        runtime: Option<&'a RuntimeEvidence>,
     ) -> Self {
         let messages = native_messages(context, stderr);
         let mut resource = context
@@ -199,6 +254,9 @@ impl<'a> Observer<'a> {
             json_config_bound: false,
             invocation_bound: context.parser_signature.is_some()
                 && context.rejected_argument.is_some(),
+            runtime,
+            finding: context.native_finding,
+            version_comparison: minimum_version_check(category, &messages, knowledge),
         };
         let Some(resource) = resource.filter(|_| (1..128).contains(&context.status)) else {
             return obs;
@@ -227,6 +285,8 @@ impl<'a> Observer<'a> {
                     .and_then(|message| FileFormat::expected(&message))
                     .filter(|_| input_operand(context, resource, knowledge).is_some());
                 obs.path_bound = obs.format.is_some()
+                    || context.native_finding
+                        == Some(dynamic_reason::NativeFinding::ExpectedDirectory)
                     || resource_report(&messages, resource, |message| {
                         message.to_ascii_lowercase().ends_with("is a directory")
                             || dynamic_reason::has_literal(message, "EISDIR")
@@ -239,7 +299,21 @@ impl<'a> Observer<'a> {
                         || dynamic_reason::has_literal(message, "EACCES")
                 });
                 obs.path_bound = access.is_some();
-                obs.access = access.as_deref().and_then(access_mode);
+                obs.access = access.as_deref().and_then(access_mode).or_else(|| {
+                    if access.is_some()
+                        && knowledge
+                            .and_then(|known| {
+                                crate::diagnosis::repair_local::documented_utility_input(
+                                    context, resource, known,
+                                )
+                            })
+                            .is_some()
+                    {
+                        Some(libc::R_OK)
+                    } else {
+                        None
+                    }
+                });
             }
             ErrorCategory::ResourceConflict => {
                 obs.path_bound = resource_report(&messages, resource, |message| {
@@ -249,14 +323,11 @@ impl<'a> Observer<'a> {
                 .is_some();
             }
             ErrorCategory::ConfigurationInvalid => {
-                obs.json_config_bound = resource_report(&messages, resource, |message| {
-                    let lower = message.to_ascii_lowercase();
-                    dynamic_reason::has_literal(&lower, "json")
-                        && (lower.contains("configuration") || lower.contains("config file"))
-                        && ["parse", "syntax", "malformed", "invalid json"]
-                            .iter()
-                            .any(|marker| lower.contains(marker))
-                })
+                obs.json_config_bound = resource_report(
+                    &messages,
+                    resource,
+                    crate::diagnosis::repair_local::json_config_error,
+                )
                 .is_some();
                 obs.path_bound = obs.json_config_bound;
             }
@@ -279,6 +350,24 @@ impl<'a> Observer<'a> {
         self.category
     }
 
+    pub(super) fn has_verified_runtime(&self) -> bool {
+        self.runtime.is_some_and(|data| data.repair.is_some())
+    }
+
+    pub(super) fn expects_directory(&self) -> bool {
+        self.finding == Some(dynamic_reason::NativeFinding::ExpectedDirectory)
+    }
+
+    pub(super) fn endpoint_failure(&self) -> Option<Outcome> {
+        use dynamic_reason::NativeFinding;
+        match self.finding {
+            Some(NativeFinding::EndpointRefused) => Some(Outcome::EndpointRefused),
+            Some(NativeFinding::EndpointNameUnresolved) => Some(Outcome::EndpointNameUnresolved),
+            Some(NativeFinding::EndpointTimedOut) => Some(Outcome::EndpointTimedOut),
+            _ => None,
+        }
+    }
+
     pub(super) fn resource(&self) -> Option<&'a str> {
         self.resource
     }
@@ -297,6 +386,13 @@ impl<'a> Observer<'a> {
             Check::EffectivePermissions => self.access.is_some(),
             Check::StorageAvailability => self.storage_bound,
             Check::JsonConfigurationSyntax => self.json_config_bound,
+            Check::DependencyAvailability => self.runtime.is_some(),
+            Check::EnvironmentCompatibility => self.has_verified_runtime(),
+            Check::ServiceAvailability => {
+                self.finding == Some(dynamic_reason::NativeFinding::ServiceUnitMissing)
+            }
+            Check::PortAvailability => self.endpoint_failure().is_some(),
+            Check::RequiredVersion => self.version_comparison.is_some(),
             Check::ExecutableResolution => self.knowledge.is_some(),
             Check::PackageOwnership | Check::PackageInstallation => {
                 self.knowledge.is_some_and(|known| known.package.is_some())
@@ -312,6 +408,37 @@ impl<'a> Observer<'a> {
                 Authority::CapturedInvocation,
                 Outcome::InvocationRejected,
                 None,
+            ),
+            Check::ServiceAvailability => (
+                Authority::CapturedInvocation,
+                Outcome::ServiceUnitMissing,
+                None,
+            ),
+            Check::PortAvailability => (
+                Authority::CapturedInvocation,
+                self.endpoint_failure().unwrap_or(Outcome::Unavailable),
+                None,
+            ),
+            Check::RequiredVersion => {
+                let (result, evidence) = self
+                    .version_comparison
+                    .as_ref()
+                    .map_or((Outcome::Unavailable, None), |(outcome, text)| {
+                        (*outcome, Some(text.clone()))
+                    });
+                (Authority::InstalledCommandMetadata, result, evidence)
+            }
+            Check::DependencyAvailability => (
+                Authority::CapturedInvocation,
+                Outcome::ModuleNotVisible,
+                self.runtime.map(|data| data.module.clone()),
+            ),
+            Check::EnvironmentCompatibility => (
+                Authority::ScopedFilesystem,
+                Outcome::CompatibleProjectInterpreter,
+                self.runtime
+                    .and_then(|data| data.repair.as_ref())
+                    .map(|repair| repair.interpreter.clone()),
             ),
             Check::ExecutableResolution => (
                 Authority::InstalledCommandMetadata,

@@ -4,18 +4,20 @@ use serde::Serialize;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub(super) enum Cause {
+pub(in crate::diagnosis) enum Cause {
     InvocationRejected,
     MissingEntry,
     MissingParent,
     NonDirectoryComponent,
     UnexpectedDirectory,
+    UnexpectedFile,
     IncompatibleFormat,
     InvalidContent,
     TargetAccessDenied,
     DirectoryTraversalDenied,
     AccessPolicyOrRuntimeIdentity,
     MissingDependency,
+    DependencyNotVisible,
     DependencyOutsideRuntime,
     UnsupportedVersion,
     RuntimeMismatch,
@@ -41,12 +43,14 @@ impl Cause {
             Self::MissingParent => "A parent directory of the referenced entry is absent.",
             Self::NonDirectoryComponent => "A component of the referenced path is an existing entry that cannot be traversed as a directory.",
             Self::UnexpectedDirectory => "The referenced operand resolves to a directory where the command expected another resource type.",
+            Self::UnexpectedFile => "The native command requires a directory, but the scoped operand resolves to a regular file.",
             Self::IncompatibleFormat => "The input header identifies a different format from the one named by the failing command.",
             Self::InvalidContent => "The input may contain invalid or incomplete data.",
             Self::TargetAccessDenied => "The current diagnosis identity is denied the identified access mode on the referenced entry.",
             Self::DirectoryTraversalDenied => "The current diagnosis identity cannot traverse a parent of the referenced entry.",
             Self::AccessPolicyOrRuntimeIdentity => "The original runtime identity, operation, or access policy may differ from the local observation.",
             Self::MissingDependency => "A required executable, module, or library may be missing.",
+            Self::DependencyNotVisible => "The named dependency was not visible in the interpreter that ran the invocation.",
             Self::DependencyOutsideRuntime => "A dependency may exist outside the runtime used for the invocation.",
             Self::UnsupportedVersion => "An installed version may fall outside the supported range.",
             Self::RuntimeMismatch => "The runtime or process environment may differ from the operation's requirements.",
@@ -170,6 +174,7 @@ enum Expect {
     FormatMismatch,
     NoBlocks,
     NoInodes,
+    EndpointFailure,
     ContextOnly,
 }
 
@@ -178,6 +183,12 @@ impl Expect {
         match (self, actual) {
             (_, Outcome::Unavailable | Outcome::ScopeRejected) => None,
             (Self::ContextOnly, _) => Some(true),
+            (Self::EndpointFailure, observed) => Some(matches!(
+                observed,
+                Outcome::EndpointRefused
+                    | Outcome::EndpointNameUnresolved
+                    | Outcome::EndpointTimedOut
+            )),
             (Self::Is(Outcome::Absent | Outcome::Traversable), Outcome::TraversalDenied) => None,
             (Self::Is(_), Outcome::Absent | Outcome::NonDirectoryComponent)
                 if matches!(
@@ -238,6 +249,7 @@ pub(super) fn plan(category: ErrorCategory, observer: &Observer<'_>) -> Vec<Hypo
             Hypothesis::new(MissingParent, &[(FilesystemExistence, Is(Outcome::Absent)), (DirectoryTraversal, Is(Outcome::Absent))], PATH, &[CorrectResourceReference]),
             Hypothesis::new(NonDirectoryComponent, &[(FilesystemExistence, Is(Outcome::NonDirectoryComponent))], PATH, &[CorrectResourceReference]),
         ],
+        ErrorCategory::InvalidInput if observer.expects_directory() => vec![Hypothesis::new(UnexpectedFile, &[(ResourceType, Is(Outcome::RegularFile))], PATH, &[CorrectResourceReference])],
         ErrorCategory::InvalidInput => {
             let mut candidates = vec![
                 Hypothesis::new(UnexpectedDirectory, &[(ResourceType, Is(Outcome::Directory))], PATH, &[CorrectResourceReference]),
@@ -253,12 +265,18 @@ pub(super) fn plan(category: ErrorCategory, observer: &Observer<'_>) -> Vec<Hypo
             Hypothesis::new(DirectoryTraversalDenied, &[(DirectoryTraversal, Is(Outcome::TraversalDenied))], ACCESS, &[CorrectPermission]),
             Hypothesis::new(AccessPolicyOrRuntimeIdentity, &[(EnvironmentCompatibility, ContextOnly)], ACCESS, &[CorrectEnvironment]),
         ],
+        ErrorCategory::DependencyUnavailable if observer.has_verified_runtime() => vec![
+            Hypothesis::new(DependencyOutsideRuntime, &[(DependencyAvailability, Is(Outcome::ModuleNotVisible)), (EnvironmentCompatibility, Is(Outcome::CompatibleProjectInterpreter))], RUNTIME, &[CorrectEnvironment]),
+        ],
+        ErrorCategory::DependencyUnavailable if observer.can_attempt(DependencyAvailability) => vec![
+            Hypothesis::new(DependencyNotVisible, &[(DependencyAvailability, Is(Outcome::ModuleNotVisible))], RUNTIME, &[ResolveDependency, CorrectEnvironment]),
+        ],
         ErrorCategory::DependencyUnavailable => vec![
             Hypothesis::new(MissingDependency, &[(ExecutableResolution, ContextOnly), (DependencyAvailability, ContextOnly)], RUNTIME, &[ResolveDependency]),
             Hypothesis::new(DependencyOutsideRuntime, &[(ExecutableResolution, ContextOnly), (EnvironmentCompatibility, ContextOnly)], RUNTIME, &[CorrectEnvironment]),
         ],
         ErrorCategory::VersionIncompatible => vec![
-            Hypothesis::new(UnsupportedVersion, &[(InstalledVersion, ContextOnly), (DependencyAvailability, ContextOnly)], RUNTIME, &[SelectCompatibleVersion]),
+            Hypothesis::new(UnsupportedVersion, &[(RequiredVersion, Is(Outcome::BelowMinimumVersion))], RUNTIME, &[SelectCompatibleVersion]),
             Hypothesis::new(RuntimeMismatch, &[(InstalledVersion, ContextOnly), (EnvironmentCompatibility, ContextOnly)], RUNTIME, &[CorrectEnvironment]),
         ],
         ErrorCategory::PackageConflict => vec![
@@ -273,6 +291,12 @@ pub(super) fn plan(category: ErrorCategory, observer: &Observer<'_>) -> Vec<Hypo
         ErrorCategory::MissingEnvironment => vec![
             Hypothesis::new(RuntimeMismatch, &[(EnvironmentCompatibility, ContextOnly)], RUNTIME, &[CorrectEnvironment]),
             Hypothesis::new(IncorrectConfigurationSelected, &[(ConfigurationValidity, ContextOnly)], CONFIG, &[CorrectConfiguration]),
+        ],
+        ErrorCategory::ServiceUnavailable if observer.can_attempt(ServiceAvailability) => vec![
+            Hypothesis::new(ServiceUnavailable, &[(ServiceAvailability, Is(Outcome::ServiceUnitMissing))], SERVICE, &[ResolveServiceOrConnection]),
+        ],
+        ErrorCategory::NetworkFailure if observer.endpoint_failure().is_some() => vec![
+            Hypothesis::new(ConnectionFailure, &[(PortAvailability, EndpointFailure)], SERVICE, &[ResolveServiceOrConnection]),
         ],
         ErrorCategory::ServiceUnavailable | ErrorCategory::NetworkFailure => vec![
             Hypothesis::new(ServiceUnavailable, &[(ServiceAvailability, ContextOnly)], SERVICE, &[ResolveServiceOrConnection]),

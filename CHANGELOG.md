@@ -1,5 +1,12 @@
 # Changelog
 
+## Debian 0.2.0~rc.1-11
+
+- Bind source operands in documented read-only coreutils modes and verify unique scoped filename corrections, including extension typos.
+- Preserve numeric values when correcting documented long-option spelling and distinguish native argument, configuration, runtime and endpoint failures.
+- Verify narrow owner-only permission changes and compatible existing Python environments before offering manual repairs.
+- Show applicable read-only guidance from authorized documentation and retain the public research fallback when local evidence is insufficient.
+
 ## Debian 0.2.0~rc.1-10
 
 - Test competing failure hypotheses with a bounded read-only investigation. Structured diagnostics include the observations, stop condition and missing evidence.

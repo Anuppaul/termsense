@@ -206,6 +206,7 @@ pub(super) fn refined_query(query: &str) -> Option<&'static str> {
 /// Route a dynamic diagnosis only through an existing authorized fixed query.
 /// Families without one can use separately granted official documentation.
 pub(super) fn repair_route(
+    executable: &str,
     category: super::dynamic_reason::ErrorCategory,
     stderr: &str,
 ) -> Option<(&'static str, &'static str)> {
@@ -224,7 +225,10 @@ pub(super) fn repair_route(
         ServiceUnavailable if message.contains("unit ") && message.contains("not found") => {
             "systemd.unit_missing"
         }
-        _ => return None,
+        ServiceUnavailable if message.contains("connect to the daemon") => {
+            "docker.daemon_unavailable"
+        }
+        _ => return query_for_unknown(executable, stderr).map(|query| (query, "unclassified")),
     };
     query_for_issue("", issue).map(|query| (query, issue))
 }

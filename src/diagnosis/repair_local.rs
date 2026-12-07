@@ -268,6 +268,15 @@ pub(super) fn missing_path_message(message: &str) -> bool {
     }) || dynamic_reason::has_literal(message, "ENOENT")
 }
 
+pub(super) fn json_config_error(message: &str) -> bool {
+    let lower = message.to_ascii_lowercase();
+    dynamic_reason::has_literal(&lower, "json")
+        && (lower.contains("configuration") || lower.contains("config file"))
+        && ["parse", "syntax", "malformed", "invalid json"]
+            .iter()
+            .any(|marker| lower.contains(marker))
+}
+
 pub(super) fn mutating_words(text: &str) -> bool {
     let lower = text.to_ascii_lowercase();
     [
@@ -311,6 +320,170 @@ pub(super) struct Operand {
     documented_input: bool,
 }
 
+// Documented source-only modes shared by the packaged GNU and Rust coreutils.
+// An unknown mode, alternate input source, or output option stays unresolved.
+pub(super) fn utility_input_contract(
+    knowledge: &CommandKnowledge,
+) -> Option<(&'static [&'static str], &'static [&'static str])> {
+    let package = knowledge.package.as_deref()?.split(':').next()?;
+    if !matches!(
+        package,
+        "coreutils" | "rust-coreutils" | "coreutils-from-uutils"
+    ) || knowledge.version.is_none()
+    {
+        return None;
+    }
+    Some(match knowledge.executable.file_name()?.to_str()? {
+        "cat" => (&["-A", "-b", "-e", "-E", "-n", "-s", "-t", "-T", "-v"], &[]),
+        "head" | "tail" => (
+            &[
+                "-q",
+                "--quiet",
+                "-v",
+                "--verbose",
+                "-z",
+                "--zero-terminated",
+            ],
+            &["-c", "--bytes", "-n", "--lines"],
+        ),
+        "wc" => (
+            &[
+                "-c",
+                "--bytes",
+                "-m",
+                "--chars",
+                "-l",
+                "--lines",
+                "-L",
+                "--max-line-length",
+                "-w",
+                "--words",
+            ],
+            &[],
+        ),
+        "tac" => (&["-b", "--before"], &["-s", "--separator"]),
+        "od" => (
+            &["-v", "--output-duplicates"],
+            &[
+                "-A",
+                "--address-radix",
+                "-j",
+                "--skip-bytes",
+                "-N",
+                "--read-bytes",
+                "-t",
+                "--format",
+            ],
+        ),
+        "fold" => (&["-b", "--bytes", "-s", "--spaces"], &["-w", "--width"]),
+        "shuf" => (
+            &["-r", "--repeat", "-z", "--zero-terminated"],
+            &["-n", "--head-count"],
+        ),
+        "nl" => (
+            &["-p", "--no-renumber"],
+            &[
+                "-b",
+                "--body-numbering",
+                "-i",
+                "--line-increment",
+                "-n",
+                "--number-format",
+                "-s",
+                "--number-separator",
+                "-v",
+                "--starting-line-number",
+                "-w",
+                "--number-width",
+            ],
+        ),
+        "expand" | "unexpand" => (&["-i", "--initial"], &["-t", "--tabs"]),
+        "paste" => (
+            &["-s", "--serial", "-z", "--zero-terminated"],
+            &["-d", "--delimiters"],
+        ),
+        "cut" => (
+            &["-s", "--only-delimited", "--complement"],
+            &[
+                "-b",
+                "--bytes",
+                "-c",
+                "--characters",
+                "-d",
+                "--delimiter",
+                "-f",
+                "--fields",
+            ],
+        ),
+        "md5sum" | "sha1sum" | "sha224sum" | "sha256sum" | "sha384sum" | "sha512sum" | "b2sum" => {
+            (&["-b", "--binary", "-t", "--text", "-z", "--zero"], &[])
+        }
+        _ => return None,
+    })
+}
+
+fn utility_input_argument(
+    context: &ErrorContext,
+    resource: &str,
+    knowledge: &CommandKnowledge,
+) -> Option<Operand> {
+    let (switches, valued) = utility_input_contract(knowledge)?;
+    let mut arguments = context.argv.iter().enumerate();
+    let mut options = true;
+    let mut operand = None;
+    while let Some((index, word)) = arguments.next() {
+        if options && word == "--" {
+            options = false;
+        } else if options && word.starts_with('-') && word != "-" {
+            if switches.contains(&word.as_str()) {
+                continue;
+            }
+            if valued.contains(&word.as_str()) {
+                let (_, value) = arguments.next()?;
+                if value == "--" || value == resource {
+                    return None;
+                }
+            } else if !valued.iter().any(|option| {
+                word.strip_prefix(option).is_some_and(|suffix| {
+                    if option.starts_with("--") {
+                        suffix
+                            .strip_prefix('=')
+                            .is_some_and(|value| !value.is_empty())
+                    } else {
+                        !suffix.is_empty()
+                    }
+                })
+            }) {
+                return None;
+            }
+        } else if word == resource {
+            operand = Some(Operand {
+                index,
+                documented_input: true,
+            });
+        }
+    }
+    operand
+}
+
+pub(super) fn documented_utility_input(
+    context: &ErrorContext,
+    resource: &str,
+    knowledge: &CommandKnowledge,
+) -> Option<()> {
+    utility_input_argument(context, resource, knowledge).map(|_| ())
+}
+
+pub(super) fn utility_documentation(knowledge: &CommandKnowledge) -> &'static str {
+    if knowledge.package.as_deref().is_some_and(|package| {
+        package.starts_with("rust-coreutils") || package.starts_with("coreutils-from-uutils")
+    }) {
+        "https://github.com/uutils/coreutils"
+    } else {
+        "https://www.gnu.org/software/coreutils/manual/html_node/index.html"
+    }
+}
+
 pub(super) fn input_operand(
     context: &ErrorContext,
     resource: &str,
@@ -319,6 +492,11 @@ pub(super) fn input_operand(
     if context.argv.len() > 64 || context.argv.iter().filter(|word| *word == resource).count() != 1
     {
         return None;
+    }
+    if let Some(operand) =
+        knowledge.and_then(|known| utility_input_argument(context, resource, known))
+    {
+        return Some(operand);
     }
     let mut options = true;
     let mut positional = 0;
@@ -388,7 +566,20 @@ pub(super) fn input_operand(
 
 fn similar_input(original: &Path, candidate: &Path) -> bool {
     if original.extension() != candidate.extension() {
-        return false;
+        return original.file_stem() == candidate.file_stem()
+            && original.file_stem().is_some_and(|stem| !stem.is_empty())
+            && original
+                .extension()
+                .and_then(|part| part.to_str())
+                .zip(candidate.extension().and_then(|part| part.to_str()))
+                .is_some_and(|(left, right)| {
+                    left.len() >= 2
+                        && right.len() >= 2
+                        && left.is_ascii()
+                        && right.is_ascii()
+                        && (left.eq_ignore_ascii_case(right)
+                            || dynamic_reason::one_edit(left, right))
+                });
     }
     let Some((original, candidate)) = original
         .file_stem()
@@ -612,7 +803,16 @@ fn missing_input(
         &replacement,
     );
     if !explicitly_reads(message) {
-        if let Some(manual) = knowledge.and_then(|knowledge| knowledge.documentation.first()) {
+        if let Some(known) =
+            knowledge.filter(|known| utility_input_argument(context, resource, known).is_some())
+        {
+            local_evidence(
+                report,
+                RepairSourceKind::InstalledSynopsis,
+                utility_documentation(known),
+            );
+        } else if let Some(manual) = knowledge.and_then(|knowledge| knowledge.documentation.first())
+        {
             local_evidence(
                 report,
                 RepairSourceKind::InstalledSynopsis,
@@ -701,13 +901,50 @@ fn format_alternative(scoped: &ScopedPath, resource: &str, required: FileFormat)
         .then(|| replacement.to_owned())
 }
 
+fn unnamed_missing_input<'a>(
+    context: &'a ErrorContext,
+    messages: &[&str],
+    knowledge: Option<&CommandKnowledge>,
+    scope: Option<&Path>,
+) -> Option<&'a str> {
+    let knowledge = knowledge?;
+    let root = scope?;
+    if context.resource.is_some()
+        || context.category != ErrorCategory::MissingResource
+        || !(1..=8).contains(&context.argv.len())
+        || messages != ["No such file or directory"]
+    {
+        return None;
+    }
+    // With no operand named in stderr, all supplied arguments must be known
+    // read inputs. One and only one can be absent from the authorized scope.
+    let mut missing = None;
+    for argument in &context.argv {
+        if !safe_resource(argument)
+            || documented_utility_input(context, argument, knowledge).is_none()
+        {
+            return None;
+        }
+        let candidate = ScopedPath::open(root, Path::new(argument)).ok()?;
+        match candidate.metadata() {
+            Ok(meta) if meta.is_file() => {}
+            Err(ObservationError::Missing) if missing.is_none() => {
+                missing = Some(argument.as_str())
+            }
+            _ => return None,
+        }
+    }
+    missing
+}
+
 pub(super) fn assess(
     context: &ErrorContext,
     stderr: &str,
     knowledge: Option<&CommandKnowledge>,
     observation_root: Option<&Path>,
 ) -> Option<RepairReport> {
-    if !(1..128).contains(&context.status)
+    if (!(1..128).contains(&context.status)
+        && !(context.status == 128 && context.native_finding.is_some()))
         || matches!(
             context.category,
             ErrorCategory::Success
@@ -753,8 +990,12 @@ pub(super) fn assess(
     } else {
         context.category
     };
-    let resource = resource.or(format_resource);
-    let (kind, instruction) = diagnostic(category);
+    let unnamed = unnamed_missing_input(context, &messages, knowledge, observation_root);
+    let resource = resource.or(format_resource).or(unnamed);
+    let (kind, default_instruction) = diagnostic(category);
+    let instruction = context
+        .native_finding
+        .map_or(default_instruction, |finding| finding.next_check());
     let mut report = RepairReport {
         category,
         observed_failure: ObservedFailure {
@@ -826,7 +1067,10 @@ pub(super) fn assess(
         return Some(report);
     };
     let missing = (category == ErrorCategory::MissingResource)
-        .then(|| resource_report(&messages, resource, missing_path_message))
+        .then(|| {
+            resource_report(&messages, resource, missing_path_message)
+                .or_else(|| unnamed.map(|_| messages[0].to_owned()))
+        })
         .flatten();
     let required = (category == ErrorCategory::InvalidInput)
         .then(|| {
@@ -927,6 +1171,53 @@ mod tests {
         fn drop(&mut self) {
             fs::remove_dir_all(&self.0).unwrap();
         }
+    }
+
+    #[test]
+    fn packaged_utility_can_bind_only_documented_read_only_operand_modes() {
+        let workspace = Workspace::new();
+        let resource = workspace.0.join("samples.txtt");
+        fs::write(resource.with_file_name("samples.txt"), b"first\n").unwrap();
+        let resource = resource.to_str().unwrap();
+        let mut knowledge = CommandKnowledge::identity("wc", "/usr/bin/wc".into());
+        knowledge.package = Some("coreutils:amd64".into());
+        knowledge.version = Some("9.1-1".into());
+        let stderr = format!("wc: {resource}: No such file or directory");
+        for (argv, expected) in [
+            (vec!["-l", resource], true),
+            (vec!["--files0-from", resource], false),
+            (vec!["--bogus", resource], false),
+        ] {
+            let context = analyze(
+                "wc",
+                &argv.into_iter().map(str::to_owned).collect::<Vec<_>>(),
+                &stderr,
+                1,
+                None,
+                None,
+            );
+            let report = assess(&context, &stderr, Some(&knowledge), Some(&workspace.0)).unwrap();
+            assert_eq!(report.manual_repair.is_some(), expected);
+        }
+    }
+
+    #[test]
+    fn considers_a_unique_one_edit_filename_including_its_extension() {
+        let workspace = Workspace::new();
+        let input = workspace.0.join("inventory.csv");
+        fs::write(&input, b"inventory\n").unwrap();
+        let report = workspace.observe(
+            "inventory.cvs",
+            "No such file or directory",
+            Some(&workspace.0),
+        );
+        assert!(
+            matches!(report.manual_repair, Some(ManualRepair::UseExistingInput { replacement, .. }) if Path::new(&replacement) == input)
+        );
+        assert!(!similar_input(
+            Path::new("inventory.csv"),
+            Path::new("inventory.pdf")
+        ));
     }
 
     #[test]

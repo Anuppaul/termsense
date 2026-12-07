@@ -39,6 +39,7 @@ impl Workspace {
             authorized.then_some(self.0.as_path()),
             Instant::now() + Duration::from_secs(1),
             budget,
+            None,
         )
     }
 }
@@ -130,6 +131,7 @@ fn repeated_native_diagnostics_do_not_supply_independent_support() {
         None,
         None,
         Instant::now() + Duration::from_secs(1),
+        None,
     );
     assert_eq!(report.supported_cause(), None);
     assert!(report
@@ -178,6 +180,7 @@ fn an_expired_deadline_prevents_filesystem_observation() {
         None,
         Some(root.0.as_path()),
         Instant::now(),
+        None,
     );
     assert_eq!(report.stop_reason, StopReason::Deadline);
     assert!(report.trace.is_empty());

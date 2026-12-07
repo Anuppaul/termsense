@@ -347,7 +347,7 @@ pub(super) struct CommandKnowledge {
 }
 
 impl CommandKnowledge {
-    fn identity(requested: &str, executable: PathBuf) -> Self {
+    pub(super) fn identity(requested: &str, executable: PathBuf) -> Self {
         Self {
             requested: requested.to_owned(),
             executable,

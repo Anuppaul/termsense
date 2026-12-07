@@ -107,7 +107,11 @@ fn bounded_path(path: &Path) -> bool {
         })
 }
 
-fn local_relative(root: &Path, operand: &Path) -> Result<PathBuf, ObservationError> {
+fn local_relative(
+    root: &Path,
+    operand: &Path,
+    allow_project_venv: bool,
+) -> Result<PathBuf, ObservationError> {
     if !root.is_absolute()
         || root == Path::new("/")
         || !bounded_path(root)
@@ -127,7 +131,10 @@ fn local_relative(root: &Path, operand: &Path) -> Result<PathBuf, ObservationErr
         .ok_or(ObservationError::Unauthorized)?;
     if relative
         .components()
-        .any(|part| !matches!(part, Component::Normal(name) if !name.as_bytes().starts_with(b".")))
+        .enumerate()
+        .any(|(index, part)| {
+            !matches!(part, Component::Normal(name) if !name.as_bytes().starts_with(b".") || (allow_project_venv && index == 0 && name == ".venv"))
+        })
     {
         return Err(ObservationError::Unauthorized);
     }
@@ -144,7 +151,22 @@ impl ScopedPath {
         root: &Path,
         operand: &Path,
     ) -> Result<Self, ObservationError> {
-        let relative = local_relative(root, operand)?;
+        Self::open_with_scope(root, operand, false)
+    }
+
+    pub(in crate::diagnosis) fn open_python_project(
+        root: &Path,
+        operand: &Path,
+    ) -> Result<Self, ObservationError> {
+        Self::open_with_scope(root, operand, true)
+    }
+
+    fn open_with_scope(
+        root: &Path,
+        operand: &Path,
+        allow_project_venv: bool,
+    ) -> Result<Self, ObservationError> {
+        let relative = local_relative(root, operand, allow_project_venv)?;
         let root = open(libc::AT_FDCWD, root, DIR_FLAGS, libc::RESOLVE_NO_SYMLINKS)
             .map_err(|_| ObservationError::Unauthorized)?;
         if !local_filesystem(&root) {
@@ -264,16 +286,24 @@ impl ScopedPath {
     }
 
     pub(in crate::diagnosis) fn read_header(&self) -> Result<([u8; 512], usize), ObservationError> {
-        self.read_prefix(false)
+        self.read_prefix::<512>(false)
     }
 
     pub(in crate::diagnosis) fn read_small_file(
         &self,
     ) -> Result<([u8; 512], usize), ObservationError> {
-        self.read_prefix(true)
+        self.read_prefix::<512>(true)
     }
 
-    fn read_prefix(&self, require_complete: bool) -> Result<([u8; 512], usize), ObservationError> {
+    pub(in crate::diagnosis) fn read_project_metadata(&self) -> Result<String, ObservationError> {
+        let (bytes, length) = self.read_prefix::<16384>(true)?;
+        String::from_utf8(bytes[..length].to_vec()).map_err(|_| ObservationError::Unavailable)
+    }
+
+    fn read_prefix<const N: usize>(
+        &self,
+        require_complete: bool,
+    ) -> Result<([u8; N], usize), ObservationError> {
         let pinned = self.entry()?;
         let before = pinned.metadata()?;
         // SAFETY: geteuid takes no arguments and has no memory effects.
@@ -297,7 +327,7 @@ impl ScopedPath {
         if !same_file(&before, &file.metadata()?) {
             return Err(ObservationError::Unavailable);
         }
-        let mut bytes = [0; 512];
+        let mut bytes = [0; N];
         if require_complete && before.len() >= bytes.len() as u64 {
             return Err(ObservationError::Unavailable);
         }
@@ -310,6 +340,67 @@ impl ScopedPath {
             return Err(ObservationError::Unavailable);
         }
         Ok((bytes, length))
+    }
+
+    pub(in crate::diagnosis) fn directory_names(&self) -> Result<Vec<String>, ObservationError> {
+        let parent = self.entry()?;
+        let before = parent.metadata()?;
+        let mut entries = Directory::open(&parent)?;
+        let mut names = Vec::new();
+        while let Some(name) = entries.next()? {
+            if matches!(name.to_bytes(), b"." | b"..") {
+                continue;
+            }
+            if names.len() == MAX_DIRECTORY_ENTRIES {
+                return Err(ObservationError::Unavailable);
+            }
+            names.push(
+                name.to_str()
+                    .map_err(|_| ObservationError::Unavailable)?
+                    .to_owned(),
+            );
+        }
+        if !unchanged(&before, &self.metadata()?) {
+            return Err(ObservationError::Unavailable);
+        }
+        Ok(names)
+    }
+
+    pub(in crate::diagnosis) fn link_target(&self) -> Result<PathBuf, ObservationError> {
+        let link = open(
+            self.root.as_raw_fd(),
+            &self.relative,
+            PATH_FLAGS | libc::O_NOFOLLOW,
+            STRICT,
+        )?;
+        let before = link.metadata()?;
+        if !before.is_symlink() || before.nlink() != 1 {
+            return Err(ObservationError::Unavailable);
+        }
+        let mut bytes = [0; 512];
+        // SAFETY: an empty name reads the pinned symlink opened with O_PATH and
+        // O_NOFOLLOW, and bytes is a live buffer of the supplied length.
+        let length = unsafe {
+            libc::readlinkat(
+                link.as_raw_fd(),
+                c"".as_ptr(),
+                bytes.as_mut_ptr().cast(),
+                bytes.len(),
+            )
+        };
+        let current = open(
+            self.root.as_raw_fd(),
+            &self.relative,
+            PATH_FLAGS | libc::O_NOFOLLOW,
+            STRICT,
+        )?;
+        if !(1..bytes.len() as isize).contains(&length) || !unchanged(&before, &current.metadata()?)
+        {
+            return Err(ObservationError::Unavailable);
+        }
+        Ok(PathBuf::from(std::ffi::OsStr::from_bytes(
+            &bytes[..length as usize],
+        )))
     }
 
     pub(super) fn capacity(&self) -> Result<(u64, u64), ObservationError> {

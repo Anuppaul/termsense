@@ -4,9 +4,11 @@ mod checks;
 mod hypotheses;
 
 use self::checks::{Check, Observation, Observer, Outcome};
+pub(super) use self::hypotheses::Cause;
 use self::hypotheses::{plan, Confidence, Hypothesis};
 use super::dynamic_knowledge::CommandKnowledge;
 use super::dynamic_reason::{ErrorCategory, ErrorContext};
+use super::runtime_evidence::RuntimeEvidence;
 use crate::diagnosis::evidence_text;
 use serde::Serialize;
 use std::path::Path;
@@ -28,6 +30,17 @@ pub(super) struct InvestigationReport {
 }
 
 impl InvestigationReport {
+    pub(super) fn uniquely_supports(&self, expected: Cause) -> bool {
+        let mut supported = self
+            .hypotheses
+            .iter()
+            .filter(|hypothesis| hypothesis.confidence == Confidence::Supported);
+        supported
+            .next()
+            .is_some_and(|hypothesis| hypothesis.cause == expected)
+            && supported.next().is_none()
+    }
+
     pub(super) fn supported_cause(&self) -> Option<&'static str> {
         let mut supported = self
             .hypotheses
@@ -73,6 +86,7 @@ pub(super) fn investigate(
     knowledge: Option<&CommandKnowledge>,
     observation_root: Option<&Path>,
     deadline: Instant,
+    runtime: Option<&RuntimeEvidence>,
 ) -> InvestigationReport {
     run(
         context,
@@ -81,6 +95,7 @@ pub(super) fn investigate(
         observation_root,
         deadline,
         MAX_OBSERVATIONS,
+        runtime,
     )
 }
 
@@ -91,8 +106,9 @@ fn run(
     observation_root: Option<&Path>,
     deadline: Instant,
     budget: usize,
+    runtime: Option<&RuntimeEvidence>,
 ) -> InvestigationReport {
-    let mut observer = Observer::new(context, stderr, knowledge, observation_root);
+    let mut observer = Observer::new(context, stderr, knowledge, observation_root, runtime);
     let category = observer.category();
     let mut report = InvestigationReport {
         category,

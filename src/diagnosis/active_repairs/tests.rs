@@ -51,6 +51,29 @@ fn copy_failure(input: &Path, output: &Path) -> (ErrorContext, String, CommandKn
 }
 
 #[test]
+fn reports_an_exact_json_syntax_repair_without_editing_the_file() {
+    let work = Scratch::new();
+    let config = work.0.join("settings.json");
+    let original = b"{\n  \"label\": \"keep this ,}\",\n}\n";
+    fs::write(&config, original).unwrap();
+    let path = config.to_str().unwrap();
+    let stderr = format!("config-reader: failed to parse JSON configuration {path}: invalid JSON");
+    let context = dynamic_reason::analyze("config-reader", &[path.into()], &stderr, 1, None, None);
+    let mut knowledge =
+        CommandKnowledge::identity("config-reader", "/usr/bin/config-reader".into());
+    knowledge.package = Some("config-reader".into());
+    knowledge.version = Some("1.0".into());
+    assert!(for_failure(&context, &stderr, Some(&knowledge), None).is_none());
+    let action = for_failure(&context, &stderr, Some(&knowledge), Some(&work.0)).unwrap();
+    let serialized = serde_json::to_value(action).unwrap();
+    assert_eq!(serialized["kind"], "remove_json_trailing_comma");
+    assert_eq!(serialized["line"], 2);
+    assert_eq!(fs::read(&config).unwrap(), original);
+    fs::write(&config, b"{\"label\": [1,],}").unwrap();
+    assert!(for_failure(&context, &stderr, Some(&knowledge), Some(&work.0)).is_none());
+}
+
+#[test]
 fn recommends_creating_only_the_confirmed_missing_output_parent() {
     let work = Scratch::new();
     let input = work.0.join("source");

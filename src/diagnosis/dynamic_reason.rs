@@ -32,6 +32,78 @@ pub(super) enum ErrorCategory {
     Unknown,
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum NativeFinding {
+    NumericArgument,
+    TextEncoding,
+    ObjectHeader,
+    InputShape,
+    XmlSyntax,
+    EnvironmentKey,
+    CompilerHeader,
+    NumericConfiguration,
+    ChildExecutable,
+    ExpectedDirectory,
+    ServiceUnitMissing,
+    EndpointRefused,
+    EndpointNameUnresolved,
+    EndpointTimedOut,
+}
+
+impl NativeFinding {
+    fn category(self) -> ErrorCategory {
+        match self {
+            Self::EnvironmentKey => ErrorCategory::MissingEnvironment,
+            Self::ChildExecutable | Self::CompilerHeader => ErrorCategory::DependencyUnavailable,
+            Self::NumericConfiguration => ErrorCategory::ConfigurationInvalid,
+            Self::ServiceUnitMissing => ErrorCategory::ServiceUnavailable,
+            Self::EndpointRefused | Self::EndpointNameUnresolved | Self::EndpointTimedOut => {
+                ErrorCategory::NetworkFailure
+            }
+            _ => ErrorCategory::InvalidInput,
+        }
+    }
+
+    pub(super) fn description(self) -> &'static str {
+        match self {
+            Self::NumericArgument => "The command rejected the numeric argument in this invocation.",
+            Self::TextEncoding => "The converter rejected an input sequence for the selected encoding.",
+            Self::ObjectHeader => "The object reader could not read the input file header.",
+            Self::InputShape => "The selected operation cannot iterate the type in this input.",
+            Self::XmlSyntax => "The XML parser rejected the input structure at the reported location.",
+            Self::EnvironmentKey => "The invoked Python process tried to read an environment key absent from its environment mapping.",
+            Self::CompilerHeader => "The compiler could not resolve the named header in its include paths.",
+            Self::NumericConfiguration => "Git rejected a configuration value when converting it to a number.",
+            Self::ChildExecutable => "The child shell could not find the executable specified in the invocation.",
+            Self::ExpectedDirectory => "The native operation required a directory at the referenced operand.",
+            Self::ServiceUnitMissing => "The service manager could not find the unit explicitly selected by the invocation.",
+            Self::EndpointRefused => "The client reported that its selected endpoint refused the connection.",
+            Self::EndpointNameUnresolved => "The client could not resolve the host named by the original request.",
+            Self::EndpointTimedOut => "The client's connection attempt to the requested endpoint timed out.",
+        }
+    }
+
+    pub(super) fn next_check(self) -> &'static str {
+        match self {
+            Self::NumericArgument => "Check the reported option's numeric range and confirm the intended count before changing it.",
+            Self::TextEncoding => "Inspect the bytes at the reported position and confirm the source encoding before converting again.",
+            Self::ObjectHeader => "Check whether the object file is complete and was generated for the requested format.",
+            Self::InputShape => "Check the type selected by the expression at the reported input location and confirm the expected schema.",
+            Self::XmlSyntax => "Compare the opening and closing XML elements at the reported line and column against the intended structure.",
+            Self::EnvironmentKey => "Check the project launch configuration for the reported variable name. Confirm the intended value with the project without sharing secrets.",
+            Self::CompilerHeader => "Find the header in the project or dependency manifest, then compare its directory with the include paths for the original invocation.",
+            Self::NumericConfiguration => "Inspect the key in the file reported by Git. Compare its value with the expected numeric setting and units before editing.",
+            Self::ChildExecutable => "Check whether the expected executable is installed and visible on the child shell's PATH. Confirm its provenance before installing anything.",
+            Self::ExpectedDirectory => "Confirm the operand is the intended directory. Preserve any existing non-directory entry.",
+            Self::ServiceUnitMissing => "Compare the requested unit name with installed units for the same user or system manager. Confirm the intended service before taking any action.",
+            Self::EndpointRefused => "Compare the endpoint and port in the original request with the intended service's configured listener and namespace.",
+            Self::EndpointNameUnresolved => "Check the host spelling and the original process's resolver or proxy configuration.",
+            Self::EndpointTimedOut => "Verify the intended endpoint and the route from the original process's network namespace before retrying.",
+        }
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub(super) struct ErrorContext {
     pub(super) executable: String,
@@ -46,6 +118,8 @@ pub(super) struct ErrorContext {
     pub(super) resource: Option<String>,
     pub(super) hypothesis: Option<String>,
     pub(super) missing_evidence: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) native_finding: Option<NativeFinding>,
 }
 
 const MISSING_VERSION: &str = "Installed version";
@@ -154,6 +228,12 @@ fn option_name(value: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
 }
 
+fn option_word_name(word: &str) -> &str {
+    word.split_once('=')
+        .filter(|(name, _)| option_name(name))
+        .map_or(word, |(name, _)| name)
+}
+
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum ArgumentKind {
     Option,
@@ -230,7 +310,7 @@ fn parser_report(message: &str) -> Option<ParserReport<'_>> {
             {
                 Cow::Owned(format!("-{token}"))
             }
-            Flag if option_name(token)
+            Flag if option_name(option_word_name(token))
                 || matches!(token.as_bytes(), [b'-', byte] if byte.is_ascii_alphanumeric()) =>
             {
                 Cow::Borrowed(token)
@@ -537,6 +617,205 @@ fn conventional_exit(program: &str, argv: &[String], stderr: &str, status: i32) 
             .any(|arg| matches!(arg.as_str(), "--quiet" | "--exit-code"))
 }
 
+fn curl_failure(argv: &[String], native: &[&str]) -> Option<NativeFinding> {
+    let mut authorities = argv.iter().filter_map(|arg| {
+        let (scheme, rest) = arg.split_once("://")?;
+        let default = match scheme {
+            "http" => 80,
+            "https" => 443,
+            _ => return None,
+        };
+        let authority = rest.split(['/', '?', '#']).next()?;
+        if authority.is_empty() || authority.contains('@') {
+            return None;
+        }
+        let (host, port) = match authority.rsplit_once(':') {
+            Some((host, port)) => (host, port.parse::<u16>().ok()?),
+            None => (authority, default),
+        };
+        (!host.is_empty()
+            && host
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b".-".contains(&byte)))
+        .then_some((host, port))
+    });
+    let (host, port) = authorities.next()?;
+    if authorities.next().is_some() || native.len() != 1 {
+        return None;
+    }
+    let message = native[0];
+    if message.strip_prefix("(6) Could not resolve host: ") == Some(host) {
+        return Some(NativeFinding::EndpointNameUnresolved);
+    }
+    let named_endpoint = format!("{host} port {port}");
+    if !has_literal(message, &named_endpoint) {
+        return None;
+    }
+    if message.starts_with("(7) Failed to connect to ") && message.ends_with("Connection refused") {
+        Some(NativeFinding::EndpointRefused)
+    } else if message.starts_with("(28) Failed to connect to ")
+        && message
+            .to_ascii_lowercase()
+            .ends_with("connection timed out")
+    {
+        Some(NativeFinding::EndpointTimedOut)
+    } else {
+        None
+    }
+}
+
+fn bound_native_finding(
+    program: &str,
+    argv: &[String],
+    stderr: &str,
+    native: &[&str],
+    status: i32,
+) -> Option<NativeFinding> {
+    use NativeFinding::*;
+    if (!(1..128).contains(&status) && !(status == 128 && program == "git"))
+        || argv.len() > 64
+        || stderr.len() > 32 * 1024
+    {
+        return None;
+    }
+    let reports = |predicate: fn(&str) -> bool| {
+        native
+            .iter()
+            .copied()
+            .filter(|value| predicate(value))
+            .count()
+            == 1
+    };
+    let mentions_operand = |message: &str| {
+        argv.iter()
+            .any(|argument| !argument.starts_with('-') && has_literal(message, argument))
+    };
+    let binds = |predicate: fn(&str) -> bool| {
+        native
+            .iter()
+            .filter(|value| predicate(value) && mentions_operand(value))
+            .count()
+            == 1
+    };
+    match program {
+        "curl" => curl_failure(argv, native),
+        "systemctl"
+            if matches!(argv, [verb, unit] if matches!(verb.as_str(), "status" | "show" | "is-active")
+            && unit.ends_with(".service") && unit.len() <= 128
+            && unit.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"_.@-".contains(&byte))
+            && native.iter().any(|message| message.strip_prefix("Unit ").and_then(|tail| tail.strip_suffix(" could not be found.")) == Some(unit))) =>
+        {
+            Some(ServiceUnitMissing)
+        }
+        "head" | "tail" | "split"
+            if reports(|m| {
+                m.starts_with("invalid number of lines:")
+                    || m.starts_with("invalid number of bytes:")
+            }) =>
+        {
+            Some(NumericArgument)
+        }
+        "fmt" | "fold" | "pr" if reports(|m| m.starts_with("invalid width:")) => {
+            Some(NumericArgument)
+        }
+        "iconv"
+            if reports(|m| m.starts_with("illegal input sequence at position "))
+                && argv.iter().any(|arg| {
+                    matches!(arg.as_str(), "-f" | "--from-code") || arg.starts_with("--from-code=")
+                }) =>
+        {
+            Some(TextEncoding)
+        }
+        "readelf" | "llvm-readelf" if binds(|m| m.ends_with("Failed to read file header")) => {
+            Some(ObjectHeader)
+        }
+        "jq" if binds(|m| m.starts_with("error (at ") && m.contains("): Cannot iterate over ")) => {
+            Some(InputShape)
+        }
+        "git"
+            if argv.first().is_some_and(|arg| arg == "config")
+                && native
+                    .iter()
+                    .filter(|m| {
+                        m.starts_with("fatal: bad numeric config value ") && m.contains(" for ")
+                    })
+                    .count()
+                    == 1 =>
+        {
+            Some(NumericConfiguration)
+        }
+        "rmdir"
+            if binds(|m| {
+                m.starts_with("failed to remove ") && m.ends_with(": Not a directory")
+            }) =>
+        {
+            Some(ExpectedDirectory)
+        }
+        "sh" | "dash" | "bash"
+            if status == 127
+                && matches!(argv, [flag, script] if flag == "-c" && script.strip_prefix("exec ").is_some_and(|name| !name.is_empty() && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"_-+.".contains(&byte)) && native.iter().any(|m| m.ends_with(": not found") || m.ends_with(": command not found")) && native.iter().any(|m| has_literal(m, name)))) =>
+        {
+            Some(ChildExecutable)
+        }
+        "cc" | "c++" | "gcc" | "g++" | "clang" | "clang++" => {
+            let mut located = stderr.lines().take(48).filter(|line| {
+                line.split_once(": fatal error: ")
+                    .is_some_and(|(location, detail)| {
+                        let Some((source, line_and_column)) = location.split_once(':') else {
+                            return false;
+                        };
+                        let Some((line, column)) = line_and_column.split_once(':') else {
+                            return false;
+                        };
+                        line.parse::<u32>().is_ok()
+                            && column.parse::<u32>().is_ok()
+                            && argv.iter().any(|arg| arg == source)
+                            && (detail.ends_with(": No such file or directory")
+                                || detail.ends_with(" file not found"))
+                    })
+            });
+            located
+                .next()
+                .filter(|_| located.next().is_none())
+                .map(|_| CompilerHeader)
+        }
+        python
+            if python
+                .strip_prefix("python")
+                .is_some_and(|suffix| suffix.bytes().all(|b| b.is_ascii_digit() || b == b'.')) =>
+        {
+            let mut trace = stderr.lines().filter(|line| !line.trim().is_empty());
+            if trace.next()? != "Traceback (most recent call last):" {
+                return None;
+            }
+            let last = stderr.lines().rfind(|line| !line.trim().is_empty())?;
+            if last.starts_with("xml.etree.ElementTree.ParseError: ")
+                && last.contains(": line ")
+                && last.contains(", column ")
+            {
+                Some(XmlSyntax)
+            } else if last
+                .strip_prefix("KeyError: '")
+                .and_then(|key| key.strip_suffix('\''))
+                .is_some_and(|key| {
+                    !key.is_empty()
+                        && key.len() <= 128
+                        && key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+                })
+                && trace.any(|line| {
+                    line.trim_start().starts_with("File \"<frozen os>\", line ")
+                        && line.ends_with("in __getitem__")
+                })
+            {
+                Some(EnvironmentKey)
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
 pub(super) fn analyze(
     executable: &str,
     argv: &[String],
@@ -559,30 +838,36 @@ pub(super) fn analyze(
     let report = reports
         .next()
         .filter(|first| reports.all(|next| next.kind == first.kind && next.token == first.token));
-    let rejected_argument = report
-        .as_ref()
-        .filter(|report| match report.kind {
-            ArgumentKind::Option => {
+    let rejected_argument = report.as_ref().and_then(|report| match report.kind {
+        ArgumentKind::Option => {
+            let mut matches =
                 argv.iter()
                     .take_while(|argument| *argument != "--")
-                    .filter(|argument| argument.as_str() == report.token.as_ref())
-                    .count()
-                    == 1
-            }
-            ArgumentKind::Subcommand => argv
-                .first()
-                .is_some_and(|argument| argument == report.token.as_ref()),
-        })
-        .map(|report| report.token.to_string());
+                    .filter(|argument| {
+                        argument.as_str() == report.token.as_ref()
+                            || option_word_name(argument) == report.token.as_ref()
+                    });
+            matches.next().filter(|_| matches.next().is_none()).cloned()
+        }
+        ArgumentKind::Subcommand => argv
+            .first()
+            .filter(|argument| *argument == report.token.as_ref())
+            .cloned(),
+    });
     let mut problems = native.iter().filter_map(|message| {
         let category = resource_category(message);
         (category != ErrorCategory::Unknown).then_some(category)
     });
     let first_problem = problems.next();
     let problem = first_problem.filter(|first| problems.all(|next| next == *first));
+    let native_finding = if report.is_none() && (first_problem.is_none() || problem.is_some()) {
+        bound_native_finding(basename, argv, stderr, &native, status)
+    } else {
+        None
+    };
     let (category, hypothesis) = if status == 0 {
         (ErrorCategory::Success, None)
-    } else if status >= 128 {
+    } else if status >= 128 && native_finding.is_none() {
         (ErrorCategory::Unknown, None)
     } else if conventional_exit(basename, argv, stderr, status) {
         (ErrorCategory::ExpectedNonMatch, None)
@@ -608,6 +893,8 @@ pub(super) fn analyze(
             ErrorCategory::UnsupportedOption,
             Some("The executable reported an option rejection, but the argument could not be uniquely identified."),
         )
+    } else if let Some(finding) = native_finding {
+        (finding.category(), Some(finding.description()))
     } else if let Some(category) = problem {
         let hypothesis = match category {
             ErrorCategory::MissingResource => "The executable reported a missing resource.",
@@ -651,7 +938,7 @@ pub(super) fn analyze(
     // the investigation. A conflict or parser-specific rejection still withholds
     // resource binding, as do multiple equally plausible argv operands.
     let resource = (status > 0
-        && status < 128
+        && (status < 128 || native_finding.is_some())
         && report.is_none()
         && (first_problem.is_none() || problem.is_some())
         && argv.len() <= 64)
@@ -707,6 +994,7 @@ pub(super) fn analyze(
         resource,
         hypothesis: hypothesis.map(str::to_owned),
         missing_evidence,
+        native_finding,
     }
 }
 
@@ -836,13 +1124,14 @@ fn considered(source: &EvidenceRef) -> bool {
 struct Candidate<'a> {
     name: &'a str,
     takes_value: bool,
+    numeric_value: bool,
     safe: bool,
     source: &'a EvidenceRef,
 }
 
 pub(super) fn reason(context: &ErrorContext, claims: &[OptionClaim]) -> SolutionDecision {
     let Some(rejected) = context.rejected_argument.as_deref().filter(|rejected| {
-        context.category == ErrorCategory::InvalidOption && option_name(rejected)
+        context.category == ErrorCategory::InvalidOption && option_name(option_word_name(rejected))
     }) else {
         return SolutionDecision::Abstain(Abstention::UnconfirmedParserRejection);
     };
@@ -862,6 +1151,15 @@ pub(super) fn reason(context: &ErrorContext, claims: &[OptionClaim]) -> Solution
         .map(|claim| Candidate {
             name: &claim.option,
             takes_value: claim.takes_value,
+            numeric_value: [
+                "number of ",
+                "numeric ",
+                "line count",
+                "byte count",
+                "specified number",
+            ]
+            .iter()
+            .any(|phrase| claim.description.to_ascii_lowercase().contains(phrase)),
             safe: claim.safe
                 && claim.option.len() >= 6
                 && safe_option(&claim.option, &claim.description),
@@ -891,6 +1189,7 @@ pub(super) fn reason_subcommand(
             Candidate {
                 name: &claim.name,
                 takes_value: false,
+                numeric_value: false,
                 safe: matches!(
                     action,
                     "check"
@@ -919,7 +1218,15 @@ fn reason_replacement<'a>(
     kind: ArgumentKind,
 ) -> SolutionDecision {
     use SolutionDecision::Abstain;
-    let rejected = &context.argv[index];
+    let original = &context.argv[index];
+    let rejected = if kind == ArgumentKind::Option {
+        option_word_name(original)
+    } else {
+        original
+    };
+    let attached = original
+        .strip_prefix(rejected)
+        .and_then(|suffix| suffix.strip_prefix('='));
     let mut has_authoritative_documentation = false;
     let plausible: Vec<_> = candidates
         .filter(|candidate| {
@@ -947,22 +1254,35 @@ fn reason_replacement<'a>(
             },
         );
     };
-    if plausible
-        .iter()
-        .any(|candidate| candidate.takes_value != first.takes_value || candidate.safe != first.safe)
-    {
+    if plausible.iter().any(|candidate| {
+        candidate.takes_value != first.takes_value
+            || candidate.safe != first.safe
+            || (attached.is_some() && candidate.numeric_value != first.numeric_value)
+    }) {
         return Abstain(Abstention::Conflicting);
     }
     let replacement = first.name;
     if !first.safe
-        || first.takes_value
+        || match attached {
+            None => first.takes_value,
+            Some(value) => {
+                !first.takes_value || !first.numeric_value || value.parse::<u64>().is_err()
+            }
+        }
         || (kind == ArgumentKind::Option
-            && context.argv.iter().any(|argument| argument == replacement))
+            && context
+                .argv
+                .iter()
+                .take_while(|argument| *argument != "--")
+                .any(|argument| option_word_name(argument) == replacement))
     {
         return Abstain(Abstention::Unsafe);
     }
     let mut argv = context.argv.clone();
-    argv[index] = replacement.to_owned();
+    argv[index] = attached.map_or_else(
+        || replacement.to_owned(),
+        |value| format!("{replacement}={value}"),
+    );
     let mut sources = Vec::new();
     for candidate in plausible {
         if authoritative(candidate.source) && !sources.contains(candidate.source) {
@@ -1746,6 +2066,80 @@ mod tests {
             1, None, None);
         assert_eq!(conflicting.category, ErrorCategory::Unknown);
         assert!(conflicting.resource.is_none());
+    }
+
+    #[test]
+    fn binds_client_findings_to_the_original_endpoint_and_never_to_credentials() {
+        let refused =
+            "curl: (7) Failed to connect to localhost port 8092 after 0 ms: Connection refused";
+        let observed =
+            |url: &str| analyze("curl", &[url.into()], refused, 7, None, None).native_finding;
+        assert_eq!(
+            observed("http://localhost:8092/v1"),
+            Some(NativeFinding::EndpointRefused)
+        );
+        assert_eq!(observed("http://localhost:8093/v1"), None);
+        assert_eq!(observed("http://name:secret@localhost:8092/v1"), None);
+        let service = analyze(
+            "systemctl",
+            &["status".into(), "notes.service".into()],
+            "Unit notes.service could not be found.",
+            4,
+            None,
+            None,
+        );
+        assert_eq!(
+            service.native_finding,
+            Some(NativeFinding::ServiceUnitMissing)
+        );
+    }
+
+    #[test]
+    fn distinguishes_git_fatal_exit_from_a_signal_for_bound_configuration_errors() {
+        let argv = [
+            "config".into(),
+            "--type=int".into(),
+            "--get".into(),
+            "test.value".into(),
+        ];
+        let stderr = "fatal: bad numeric config value 'unexpected' for 'test.value': invalid unit";
+        assert_eq!(
+            analyze("git", &argv, stderr, 128, None, None).category,
+            ErrorCategory::ConfigurationInvalid
+        );
+        assert_eq!(
+            analyze("git", &argv, stderr, 130, None, None).category,
+            ErrorCategory::Unknown
+        );
+    }
+
+    #[test]
+    fn preserves_an_attached_numeric_option_value_after_a_spelling_repair() {
+        let context = analyze(
+            "head",
+            &["--linesx=4".into(), "document".into()],
+            "error: unexpected argument '--linesx' found",
+            1,
+            None,
+            None,
+        );
+        assert_eq!(context.category, ErrorCategory::InvalidOption);
+        let documented = OptionClaim {
+            option: "--lines".into(),
+            takes_value: true,
+            safe: true,
+            description: "Print the specified number of lines.".into(),
+            source: EvidenceRef {
+                location: "/usr/share/man/man1/head.1.gz".into(),
+                section: None,
+                kind: EvidenceKind::LocalDocumentation,
+                compatibility: Compatibility::Installed,
+            },
+        };
+        let SolutionDecision::Recommend(repair) = reason(&context, &[documented]) else {
+            panic!("no repair")
+        };
+        assert_eq!(repair.argv, ["--lines=4", "document"]);
     }
 
     #[test]

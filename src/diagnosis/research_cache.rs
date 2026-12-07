@@ -197,6 +197,21 @@ impl Cache {
     }
 }
 
+impl Drop for Cache {
+    fn drop(&mut self) {
+        // A concurrent fork can retain the open file description until exec.
+        // Release ownership at the end of the cache operation even in that window.
+        loop {
+            // SAFETY: the cache owns a valid descriptor throughout this call.
+            if unsafe { libc::flock(self._lock.as_raw_fd(), libc::LOCK_UN) } == 0
+                || io::Error::last_os_error().kind() != io::ErrorKind::Interrupted
+            {
+                break;
+            }
+        }
+    }
+}
+
 impl Entry {
     fn fresh(&self, now: u64) -> bool {
         let ttl = if self.report.is_some() {
@@ -244,6 +259,17 @@ mod tests {
             "network_used": true,
             "results": [{"url":"https://github.com/git/git/issues/123"}]
         })
+    }
+
+    #[test]
+    fn a_copy_of_the_descriptor_does_not_outlive_cache_lock_ownership() {
+        let directory = Directory::new();
+        let cache = Cache::open(&directory.0, "github").unwrap();
+        let inherited = cache._lock.try_clone().unwrap();
+        assert!(Cache::open(&directory.0, "github").is_none());
+        drop(cache);
+        assert!(Cache::open(&directory.0, "github").is_some());
+        drop(inherited);
     }
 
     #[test]

@@ -32,6 +32,15 @@ enum Action {
         output: String,
     },
     RestoreOwnerRead,
+    RestoreOwnerTraversal,
+    UseVerifiedInterpreter {
+        interpreter: String,
+        argv: Vec<String>,
+    },
+    RemoveJsonTrailingComma {
+        line: usize,
+        column: usize,
+    },
     CorrectInvocation {
         argv: Vec<String>,
         replacement: String,
@@ -45,6 +54,22 @@ pub(super) struct SupportingEvidence {
 }
 
 impl ManualAction {
+    pub(super) fn corroborated_by(
+        &self,
+        investigation: &super::active_investigation::InvestigationReport,
+    ) -> bool {
+        use super::active_investigation::Cause;
+        let cause = match self.action {
+            Action::CreateOutputParent { .. } => Cause::MissingParent,
+            Action::RestoreOwnerRead => Cause::TargetAccessDenied,
+            Action::RestoreOwnerTraversal => Cause::DirectoryTraversalDenied,
+            Action::UseVerifiedInterpreter { .. } => Cause::DependencyOutsideRuntime,
+            Action::RemoveJsonTrailingComma { .. } => Cause::InvalidJsonConfiguration,
+            Action::UseExistingInput { .. } | Action::CorrectInvocation { .. } => return false,
+        };
+        investigation.uniquely_supports(cause)
+    }
+
     pub(super) fn description(&self) -> String {
         match &self.action {
             Action::UseExistingInput {
@@ -63,6 +88,9 @@ impl ManualAction {
                 "If this account should read the input, add only the owner's read permission to {}.",
                 self.target,
             ),
+            Action::RestoreOwnerTraversal => format!("If this account should traverse {}, add only the owner's directory search permission.", self.target),
+            Action::UseVerifiedInterpreter { interpreter, .. } => format!("If this is the intended project environment, use {interpreter} as the interpreter and keep the original arguments."),
+            Action::RemoveJsonTrailingComma { line, column } => format!("If this is the intended configuration, remove the trailing comma in {} at line {line}, byte column {column}.", self.target),
             Action::CorrectInvocation { replacement, .. } => format!(
                 "Replace the rejected argument to {} with the documented {replacement}.",
                 self.target,
@@ -74,9 +102,42 @@ impl ManualAction {
         match &self.action {
             Action::CreateOutputParent { .. } => Some("The parent directory for the output named by the failed invocation is missing."),
             Action::RestoreOwnerRead => Some("The account owns the named input but its owner read permission is absent and effective read access is denied."),
+            Action::RestoreOwnerTraversal => Some("An owned parent directory lacks owner search permission, blocking traversal to the named input."),
+            Action::UseVerifiedInterpreter { .. } => Some("The invoked interpreter could not import the dependency, and the scoped project interpreter has the required distribution."),
+            Action::RemoveJsonTrailingComma { .. } => Some("Strict JSON rejected the configuration's trailing comma. Removing that one byte makes the observed document parse."),
             Action::UseExistingInput { .. } | Action::CorrectInvocation { .. } => None,
         }
     }
+}
+
+pub(super) fn from_runtime_evidence(
+    report: &super::runtime_evidence::RuntimeEvidence,
+) -> Option<ManualAction> {
+    let repair = report.repair.as_ref()?;
+    let mut supporting_evidence: Vec<_> = report
+        .evidence
+        .iter()
+        .map(|fact| SupportingEvidence {
+            source: fact.source.clone(),
+            observation: fact.observation.clone(),
+        })
+        .collect();
+    supporting_evidence.push(SupportingEvidence {
+        source: repair.documentation.into(),
+        observation: "Project interpreter and isolated environment documentation.".into(),
+    });
+    Some(ManualAction {
+        action: Action::UseVerifiedInterpreter {
+            interpreter: repair.interpreter.clone(),
+            argv: repair.argv.clone(),
+        },
+        target: report.module.clone(),
+        prerequisites: repair.prerequisites,
+        supporting_evidence,
+        expected_effect: repair.expected_effect.clone(),
+        possible_side_effects: repair.possible_side_effects,
+        verification: repair.verification.clone(),
+    })
 }
 
 pub(super) fn from_local_repair(report: &RepairReport) -> Option<ManualAction> {
@@ -138,7 +199,7 @@ pub(super) fn from_command_repair(
     ManualAction {
         target: context.executable.clone(),
         action: Action::CorrectInvocation {
-            argv: repair.argv.clone(),
+            argv: std::iter::once(context.executable.clone()).chain(repair.argv.iter().cloned()).collect(),
             replacement: repair.replacement.clone(),
         },
         prerequisites: &["Confirm the replacement matches the intended operation."],
@@ -168,7 +229,9 @@ pub(super) fn for_failure(
     if !(1..128).contains(&context.status)
         || !matches!(
             context.category,
-            ErrorCategory::MissingResource | ErrorCategory::PermissionDenied
+            ErrorCategory::MissingResource
+                | ErrorCategory::PermissionDenied
+                | ErrorCategory::ConfigurationInvalid
         )
         || context.argv.len() > 64
     {
@@ -208,10 +271,27 @@ pub(super) fn for_failure(
             create_output_parent(&scoped, path)?
         }
         ErrorCategory::PermissionDenied => {
-            bound_failure(&messages, resource, denied_read)?;
             repair_local::input_operand(context, resource, Some(knowledge))?;
             let scoped = ScopedPath::open(root, path).ok()?;
-            restore_owner_read(&scoped, resource)?
+            if bound_failure(&messages, resource, denied_read).is_some() {
+                restore_owner_read(&scoped, resource)
+                    .or_else(|| restore_owner_traversal(&scoped, path))?
+            } else {
+                // Bare errno diagnostics establish a read attempt only when
+                // the installed utility's entire invocation is a read mode.
+                repair_local::documented_utility_input(context, resource, knowledge)?;
+                bound_failure(&messages, resource, |line| {
+                    line.strip_suffix(": Permission denied")
+                        .is_some_and(operand_marker)
+                })?;
+                restore_owner_read(&scoped, resource)
+                    .or_else(|| restore_owner_traversal(&scoped, path))?
+            }
+        }
+        ErrorCategory::ConfigurationInvalid => {
+            bound_failure(&messages, resource, repair_local::json_config_error)?;
+            let scoped = ScopedPath::open(root, path).ok()?;
+            remove_json_trailing_comma(&scoped, resource)?
         }
         _ => return None,
     };
@@ -225,6 +305,12 @@ pub(super) fn for_failure(
                 }
                 Action::RestoreOwnerRead => {
                     "The native error identifies a read failure on the input."
+                }
+                Action::RestoreOwnerTraversal => {
+                    "The native failure reports denied access to a bound read operand."
+                }
+                Action::RemoveJsonTrailingComma { .. } => {
+                    "The original diagnostic names this operand as the failed JSON configuration."
                 }
                 _ => unreachable!(),
             }
@@ -240,6 +326,61 @@ pub(super) fn for_failure(
         ),
     });
     Some(action)
+}
+
+fn remove_json_trailing_comma(scoped: &ScopedPath, resource: &str) -> Option<ManualAction> {
+    let before = scoped.metadata().ok()?;
+    if before.uid() != current_owner()? || before.nlink() != 1 {
+        return None;
+    }
+    let (bytes, length) = scoped.read_small_file().ok()?;
+    let content = &bytes[..length];
+    if !content.is_ascii() || !same_metadata(&before, &scoped.metadata().ok()?) {
+        return None;
+    }
+    let error = serde_json::from_slice::<serde_json::Value>(content).err()?;
+    if !error.to_string().starts_with("trailing comma at line ") {
+        return None;
+    }
+    let start = content
+        .split_inclusive(|byte| *byte == b'\n')
+        .take(error.line().checked_sub(1)?)
+        .map(<[u8]>::len)
+        .sum::<usize>();
+    let close = start.checked_add(error.column().checked_sub(1)?)?;
+    if !matches!(content.get(close), Some(b'}' | b']')) {
+        return None;
+    }
+    let comma = content[..close]
+        .iter()
+        .rposition(|byte| !byte.is_ascii_whitespace())?;
+    if content[comma] != b',' {
+        return None;
+    }
+    let mut repaired = content.to_vec();
+    repaired.remove(comma);
+    let value = serde_json::from_slice::<serde_json::Value>(&repaired).ok()?;
+    if !value.is_object() && !value.is_array() {
+        return None;
+    }
+    let prefix = &content[..comma];
+    let line = 1 + prefix.iter().filter(|byte| **byte == b'\n').count();
+    let column = prefix
+        .iter()
+        .rposition(|byte| *byte == b'\n')
+        .map_or(comma + 1, |previous| comma - previous);
+    Some(ManualAction {
+        action: Action::RemoveJsonTrailingComma { line, column },
+        target: resource.into(),
+        prerequisites: &["Confirm this is the original configuration, it is yours and the file has not changed since diagnosis."],
+        supporting_evidence: vec![
+            SupportingEvidence { source: resource.into(), observation: "A bounded, read-only copy failed strict parsing. The same bytes parsed after removing exactly this delimiter.".into() },
+            SupportingEvidence { source: "https://www.rfc-editor.org/rfc/rfc8259#section-2".into(), observation: "JSON grammar for array and object separators.".into() },
+        ],
+        expected_effect: "A strict JSON parser accepts the document without changing any values.".into(),
+        possible_side_effects: &["A consumer reloading this configuration can proceed past JSON parsing and apply the existing settings."],
+        verification: "Validate the edited file with the application's configuration check and confirm it accepts the intended settings before proceeding.".into(),
+    })
 }
 
 fn bound_failure(
@@ -349,6 +490,42 @@ fn restore_owner_read(scoped: &ScopedPath, resource: &str) -> Option<ManualActio
         possible_side_effects: &["Processes running as the owner may be able to read this file."],
         verification: "Check that the same account can read the intended file and that group and other permissions retain their previous values.".into(),
     })
+}
+
+fn restore_owner_traversal(scoped: &ScopedPath, resource: &Path) -> Option<ManualAction> {
+    let owner = current_owner().filter(|uid| *uid != 0)?;
+    if !matches!(scoped.metadata(), Err(ObservationError::Permission)) {
+        return None;
+    }
+    let mut observed = scoped.parent_path().ok()?;
+    for path in resource.ancestors().skip(1).take(12) {
+        match observed.metadata() {
+            Err(ObservationError::Permission) => observed = observed.parent_path().ok()?,
+            Ok(before)
+                if before.is_dir()
+                    && before.uid() == owner
+                    && before.mode() & (libc::S_IXUSR | libc::S_ISUID | libc::S_ISGID) == 0
+                    && !observed.effective_access(libc::X_OK).ok()?
+                    && same_metadata(&before, &observed.metadata().ok()?) =>
+            {
+                let target = path.to_str()?.to_owned();
+                if !repair_local::safe_operand_name(path) {
+                    return None;
+                }
+                return Some(ManualAction {
+                    action: Action::RestoreOwnerTraversal,
+                    target: target.clone(),
+                    prerequisites: &["Confirm the directory is yours and this account is intended to traverse it."],
+                    supporting_evidence: vec![SupportingEvidence { source: target, observation: "Scoped lookup identifies this directory as the first inaccessible component. Its owner search bit is unset.".into() }],
+                    expected_effect: "The account can traverse this directory while group and other mode bits stay unchanged.".into(),
+                    possible_side_effects: &["Processes running as this owner may be able to access entries whose names they know."],
+                    verification: "Check owner traversal and then verify that the original input is the intended readable file before retrying.".into(),
+                });
+            }
+            _ => return None,
+        }
+    }
+    None
 }
 
 fn same_metadata(before: &std::fs::Metadata, after: &std::fs::Metadata) -> bool {

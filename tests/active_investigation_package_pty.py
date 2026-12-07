@@ -48,7 +48,32 @@ def exercise(shell):
         source.chmod(stat.S_IRUSR)
         subprocess.run(["cp", str(source), str(output)], check=True, capture_output=True)
         assert output.read_bytes() == contents
-        print(f"{shell}: two scoped manual repairs independently verified; unscoped advice withheld")
+
+        protected = root / "protected"
+        protected.mkdir()
+        input_file = protected / "input.csv"
+        input_file.write_bytes(contents)
+        protected.chmod(stat.S_IRUSR)
+        command = shlex.join(["termsense", "run", "--observe-root", str(root), "--",
+                              "wc", "-c", str(input_file)])
+        status, result = shell_output(shell, command, offline=False)
+        try:
+            assert status == 1, result
+            assert "owner's directory search permission" in result, result
+            assert str(protected) in result and "Searching the web" not in result, result
+            assert stat.S_IMODE(protected.stat().st_mode) == stat.S_IRUSR
+        finally:
+            protected.chmod(stat.S_IRUSR | stat.S_IXUSR)
+        counted = subprocess.run(["wc", "-c", str(input_file)], check=True, capture_output=True)
+        assert int(counted.stdout.split()[0]) == len(contents)
+
+        wrong = protected / "input.cvs"
+        command = shlex.join(["termsense", "run", "--observe-root", str(root), "--",
+                              "wc", "-c", str(wrong)])
+        status, result = shell_output(shell, command, offline=False)
+        assert status == 1 and "Proposed manual repair:" in result and str(input_file) in result, result
+        assert not wrong.exists() and "Searching the web" not in result, result
+        print(f"{shell}: scoped output, file access, directory traversal and filename repairs verified")
 
 
 if __name__ == "__main__":

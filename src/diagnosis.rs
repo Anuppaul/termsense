@@ -40,6 +40,7 @@ mod research_cache;
 pub mod research_policy;
 pub mod retrieval;
 pub mod runtime_context;
+mod runtime_evidence;
 pub mod software_context;
 pub mod solutions;
 mod syntax_capture;
