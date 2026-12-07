@@ -148,6 +148,66 @@ def exercise_typo(shell):
     print(f"{shell}: contextual typo correction and unsupported argument PASS")
 
 
+def exercise_contextual_syntax(shell):
+    corrections = (
+        ("git stats", "git status", "git: 'stats' is not a git command"),
+        ("git -C /tmp stats", "git -C /tmp status", "git: 'stats' is not a git command"),
+        ("git brach", "git branch", "git: 'brach' is not a git command"),
+        ("git --hlep", "git --help", "unknown option: --hlep"),
+        ("python3 --versoin", "python3 --version", r"[Uu]nknown option:? --versoin"),
+    )
+    for original, corrected, symptom in corrections:
+        native_status, native_output = shell_output(shell, original, TERMSENSE_BYPASS="1")
+        status, output = shell_output(shell, original, offline=False, TERMSENSE_RESEARCH_TIMINGS="1")
+        assert status == native_status != 0, (shell, original, status, native_status, output)
+        assert output.count("TermSense:") == 1, (shell, original, output)
+        native_before_notice = output.partition("TermSense:")[0]
+        native_start = re.search(symptom, native_output)
+        captured_start = re.search(symptom, native_before_notice)
+        assert native_start and captured_start, (shell, original, native_output, output)
+        # Ignore the input redraw and the harness's final exit command.
+        native_lines = native_output[native_start.start():].splitlines()
+        if native_lines[-1].endswith(("exit", "exit $?", "exit $status")):
+            native_lines.pop()
+        assert native_before_notice[captured_start.start():].splitlines() == native_lines, (
+            shell, original, native_output, output,
+        )
+        suggestion = output.partition("Suggested solution:\n")[2]
+        assert corrected in (line.strip() for line in suggestion.splitlines()), (shell, original, output)
+        assert "Searching the web" not in output and "Research timing" not in output, (shell, original, output)
+
+    for original in ("git --termsense-unrecognized", "python3 --termsense-unknown-option", "ls --al"):
+        native_status, _ = shell_output(shell, original, TERMSENSE_BYPASS="1")
+        status, output = shell_output(shell, original, offline=False, TERMSENSE_RESEARCH_TIMINGS="1")
+        assert status == native_status != 0, (shell, original, status, native_status, output)
+        assert output.count("TermSense:") == 1, (shell, original, output)
+        assert "Suggested solution:" not in output, (shell, original, output)
+        assert "Searching the web" in output and "Web research: no verified solution found" in output, (
+            shell, original, output,
+        )
+
+    checked(shell, "git -c alias.stats=version stats", 0, "git version")
+    with tempfile.TemporaryDirectory(dir=os.environ["HOME"]) as config:
+        os.mkdir(os.path.join(config, "git"), 0o700)
+        with open(os.path.join(config, "git", "config"), "w", encoding="utf-8") as stream:
+            stream.write("[alias]\n    stats = !test -t 2 && echo native-git-alias\n")
+        checked(shell, "git stats", 0, "native-git-alias\n", XDG_CONFIG_HOME=config)
+    checked(shell, "alias git='echo native-alias'\ngit stats", 0, "native-alias stats\n")
+    checked(shell, "python3 --versoin | cat /dev/stdin", 0, "unknown option")
+    checked(shell, "python3 --versoin >/dev/null", 2, "unknown option")
+    print(f"{shell}: contextual subcommands, flags, unresolved syntax and native bypass PASS")
+
+    git_context = checked(shell, "git -C /tmp status", 128, "not a git repository", diagnoses=1)
+    assert "git -C '/tmp' rev-parse --show-toplevel" in git_context, git_context
+    python_context = checked(
+        shell, 'python3 -c "import nonexistent_module_123"', 1, "ModuleNotFoundError", diagnoses=1,
+    )
+    assert "Missing import: nonexistent_module_123." in python_context, python_context
+    assert "python3 -c 'import sys; print(sys.executable)'" in python_context, python_context
+    assert "pip install nonexistent_module_123" not in python_context, python_context
+    print(f"{shell}: Git directory and Python interpreter guidance PASS")
+
+
 def exercise_research_policy():
     """Exercise real installed command capture in an offline disposable image."""
     with tempfile.TemporaryDirectory() as root:
@@ -230,5 +290,6 @@ if __name__ == "__main__":
         exercise(shell, arguments.purged, arguments.ubuntu)
         if not arguments.purged:
             exercise_typo(shell)
+            exercise_contextual_syntax(shell)
     if "bash" in arguments.shells and not arguments.purged:
         exercise_research_policy()

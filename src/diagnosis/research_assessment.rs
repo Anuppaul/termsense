@@ -4,7 +4,7 @@
 use super::context::{self, ResearchCompatibility};
 use super::memory::{self, ResearchReferences};
 use super::research::Provider;
-use super::system_context;
+use super::{solutions, system_context};
 use serde_json::Value;
 use std::path::Path;
 
@@ -47,9 +47,20 @@ pub(super) struct Finding<'e> {
     pub(super) kind: FindingKind,
     pub(super) next_step: Option<&'static str>,
     pub(super) verification: Option<&'static str>,
+    pub(super) probable_cause: Option<&'static str>,
+    pub(super) manual_repair: Option<&'static str>,
+    pub(super) post_repair: Option<&'static str>,
     pub(super) sources: Vec<&'e str>,
     pub(super) reviewed_local: bool,
-    disputed_check: bool,
+    authority: Authority,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Authority {
+    Question,
+    CommunityIssue,
+    ProjectIssue,
+    AcceptedAnswer,
 }
 
 struct Check {
@@ -81,6 +92,8 @@ pub(super) fn symptom_markers(issue: &str) -> &'static [&'static str] {
         "python.circular_import" => &["partially initialized module", "circular import"],
         "python.import_symbol_missing" => &["importerror", "cannot import name"],
         "rust.type_mismatch" => &["e0308", "e0271"],
+        "rust.unresolved_import" => &["e0432", "unresolved import"],
+        "rust.borrow_conflict" => &["e0502", "cannot borrow"],
         "apt.package_unavailable" => &["unable to locate package"],
         "docker.daemon_unavailable" => &[
             "cannot connect to the docker daemon",
@@ -128,6 +141,27 @@ pub(super) fn unknown_markers(query: &str) -> Option<(&'static str, &'static [&'
         }
         "systemctl operation failure troubleshooting Linux" => {
             ("systemctl", &["error", "failure", "failed"])
+        }
+        "git unknown command line option" => ("git", &["unknown option", "unrecognized option"]),
+        "git unknown subcommand" => ("git", &["not a git command", "unknown subcommand"]),
+        "Cargo unexpected command line argument" => {
+            ("cargo", &["unexpected argument", "unknown flag"])
+        }
+        "Cargo no such subcommand" => ("cargo", &["no such command", "no such subcommand"]),
+        "Docker CLI unknown command or option" => ("docker", &["unknown command", "unknown flag"]),
+        "systemctl unknown command verb or option" => (
+            "systemctl",
+            &["unknown command verb", "unrecognized option"],
+        ),
+        "Python interpreter unknown command line option" => {
+            ("python", &["unknown option", "unrecognized option"])
+        }
+        "GNU ls unrecognized or ambiguous option" => (
+            "ls",
+            &["unrecognized option", "ambiguous option", "invalid option"],
+        ),
+        "Linux command line unrecognized option or subcommand" => {
+            ("linux", &["unrecognized option", "unknown subcommand"])
         }
         _ => return None,
     })
@@ -230,7 +264,7 @@ fn extracted_check(issue: &str, body: &str) -> Option<Check> {
         ),
         _ => return None,
     };
-    let checks = super::solutions::extract_checks(body);
+    let checks = solutions::extract_checks(body);
     if !checks.iter().any(|check| check.command == command) {
         return None;
     }
@@ -239,6 +273,116 @@ fn extracted_check(issue: &str, body: &str) -> Option<Check> {
         next_step: guidance,
         verification: Some(command),
     })
+}
+
+struct Repair {
+    cause_signals: &'static [&'static str],
+    repair_signals: &'static [&'static str],
+    probable_cause: &'static str,
+    manual_repair: &'static str,
+    post_repair: &'static str,
+}
+
+fn repair_evidence(
+    issue: &str,
+    text: &str,
+) -> (
+    Option<&'static str>,
+    Option<&'static str>,
+    Option<&'static str>,
+) {
+    let repair = match issue {
+        "git.repository_missing" => Repair {
+            cause_signals: &["outside a git repository", "outside the working tree"],
+            repair_signals: &["change to the repository root", "run from the repository root"],
+            probable_cause: "The directory selected by Git may be outside the intended repository.",
+            manual_repair: "If the selected directory is outside the intended repository, point Git at the existing working tree.",
+            post_repair: "Confirm that Git reports the intended working tree and branch.",
+        },
+        "python.module_missing" => Repair {
+            cause_signals: &["installed into a different environment", "installed for a different interpreter"],
+            repair_signals: &["use the correct interpreter", "use the same interpreter", "activate the virtual environment"],
+            probable_cause: "The dependency may be installed for a different Python interpreter.",
+            manual_repair: "Select the intended environment's interpreter. If the dependency is absent there, use the distribution named by the project's dependency metadata.",
+            post_repair: "Verify the intended interpreter can resolve the requested import before rerunning the program.",
+        },
+        "apt.package_unavailable" => Repair {
+            cause_signals: &["missing package index", "repository is not configured", "stale package lists"],
+            repair_signals: &["refresh the package index", "update the package lists", "enable the repository"],
+            probable_cause: "The configured sources or their current indexes may omit the requested package.",
+            manual_repair: "Confirm that a trusted repository for your release publishes the exact package, then restore the expected source or refresh its indexes.",
+            post_repair: "Check that APT lists a candidate version for the exact package from the expected source.",
+        },
+        "docker.daemon_unavailable" => Repair {
+            cause_signals: &["wrong docker context", "incorrect docker context"],
+            repair_signals: &["select the correct context", "switch to the correct context"],
+            probable_cause: "The Docker client may be pointing to the wrong daemon.",
+            manual_repair: "If the active context points to the wrong daemon, select a configured context for the intended daemon.",
+            post_repair: "Confirm the selected context and check that the intended daemon answers a read-only query.",
+        },
+        _ => return (None, None, None),
+    };
+    let supports = |signals: &[&str]| {
+        solutions::evidence_clauses(text).any(|clause| {
+            !clause.contains('?')
+                && ![
+                    "do not ",
+                    "don't ",
+                    "unlikely",
+                    "not caused by",
+                    "not because",
+                ]
+                .iter()
+                .any(|negation| clause.contains(negation))
+                && signals.iter().any(|signal| contains_phrase(clause, signal))
+        })
+    };
+    if !supports(repair.cause_signals) {
+        return (None, None, None);
+    }
+    let supported_repair = supports(repair.repair_signals);
+    (
+        Some(repair.probable_cause),
+        supported_repair.then_some(repair.manual_repair),
+        supported_repair.then_some(repair.post_repair),
+    )
+}
+
+fn project_matches(subject: &str, url: &str) -> bool {
+    let projects: &[&str] = match subject {
+        "git" => &["git/git", "git-for-windows/git"],
+        "python" => &["python/cpython", "pypa/pip"],
+        "rust" => &["rust-lang/rust", "rust-lang/cargo"],
+        "docker" => &["docker/cli", "docker/compose", "moby/moby"],
+        "node.js" => &["nodejs/node"],
+        "systemd" | "systemctl" => &["systemd/systemd"],
+        "curl" => &["curl/curl"],
+        _ => &[],
+    };
+    url.strip_prefix("https://github.com/")
+        .and_then(|path| path.split_once("/issues/"))
+        .is_some_and(|(project, _)| projects.contains(&project))
+}
+
+fn subject_matches(subject: &str, title: &str) -> bool {
+    let aliases: &[&str] = match subject {
+        "linux" => &["linux", "debian", "ubuntu", "fedora", "systemd"],
+        "python" => &["python", "python3", "pip", "modulenotfounderror"],
+        "apt" => &["apt", "apt-get", "apt-cache"],
+        "rust" => &[
+            "rust", "rustc", "cargo", "e0308", "e0271", "e0382", "e0432", "e0425", "e0502",
+        ],
+        "docker" => &["docker", "dockerd"],
+        "node.js" => &["node.js", "nodejs", "node"],
+        "systemd" | "systemctl" => &["systemd", "systemctl"],
+        "" => return false,
+        _ => &[subject],
+    };
+    aliases.iter().any(|alias| contains_phrase(title, alias))
+}
+
+pub(super) fn relevant_subject(subject: &str, title: &str, body: &str) -> bool {
+    subject_matches(subject, title) || subject_matches(subject, body)
 }
 
 fn provider_name(provider: Provider) -> &'static str {
@@ -312,6 +456,36 @@ fn safe_text(text: &str, limit: usize) -> bool {
         })
 }
 
+fn specific_software_release(text: &str) -> bool {
+    let version = |word: &str| {
+        let word = word.trim_matches(|c: char| !c.is_ascii_alphanumeric());
+        let word = word.strip_prefix('v').unwrap_or(word);
+        word.contains('.')
+            && word
+                .split('.')
+                .all(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()))
+    };
+    let qualification = |word: &str| {
+        matches!(
+            word,
+            "since" | "before" | "after" | "in" | "requires" | "introduced" | "starting"
+        )
+    };
+    let fixed = |word: &str| {
+        matches!(
+            word,
+            "fixed" | "resolved" | "patched" | "introduced" | "available" | "only"
+        )
+    };
+    let words: Vec<_> = text.split_whitespace().collect();
+    words
+        .windows(3)
+        .any(|parts| fixed(parts[0]) && qualification(parts[1]) && version(parts[2]))
+        || words
+            .windows(4)
+            .any(|parts| fixed(parts[0]) && qualification(parts[1]) && version(parts[3]))
+}
+
 fn assess_candidate<'e>(
     provider: Provider,
     query: &str,
@@ -334,7 +508,7 @@ fn assess_candidate<'e>(
             .iter()
             .any(|marker| contains_phrase(&title_lower, marker)),
         None => unknown_markers(query).is_some_and(|(program, markers)| {
-            (contains_phrase(&title_lower, program) || contains_phrase(&body_lower, program))
+            (subject_matches(program, &title_lower) || subject_matches(program, &body_lower))
                 && markers
                     .iter()
                     .any(|marker| contains_phrase(&title_lower, marker))
@@ -361,19 +535,63 @@ fn assess_candidate<'e>(
     {
         return None;
     }
+    let project = query
+        .split_whitespace()
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let first_party = project_matches(&project, url);
+    let authority = match kind {
+        "answer"
+            if item["is_accepted"].as_bool() == Some(true)
+                && item["question_id"].as_u64().is_some_and(|id| id > 0)
+                && item["answer_id"].as_u64().is_some_and(|id| {
+                    url == format!("https://{}/a/{id}", provider_host(provider))
+                }) =>
+        {
+            Authority::AcceptedAnswer
+        }
+        "issue" if first_party => Authority::ProjectIssue,
+        "issue" => Authority::CommunityIssue,
+        _ => Authority::Question,
+    };
+    let title_names_project = if issue == Some("git.repository_missing") {
+        // The Git message is often embedded in another tool's error. A
+        // third-party issue needs an independent match for the command.
+        subject_matches(&project, &title_lower.replace("not a git repository", ""))
+    } else {
+        subject_matches(&project, &title_lower)
+    };
+    let topic_matches = first_party
+        || title_names_project
+        || authority == Authority::AcceptedAnswer && subject_matches(&project, &body_lower)
+        || provider == Provider::AskUbuntu && matches!(project.as_str(), "apt" | "linux");
     let check = issue
-        .filter(|_| compatibility == ResearchCompatibility::Compatible)
-        .and_then(|id| manual_check(id, &local.os).or_else(|| extracted_check(id, body)))
-        .filter(|check| {
-            check
-                .signals
-                .iter()
-                .any(|signal| contains_phrase(&body_lower, signal))
-        });
+        .filter(|_| {
+            compatibility == ResearchCompatibility::Compatible
+                && topic_matches
+                && authority > Authority::Question
+                && !specific_software_release(&title_lower)
+                && !specific_software_release(&body_lower)
+        })
+        .and_then(|id| manual_check(id, &local.os).or_else(|| extracted_check(id, body)));
     let disputed_check = check
         .as_ref()
         .is_some_and(|check| disputes_check(check, &body_lower));
-    let check = check.filter(|_| !disputed_check);
+    let check = check.filter(|check| {
+        !disputed_check
+            && (check.verification.is_some_and(|command| {
+                solutions::extract_checks(body)
+                    .iter()
+                    .any(|check| check.command == command)
+            }) || solutions::evidence_clauses(body)
+                .any(|clause| solutions::recommends_check(clause, check.signals)))
+    });
+    let (probable_cause, manual_repair, post_repair) = issue
+        .filter(|_| check.is_some() && authority >= Authority::ProjectIssue)
+        .map_or((None, None, None), |issue| {
+            repair_evidence(issue, &body_lower)
+        });
 
     Some(Finding {
         kind: if disputed_check {
@@ -385,12 +603,15 @@ fn assess_candidate<'e>(
         },
         next_step: check.as_ref().map(|check| check.next_step),
         verification: check.and_then(|check| check.verification),
+        probable_cause,
+        manual_repair,
+        post_repair,
         sources: vec![url],
         reviewed_local: local
             .memory
             .as_ref()
-            .is_some_and(|references| references.reviewed.iter().any(same_reference)),
-        disputed_check,
+            .is_some_and(|references| references.reviewed.iter().any(|link| link == url)),
+        authority,
     })
 }
 
@@ -408,15 +629,21 @@ pub(super) fn synchronize<'e>(
     {
         return None;
     }
-    // Preserve provider ordering within each kind. Show a single result:
-    // repeated posts and votes alone cannot establish independent support.
+    // Keep corroboration or an explicit conflict ahead of leads. Within
+    // each kind, prefer attributable project issues and accepted answers
+    // to search ranking, votes, or question text.
     let results = evidence["results"].as_array()?;
     results
         .iter()
         .take(5)
         .filter_map(|item| assess_candidate(provider, query, issue, item, local))
         .min_by_key(|finding| {
-            std::cmp::Reverse((finding.disputed_check, finding.kind, finding.reviewed_local))
+            std::cmp::Reverse((
+                finding.kind == FindingKind::Conflicting,
+                finding.kind,
+                finding.authority,
+                finding.reviewed_local,
+            ))
         })
 }
 
@@ -434,11 +661,11 @@ pub(super) fn merge_findings<'e>(findings: Vec<Finding<'e>>) -> Option<Finding<'
     for finding in selected {
         if merged.next_step != finding.next_step || merged.verification != finding.verification {
             merged.kind = Conflicting;
-            merged.next_step = None;
-            merged.verification = None;
         }
         merged.reviewed_local |= finding.reviewed_local;
-        merged.disputed_check |= finding.disputed_check;
+        merged.probable_cause = merged.probable_cause.or(finding.probable_cause);
+        merged.manual_repair = merged.manual_repair.or(finding.manual_repair);
+        merged.post_repair = merged.post_repair.or(finding.post_repair);
         for source in finding.sources {
             if merged.sources.len() < 6 && !merged.sources.contains(&source) {
                 merged.sources.push(source);
@@ -448,6 +675,9 @@ pub(super) fn merge_findings<'e>(findings: Vec<Finding<'e>>) -> Option<Finding<'
     if merged.kind == Conflicting {
         merged.next_step = None;
         merged.verification = None;
+        merged.probable_cause = None;
+        merged.manual_repair = None;
+        merged.post_repair = None;
     }
     Some(merged)
 }
@@ -542,6 +772,7 @@ mod tests {
             "Windows only. Run git rev-parse --show-toplevel.",
             "Only on Ubuntu 20.04. Run git rev-parse --show-toplevel.",
             "This requires Git 2.39. Run git rev-parse --show-toplevel.",
+            "Fixed in Git 2.39. Run git rev-parse --show-toplevel.",
         ] {
             let evidence = report(&[source(GIT_URL, TITLE, body)]);
             let finding = synchronize_live(
@@ -655,9 +886,32 @@ mod tests {
             &local,
         )
         .unwrap();
+        assert_eq!(finding.kind, FindingKind::Lead);
+        assert!(!finding.reviewed_local);
+        assert_eq!(finding.sources, [url]);
+
+        let mut answer = report["results"][0].clone();
+        answer["url"] = json!(reviewed);
+        answer["source_type"] = json!("answer");
+        answer["answer_id"] = json!(1235);
+        answer["is_accepted"] = json!(true);
+        answer["evidence"] = json!("Git was invoked outside a git repository. Run git rev-parse --show-toplevel. Then change to the repository root.");
+        let mut report = report;
+        report["results"].as_array_mut().unwrap().push(answer);
+        let finding = synchronize_live(
+            Provider::StackOverflow,
+            GIT_QUERY,
+            Some(GIT_ISSUE),
+            &report,
+            &local,
+        )
+        .unwrap();
         assert_eq!(finding.kind, FindingKind::Corroborating);
         assert!(finding.reviewed_local);
-        assert_eq!(finding.sources, [url]);
+        assert_eq!(finding.sources, [reviewed.as_str()]);
+        assert!(finding.probable_cause.is_some());
+        assert!(finding.manual_repair.is_some());
+        assert!(finding.post_repair.is_some());
         local.memory = Some(ResearchReferences {
             reviewed: Vec::new(),
             withheld: vec![reviewed],
@@ -713,6 +967,109 @@ mod tests {
     }
 
     #[test]
+    fn issue_context_rejects_another_project_using_the_same_error() {
+        let evidence = report(&[source(
+            "https://github.com/rust-lang/cargo/issues/123",
+            "fatal: not a git repository in a standalone fixture",
+            "Run git rev-parse --show-toplevel.",
+        )]);
+        let finding = synchronize_live(
+            Provider::Github,
+            GIT_QUERY,
+            Some(GIT_ISSUE),
+            &evidence,
+            &local(),
+        )
+        .unwrap();
+        assert_eq!(finding.kind, FindingKind::Lead);
+        assert!(finding.next_step.is_none());
+    }
+
+    #[test]
+    fn affinity_and_real_steps_take_precedence_over_provider_order() {
+        let unrelated = "https://github.com/other/project/issues/123";
+        let evidence = report(&[
+            source(
+                unrelated,
+                "Git: fatal: not a git repository",
+                "Run git rev-parse --show-toplevel.",
+            ),
+            source(GIT_URL, TITLE, "Run git rev-parse --show-toplevel."),
+        ]);
+        let finding = synchronize_live(
+            Provider::Github,
+            GIT_QUERY,
+            Some(GIT_ISSUE),
+            &evidence,
+            &local(),
+        )
+        .unwrap();
+        assert_eq!(finding.sources, [GIT_URL]);
+    }
+
+    #[test]
+    fn merely_mentioning_a_check_or_using_it_in_a_composite_is_only_a_lead() {
+        for body in [
+            "The working directory was mentioned in the logs.",
+            "Have you already tried using git rev-parse --show-toplevel?",
+            "Run git rev-parse --show-toplevel && echo done.",
+            "Run `git rev-parse --show-toplevel` > output.",
+        ] {
+            let evidence = report(&[source(GIT_URL, TITLE, body)]);
+            let finding = synchronize_live(
+                Provider::Github,
+                GIT_QUERY,
+                Some(GIT_ISSUE),
+                &evidence,
+                &local(),
+            )
+            .unwrap();
+            assert_eq!(finding.kind, FindingKind::Lead, "{body}");
+            assert!(finding.next_step.is_none(), "{body}");
+        }
+    }
+
+    #[test]
+    fn cached_release_specific_evidence_is_reassessed_for_the_current_context() {
+        let mut evidence = report(&[source(
+            GIT_URL,
+            TITLE,
+            "Only on Ubuntu 24.04. Run git rev-parse --show-toplevel.",
+        )]);
+        evidence["network_used"] = json!(false);
+        let compatible = super::synchronize(
+            Provider::Github,
+            GIT_QUERY,
+            Some(GIT_ISSUE),
+            &evidence,
+            &local(),
+            true,
+        )
+        .unwrap();
+        assert_eq!(compatible.kind, FindingKind::Corroborating);
+        let mut on_older_release = local();
+        on_older_release.version = Some("22.04".into());
+        assert!(super::synchronize(
+            Provider::Github,
+            GIT_QUERY,
+            Some(GIT_ISSUE),
+            &evidence,
+            &on_older_release,
+            true,
+        )
+        .is_none());
+        assert!(super::synchronize(
+            Provider::Github,
+            "Python ModuleNotFoundError",
+            Some("python.module_missing"),
+            &evidence,
+            &local(),
+            true,
+        )
+        .is_none());
+    }
+
+    #[test]
     fn unrelated_titles_and_offline_reports_abstain() {
         let irrelevant = report(&[source(
             GIT_URL,
@@ -747,7 +1104,10 @@ mod tests {
             verification: Some("git rev-parse --show-toplevel"),
             sources: vec![GIT_URL],
             reviewed_local: false,
-            disputed_check: false,
+            probable_cause: None,
+            manual_repair: None,
+            post_repair: None,
+            authority: Authority::ProjectIssue,
         };
         let mut another = support();
         another.sources = vec!["https://stackoverflow.com/questions/1234"];

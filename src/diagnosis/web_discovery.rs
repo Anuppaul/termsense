@@ -7,7 +7,7 @@ use std::time::Instant;
 #[derive(Clone, Copy)]
 pub(super) struct OfficialDoc {
     pub(super) url: &'static str,
-    marker: &'static str,
+    markers: &'static [&'static str],
     pub(super) guidance: &'static str,
     pub(super) verification: Option<&'static str>,
 }
@@ -16,49 +16,85 @@ fn document(issue: &str, query: &str) -> Option<OfficialDoc> {
     Some(match (issue, query) {
         ("rust.type_mismatch", "Rust E0308 mismatched types") => OfficialDoc {
             url: "https://doc.rust-lang.org/error_codes/E0308.html",
-            marker: "error code e0308",
+            markers: &["error code e0308"],
             guidance: "Compare the type expected at the highlighted expression with the type the compiler found.",
+            verification: None,
+        },
+        ("rust.type_mismatch", "Rust E0271 type mismatch") => OfficialDoc {
+            url: "https://doc.rust-lang.org/error_codes/E0271.html",
+            markers: &["error code e0271", "associated type"],
+            guidance: "Compare the trait bound's required associated type with the type declared by the implementation.",
+            verification: None,
+        },
+        ("", "Rust E0382 use of moved value") => OfficialDoc {
+            url: "https://doc.rust-lang.org/error_codes/E0382.html",
+            markers: &["error code e0382", "ownership"],
+            guidance: "Find the earlier move and check whether that operation can borrow the value instead of taking ownership.",
+            verification: None,
+        },
+        ("", "Rust E0425 cannot find value") => OfficialDoc {
+            url: "https://doc.rust-lang.org/error_codes/E0425.html",
+            markers: &["error code e0425", "unresolved name"],
+            guidance: "Check the spelling of the unresolved identifier and whether it is declared, visible, or imported in the current scope.",
             verification: None,
         },
         ("rust.unresolved_import", "Rust E0432 unresolved import") => OfficialDoc {
             url: "https://doc.rust-lang.org/error_codes/E0432.html",
-            marker: "error code e0432",
+            markers: &["error code e0432"],
             guidance: "Check the highlighted import spelling, its module path, and the crate dependency when it is an external import.",
             verification: None,
         },
         ("rust.borrow_conflict", "Rust E0502 conflicting borrows") => OfficialDoc {
             url: "https://doc.rust-lang.org/error_codes/E0502.html",
-            marker: "error code e0502",
+            markers: &["error code e0502"],
             guidance: "Use the compiler's marked locations to check where the earlier borrow ends and where the mutable borrow starts.",
+            verification: None,
+        },
+        ("", "git unknown command line option" | "git unknown subcommand") => OfficialDoc {
+            url: "https://git-scm.com/docs/git",
+            markers: &["synopsis", "git commands", "--version"],
+            guidance: "Check whether the argument belongs to Git itself or its subcommand, then compare it with the options and commands listed by your installed Git.",
+            verification: None,
+        },
+        ("", "Cargo unexpected command line argument" | "Cargo no such subcommand") => OfficialDoc {
+            url: "https://doc.rust-lang.org/cargo/commands/cargo.html",
+            markers: &["cargo(1)", "external tools", "--list"],
+            guidance: "Check whether the argument belongs to Cargo or its subcommand. Use cargo --list to see the commands available in your installation.",
+            verification: None,
+        },
+        ("", "Python interpreter unknown command line option") => OfficialDoc {
+            url: "https://docs.python.org/3/using/cmdline.html",
+            markers: &["command line and environment", "interface options", "generic options"],
+            guidance: "Compare the rejected option and its position with the help for the Python interpreter you invoked. Options can differ by release and implementation.",
             verification: None,
         },
         ("git.repository_missing", _) => OfficialDoc {
             url: "https://git-scm.com/docs/git-rev-parse",
-            marker: "--show-toplevel",
+            markers: &["--show-toplevel"],
             guidance: "git rev-parse --show-toplevel inspects the working tree root.",
             verification: Some("git rev-parse --show-toplevel"),
         },
         ("git.upstream_missing", _) => OfficialDoc {
             url: "https://git-scm.com/docs/git-push",
-            marker: "--set-upstream",
+            markers: &["--set-upstream"],
             guidance: "Review upstream tracking configuration before changing it; the documentation describes --set-upstream.",
             verification: None,
         },
         ("python.module_missing", _) => OfficialDoc {
             url: "https://docs.python.org/3/library/venv.html",
-            marker: "virtual environment",
+            markers: &["virtual environment"],
             guidance: "Compare the active Python interpreter and its virtual environment.",
             verification: None,
         },
         ("python.externally_managed", _) => OfficialDoc {
             url: "https://packaging.python.org/en/latest/specifications/externally-managed-environments/",
-            marker: "externally-managed",
+            markers: &["externally-managed"],
             guidance: "Review the distribution-managed Python environment and virtual environment guidance.",
             verification: None,
         },
         ("docker.daemon_unavailable", _) => OfficialDoc {
             url: "https://docs.docker.com/reference/cli/docker/context/show/",
-            marker: "docker context show",
+            markers: &["docker context show"],
             guidance: "docker context show inspects the active Docker context.",
             verification: Some("docker context show"),
         },
@@ -70,17 +106,16 @@ fn document_matches(doc: OfficialDoc, bytes: &[u8]) -> bool {
     let Ok(text) = std::str::from_utf8(bytes) else {
         return false;
     };
-    evidence_text::html_text(text)
+    let visible = evidence_text::html_text(text)
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")
-        .to_ascii_lowercase()
-        .contains(doc.marker)
+        .to_ascii_lowercase();
+    doc.markers.iter().all(|marker| visible.contains(marker))
 }
 
 pub(super) fn official(issue: Option<&str>, query: &str, deadline: Instant) -> Option<OfficialDoc> {
-    let issue = issue?;
-    let doc = document(issue, query)?;
+    let doc = document(issue.unwrap_or(""), query)?;
     let directory = research_cache::location()?;
     let mut cache = research_cache::Cache::open(&directory, "official-docs")?;
     let now = research::timestamp().ok()?;
@@ -161,17 +196,10 @@ fn relevant(query: &str, issue: Option<&str>, title: &str, body: &str) -> bool {
                 .next()
                 .unwrap_or("")
                 .to_ascii_lowercase();
-            let subject_matches = if subject == "linux" {
-                ["linux", "ubuntu", "debian", "fedora"]
-                    .iter()
-                    .any(|word| contains(&title, word) || contains(&body, word))
-            } else {
-                !subject.is_empty() && (contains(&title, &subject) || contains(&body, &subject))
-            };
-            matches_symptom && subject_matches
+            matches_symptom && research_assessment::relevant_subject(&subject, &title, &body)
         }
-        None => research_assessment::unknown_markers(query).is_some_and(|(program, markers)| {
-            (contains(&title, program) || contains(&body, program))
+        None => research_assessment::unknown_markers(query).is_some_and(|(subject, markers)| {
+            research_assessment::relevant_subject(subject, &title, &body)
                 && markers.iter().any(|marker| contains(&title, marker))
         }),
     }
@@ -310,6 +338,38 @@ mod tests {
         assert_eq!(page.url, "https://doc.rust-lang.org/error_codes/E0502.html");
         assert!(document_matches(page, b"<h1>Error code E0502</h1>"));
         assert!(!document_matches(page, b"<h1>Error code E0432</h1>"));
+    }
+
+    #[test]
+    fn fixed_compiler_pages_require_supporting_visible_explanations() {
+        let doc = document("", "Rust E0382 use of moved value").unwrap();
+        assert!(document("rust.type_mismatch", "Rust E0382 use of moved value").is_none());
+        assert!(!document_matches(
+            doc,
+            b"<h1>Error code E0382</h1><style>ownership</style>"
+        ));
+        assert!(document_matches(
+            doc,
+            b"<h1>Error code E0382</h1><p>Check where ownership changed.</p>"
+        ));
+    }
+
+    #[test]
+    fn official_syntax_docs_only_follow_exact_public_queries() {
+        for (query, url) in [
+            ("git unknown subcommand", "https://git-scm.com/docs/git"),
+            (
+                "Cargo no such subcommand",
+                "https://doc.rust-lang.org/cargo/commands/cargo.html",
+            ),
+            (
+                "Python interpreter unknown command line option",
+                "https://docs.python.org/3/using/cmdline.html",
+            ),
+        ] {
+            assert_eq!(document("", query).unwrap().url, url);
+            assert!(document("", &format!("{query} private context")).is_none());
+        }
     }
 
     #[test]

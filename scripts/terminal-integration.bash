@@ -189,6 +189,9 @@ _termsense_read_file() {
         if _termsense_auto_capture && _termsense_file_operand "$name" "$@" &&
            executable=$(type -P "$name") && [[ $executable == /* ]]; then
             TERMSENSE_AUTO_DIAGNOSIS=1 "$_termsense_binary" run -- "$executable" "$@"
+        elif [[ $name == ls ]] && _termsense_auto_capture && _termsense_syntax_shape "$name" "$@" &&
+             executable=$(type -P "$name") && [[ $executable == /* ]]; then
+            "$_termsense_binary" run --automatic-syntax -- "$executable" "$@"
         else
             command "$name" "$@"
         fi
@@ -320,6 +323,26 @@ _termsense_auto_dev_eligible() {
     esac
 }
 
+# Rust validates the full shape before capturing stderr. Keep unrelated and
+# potentially interactive forms on the direct shell path.
+_termsense_syntax_shape() {
+    local name=$1
+    shift
+    local first=${1-}
+    if [[ $name == ls && $first == --color=auto ]]; then shift; first=${1-}; fi
+    if [[ $first == --?* && $first != --help && $first != --version &&
+          $first != --list && $first != *=* && $# == 1 ]]; then
+        return 0
+    fi
+    case "$name" in
+        git) [[ ( $# == 1 && $first == [a-z][a-z]* ) ||
+                 ( $# == 3 && $first == -C && $3 == [a-z][a-z]* ) ]] ;;
+        cargo|systemctl) [[ $# == 1 && $first == [a-z][a-z]* ]] ;;
+        docker) [[ $# == 2 && $first == [a-z][a-z]* && $2 == ls ]] ;;
+        *) return 1 ;;
+    esac
+}
+
 _termsense_dev_command() {
     local name=$1 executable
     shift
@@ -327,6 +350,10 @@ _termsense_dev_command() {
         if _termsense_auto_capture && _termsense_auto_dev_eligible "$name" "$@" &&
            executable=$(type -P "$name") && [[ $executable == /* ]]; then
             TERMSENSE_AUTO_DIAGNOSIS=1 "$_termsense_binary" run -- "$executable" "$@"
+        elif [[ $name != node && $name != apt ]] &&
+             _termsense_auto_capture && _termsense_syntax_shape "$name" "$@" &&
+             executable=$(type -P "$name") && [[ $executable == /* ]]; then
+            "$_termsense_binary" run --automatic-syntax -- "$executable" "$@"
         else
             command "$name" "$@"
         fi

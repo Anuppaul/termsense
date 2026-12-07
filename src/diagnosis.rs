@@ -2,6 +2,7 @@
 //! No subprocesses, persistence, network access or repair execution.
 
 mod assertion;
+mod command_syntax;
 mod command_typo;
 pub mod context;
 mod diagnostic_formats;
@@ -33,6 +34,7 @@ pub mod retrieval;
 pub mod runtime_context;
 pub mod software_context;
 pub mod solutions;
+mod syntax_capture;
 pub mod system_context;
 pub mod terminal_capture;
 mod terminal_research;

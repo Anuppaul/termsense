@@ -270,18 +270,41 @@ fn shell_word(value: &str) -> Option<String> {
     Some(format!("'{}'", value.replace('\'', "'\\''")))
 }
 
+fn git_directory_options(args: &[String]) -> Option<String> {
+    let mut words = Vec::new();
+    let mut args = args.iter().map(String::as_str);
+    while let Some(flag) = args.next() {
+        match flag {
+            "-C" | "--git-dir" | "--work-tree" => {
+                words.push(flag.to_owned());
+                let value = args.next()?;
+                words.push(if value.is_empty() {
+                    "''".into()
+                } else {
+                    shell_word(value)?
+                });
+            }
+            "--no-pager"
+            | "--no-optional-locks"
+            | "--no-replace-objects"
+            | "--literal-pathspecs" => {}
+            flag if flag.starts_with("--git-dir=") || flag.starts_with("--work-tree=") => {
+                words.push(shell_word(flag)?);
+            }
+            _ => break,
+        }
+    }
+    (!words.is_empty()).then(|| words.join(" "))
+}
+
 fn local_actions(program: &str, issue: &str, args: &[String], text: &str) -> Vec<String> {
     let mut actions = Vec::new();
     match issue {
         "git.repository_missing" if program == "git" => {
-            if let [flag, dir, ..] = args {
-                if flag == "-C" {
-                    if let Some(dir) = shell_word(dir) {
-                        actions.push(format!("git -C {dir} rev-parse --show-toplevel"));
-                        actions.push("If that directory is not your repository, use its actual path with git -C, or run git status from your repository. Do not initialize the wrong directory.".into());
-                        return actions;
-                    }
-                }
+            if let Some(options) = git_directory_options(args) {
+                actions.push(format!("git {options} rev-parse --show-toplevel"));
+                actions.push("Verify that the selected directory or repository metadata path is the one you intended. Once the check resolves your repository, retry the original command.".into());
+                return actions;
             }
             actions.push("git rev-parse --show-toplevel".into());
             actions.push("If it fails, change into the existing repository and retry git status; do not run git init unless creating a new repository is intended.".into());
@@ -289,6 +312,9 @@ fn local_actions(program: &str, issue: &str, args: &[String], text: &str) -> Vec
         "python.module_missing" if matches!(program, "python" | "python3") => {
             actions.push(format!("{program} -c 'import sys; print(sys.executable)'"));
             actions.push(format!("{program} -m pip --version"));
+            actions.push(format!(
+                "{program} -c 'import sys; print(sys.prefix); print(sys.base_prefix)'"
+            ));
             let module = text.lines().rev().find_map(|line| {
                 let name = line
                     .trim()
@@ -477,17 +503,80 @@ fn render_model_free(
                 line(&format!("  Next: {action}"));
             }
         }
+        let verification = (report.diagnostic.as_deref() == Some("git.repository_missing"))
+            .then(|| git_directory_options(arguments.as_deref().unwrap_or_default()))
+            .flatten()
+            .map(|options| format!("git {options} rev-parse --show-toplevel"));
         super::terminal_research::run(
             program,
             text,
             &report,
             width,
             started.map(|start| start.elapsed()),
+            verification.as_deref(),
         );
     }
 }
 
-fn render(program: &str, arguments: &[OsString], status: u8, capture: Capture) {
+fn render_syntax_failure(program: &str, args: &[OsString], status: u8, text: &str) -> bool {
+    let Some(args) = utf8_arguments(args) else {
+        return false;
+    };
+    let Some(rejection) = super::command_syntax::analyze(program, &args, status, text) else {
+        return false;
+    };
+    use super::command_syntax::RejectionKind;
+    let rejected = match rejection.kind {
+        RejectionKind::Option => "an option",
+        RejectionKind::Subcommand => "a subcommand",
+    };
+    line(&format!("TermSense: {program} rejected {rejected}."));
+    if let Some(correction) = rejection.correction {
+        let words = args.iter().enumerate().map(|(index, value)| {
+            let value = if index == rejection.index {
+                correction.replacement
+            } else {
+                value
+            };
+            // Fish and POSIX shells interpret some backslash sequences in
+            // single quotes differently. Withhold a portable copy in that case.
+            if value.contains('\\') {
+                return None;
+            }
+            shell_word(value).map(|quoted| {
+                if value
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || b"-._/+".contains(&c))
+                {
+                    value.to_owned()
+                } else {
+                    quoted
+                }
+            })
+        });
+        if let Some(words) = words.collect::<Option<Vec<_>>>() {
+            line(&format!("  Evidence: {}", correction.reason));
+            line("  Suggested solution:");
+            line(&format!("    {program} {}", words.join(" ")));
+            return true;
+        }
+    }
+    let width = terminal_width();
+    human_line(
+        "  Check:",
+        "The program rejected the argument, and local evidence did not establish a single correction.",
+        width,
+    );
+    super::terminal_research::run_query(
+        super::web_query::query_for_syntax(program, rejection.kind),
+        None,
+        width,
+        None,
+    );
+    true
+}
+
+fn render(program: &str, arguments: &[OsString], status: u8, capture: Capture, syntax: bool) {
     if !capture.complete {
         line("TermSense: incomplete stderr; diagnosis withheld.");
         return;
@@ -501,8 +590,11 @@ fn render(program: &str, arguments: &[OsString], status: u8, capture: Capture) {
         return;
     };
     let text = visible.as_ref();
+    if syntax && render_syntax_failure(program, arguments, status, text) {
+        return;
+    }
     let advanced = std::env::var("TERMSENSE_EXPERIMENTAL").as_deref() == Ok("1");
-    let automatic = std::env::var("TERMSENSE_AUTO_DIAGNOSIS").as_deref() == Ok("1");
+    let automatic = syntax || std::env::var("TERMSENSE_AUTO_DIAGNOSIS").as_deref() == Ok("1");
     if automatic || (!advanced && program == "ls") {
         render_model_free(program, arguments, status, text, automatic);
         return;
@@ -665,6 +757,14 @@ fn render(program: &str, arguments: &[OsString], status: u8, capture: Capture) {
 }
 
 pub fn run(args: &[OsString]) -> u8 {
+    run_with_capture(args, false)
+}
+
+pub fn run_automatic_syntax(args: &[OsString]) -> u8 {
+    run_with_capture(args, true)
+}
+
+fn run_with_capture(args: &[OsString], syntax: bool) -> u8 {
     let Some((executable, arguments)) = args.split_first() else {
         line("TermSense: no executable supplied.");
         return 2;
@@ -673,7 +773,18 @@ pub fn run(args: &[OsString]) -> u8 {
         .file_name()
         .and_then(|name| name.to_str())
         .unwrap_or("");
-    let mut child = match Command::new(executable)
+    if syntax
+        && (!super::terminal_research::is_foreground_terminal()
+            || !super::syntax_capture::eligible(executable, program, arguments))
+    {
+        return exec_native(args, Some(program));
+    }
+    let mut command = Command::new(executable);
+    if syntax {
+        use std::os::unix::process::CommandExt;
+        command.arg0(program);
+    }
+    let mut child = match command
         .args(arguments)
         .stdin(Stdio::inherit())
         .stdout(Stdio::inherit())
@@ -699,7 +810,7 @@ pub fn run(args: &[OsString]) -> u8 {
     let code = exit_code(&status);
     if let Some(capture) = capture {
         if code != 0 && status.signal().is_none() {
-            render(program, arguments, code, capture);
+            render(program, arguments, code, capture, syntax);
         }
     }
     finish_status(status)
@@ -862,12 +973,20 @@ impl EventCapture {
 }
 
 pub fn run_passthrough(args: &[OsString]) -> u8 {
+    exec_native(args, None)
+}
+
+fn exec_native(args: &[OsString], arg0: Option<&str>) -> u8 {
     use std::os::unix::process::CommandExt;
     let Some((executable, arguments)) = args.split_first() else {
         line("TermSense: no executable supplied.");
         return 2;
     };
-    execution_error(Command::new(executable).args(arguments).exec())
+    let mut command = Command::new(executable);
+    if let Some(name) = arg0 {
+        command.arg0(name);
+    }
+    execution_error(command.args(arguments).exec())
 }
 
 fn execution_error(error: io::Error) -> u8 {

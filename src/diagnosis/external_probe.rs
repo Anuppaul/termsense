@@ -31,12 +31,24 @@ fn spec(program: &str) -> Option<(&'static str, &'static [&'static str])> {
 }
 
 fn bounded(path: &str, args: &[&str]) -> Result<Vec<u8>, &'static str> {
-    let mut child = Command::new(path)
-        .args(args)
-        .env_clear()
-        .env("PATH", "/usr/bin:/bin")
-        .env("LC_ALL", "C")
-        .current_dir("/")
+    bounded_output(
+        Command::new(path)
+            .args(args)
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .env("LC_ALL", "C")
+            .current_dir("/"),
+        LIMIT,
+        TIMEOUT,
+    )
+}
+
+pub(super) fn bounded_output(
+    command: &mut Command,
+    limit: usize,
+    timeout: Duration,
+) -> Result<Vec<u8>, &'static str> {
+    let mut child = command
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .stdout(Stdio::piped())
@@ -56,12 +68,12 @@ fn bounded(path: &str, args: &[&str]) -> Result<Vec<u8>, &'static str> {
         Err("io_error")
     } else {
         loop {
-            if start.elapsed() >= TIMEOUT {
+            if start.elapsed() >= timeout {
                 break Err("timeout");
             }
             match stdout.read(&mut buf) {
                 Ok(n) if n > 0 => {
-                    if bytes.len() + n > LIMIT {
+                    if bytes.len() + n > limit {
                         break Err("output_limit");
                     }
                     bytes.extend_from_slice(&buf[..n]);
@@ -86,8 +98,7 @@ fn bounded(path: &str, args: &[&str]) -> Result<Vec<u8>, &'static str> {
         }
     };
     if result.is_err() {
-        // The child is in its own process group. No shell or arbitrary command
-        // is accepted. Kill the group before reaping the direct child.
+        // The child is in its own process group. The caller supplies a fixed introspection command. Kill the group before reaping the direct child.
         // SAFETY: pid was returned by spawn and fits Linux pid_t.
         unsafe {
             libc::kill(-(child.id() as libc::pid_t), libc::SIGKILL);

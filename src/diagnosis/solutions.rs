@@ -116,19 +116,91 @@ pub(super) fn diagnostic_purpose(args: &[&str]) -> Option<&'static str> {
     }
 }
 
+pub(super) fn evidence_clauses(text: &str) -> impl Iterator<Item = &str> {
+    text.lines().flat_map(|mut remaining| {
+        std::iter::from_fn(move || {
+            if remaining.is_empty() {
+                return None;
+            }
+            // A dot preceded by whitespace can be a path operand. Keep
+            // everything after that dot in the same command candidate.
+            let next_sentence = remaining.match_indices(". ").find(|&(start, _)| {
+                start > 0 && !remaining.as_bytes()[start - 1].is_ascii_whitespace()
+            });
+            let (clause, next) =
+                next_sentence.map_or((remaining, ""), |(start, _)| remaining.split_at(start + 2));
+            remaining = next;
+            Some(clause.trim())
+        })
+    })
+}
+
+fn directive<'a>(clause: &'a str, prefixes: &[&str]) -> Option<&'a str> {
+    prefixes.iter().find_map(|prefix| {
+        clause
+            .get(..prefix.len())
+            .filter(|head| head.eq_ignore_ascii_case(prefix))
+            .map(|_| &clause[prefix.len()..])
+    })
+}
+
+const CHECK_DIRECTIVES: &[&str] = &[
+    "check ", "inspect ", "compare ", "verify ", "look at ", "review ",
+];
+
+pub(super) fn recommends_check(clause: &str, signals: &[&str]) -> bool {
+    if clause.contains(['?', ';', '|', '&', '>', '<', '$', '\\']) {
+        return false;
+    }
+    directive(clause, CHECK_DIRECTIVES).is_some_and(|rest| {
+        let rest = rest.to_lowercase();
+        ![" not ", " before running ", " output from "]
+            .iter()
+            .any(|qualifier| rest.contains(qualifier))
+            && signals
+                .iter()
+                .any(|signal| super::research_assessment::contains_phrase(&rest, signal))
+    })
+}
+
+fn documented_command(clause: &str) -> &str {
+    // Only complete allowlisted commands survive extraction. Prose can
+    // introduce a command, but shell chaining and substitutions cannot.
+    let Some(rest) = directive(
+        clause,
+        &["run ", "use ", "try ", "check with ", "verify with "],
+    ) else {
+        return clause
+            .strip_prefix('`')
+            .and_then(|text| text.strip_suffix('`'))
+            .unwrap_or(clause);
+    };
+    if rest.contains(['?', ';', '|', '&', '>', '<', '$', '\\']) {
+        return "";
+    }
+    let suffixes = [" to ", " in ", " from ", " before "];
+    if let Some((command, suffix)) = rest.strip_prefix('`').and_then(|text| text.split_once('`')) {
+        if matches!(suffix, "" | ".") || suffixes.iter().any(|prefix| suffix.starts_with(prefix)) {
+            return command;
+        }
+        return "";
+    }
+    let end = suffixes.iter().filter_map(|marker| rest.find(marker)).min();
+    let command = end.map_or(rest, |end| &rest[..end]);
+    command
+        .strip_suffix('.')
+        .filter(|_| !command.ends_with(" ."))
+        .unwrap_or(command)
+}
+
 pub(super) fn extract_checks(text: &str) -> Vec<DiagnosticCheck> {
     let mut checks = Vec::new();
     let mut seen = BTreeSet::new();
-    for line in text.lines() {
-        let line = line.trim();
-        let line = line.strip_prefix("$ ").unwrap_or(line);
-        // Permit an exact inline-code wrapper, never arbitrary Markdown,
-        // shell metacharacters, redirections, substitutions or pipelines.
-        let line = line
-            .strip_prefix('`')
-            .and_then(|s| s.strip_suffix('`'))
-            .unwrap_or(line);
-        let args: Vec<_> = line.split_ascii_whitespace().collect();
+    for clause in evidence_clauses(text) {
+        let clause = clause.strip_prefix("$ ").unwrap_or(clause);
+        let args: Vec<_> = documented_command(clause)
+            .split_ascii_whitespace()
+            .collect();
         if let Some(purpose) = diagnostic_purpose(&args) {
             let command = args.join(" ");
             if seen.insert(command.clone()) {

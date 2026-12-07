@@ -95,6 +95,28 @@ function _termsense_fish_eligible
     end
 end
 
+function _termsense_fish_syntax_shape
+    set -l name "$argv[1]"
+    set -e argv[1]
+    if test (count $argv) -eq 1
+        if string match -qr '^--[a-zA-Z0-9-]{2,64}$' -- "$argv[1]"
+            and not contains -- "$argv[1]" --help --version --list
+            return 0
+        end
+        if contains -- "$name" git cargo systemctl
+            string match -qr '^[a-z]{2,}$' -- "$argv[1]"
+            return $status
+        end
+    else if test "$name" = git; and test (count $argv) -eq 3; and test "$argv[1]" = -C
+        string match -qr '^[a-z]{2,}$' -- "$argv[3]"
+        return $status
+    else if test "$name" = docker; and test (count $argv) -eq 2; and test "$argv[2]" = ls
+        string match -qr '^[a-z]{2,}$' -- "$argv[1]"
+        return $status
+    end
+    return 1
+end
+
 function _termsense_fish_command
     set -l name "$argv[1]"
     set -e argv[1]
@@ -103,6 +125,14 @@ function _termsense_fish_command
         if string match -q '/*' -- "$executable"
             set -lx TERMSENSE_AUTO_DIAGNOSIS 1
             command "$_termsense_fish_binary" run -- "$executable" $argv
+            return $status
+        end
+    else if _termsense_fish_ready "$name"
+        and contains -- "$name" git python python3 ls cargo docker systemctl
+        and _termsense_fish_syntax_shape "$name" $argv
+        set -l executable (command -s -- "$name")
+        if string match -q '/*' -- "$executable"
+            command "$_termsense_fish_binary" run --automatic-syntax -- "$executable" $argv
             return $status
         end
     end
@@ -147,7 +177,7 @@ function termsense_auto_start
         if test "$TERMSENSE_BYPASS" = 1; or test "$TERMSENSE_OUTPUT" = quiet; or not test -x "$_termsense_fish_binary"
             return 0
         end
-        set -l name (string match -rg '^[[:blank:]]*(git|python3?|ls|cat|stat|head|tail)(?=$|[[:blank:]])' -- "$argv[1]")
+        set -l name (string match -rg '^[[:blank:]]*(git|python3?|ls|cat|stat|head|tail|cargo|docker|systemctl)(?=$|[[:blank:]])' -- "$argv[1]")
         if not set -q name[1]; or functions -q "$name"; or not command -q -- "$name"
             return 0
         end
@@ -172,19 +202,24 @@ function termsense_auto_start
         function ls
             # Fish's system GNU ls function uses color and indicators on the
             # terminal. Keep the original for other binaries and contexts.
-            if _termsense_fish_ready ls; and _termsense_fish_eligible ls $argv
+            if _termsense_fish_ready ls
+                and begin; _termsense_fish_eligible ls $argv; or _termsense_fish_syntax_shape ls $argv; end
                 set -l executable (command -s -- ls)
                 if contains -- "$executable" /usr/bin/ls /bin/ls
                     and not command -q colorls
                     and test "$TERM_PROGRAM" != Apple_Terminal
                     set -lx TERMSENSE_AUTO_DIAGNOSIS 1
+                    set -l auto_syntax
+                    if _termsense_fish_syntax_shape ls $argv
+                        set auto_syntax --automatic-syntax
+                    end
                     if set -q __fish_ls_command
                         if test "$__fish_ls_command" = ls
-                            command "$_termsense_fish_binary" run -- "$executable" $__fish_ls_color_opt $__fish_ls_indicators_opt $argv
+                            command "$_termsense_fish_binary" run $auto_syntax -- "$executable" $__fish_ls_color_opt $__fish_ls_indicators_opt $argv
                             return $status
                         end
                     else
-                        command "$_termsense_fish_binary" run -- "$executable" --color=auto -F $argv
+                        command "$_termsense_fish_binary" run $auto_syntax -- "$executable" --color=auto -F $argv
                         return $status
                     end
                 end
