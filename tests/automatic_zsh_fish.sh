@@ -12,6 +12,10 @@ export TERM=dumb SHELL=/bin/sh
 
 cat > "$TS_BINARY" <<'SH'
 #!/bin/sh
+if [ "$1" = shell-missing ] && [ "$2" = -- ] && [ "$3" = termsense_shell_fixture_unknown_7481 ]; then
+    printf '%s\n' 'TermSense: Command not found.' >&2
+    exit 0
+fi
 [ "$TERMSENSE_AUTO_DIAGNOSIS" = 1 ] && [ "$1" = run ] && [ "$2" = -- ] || exit 99
 shift 2
 printf '%s\n' "${1##*/}" >> "$TS_CAPTURE_LOG"
@@ -70,7 +74,7 @@ COMMANDS
     [[ $(grep -Ec '(^| )RC=1$' "$tmp/$name.lines") == 2 ]]
     [[ $(grep -Ec '(^| )RC=127$' "$tmp/$name.lines") == 2 ]]
     [[ $(grep -Fc 'TermSense: The shell could not enter the directory.' "$tmp/$name.lines") == 1 ]]
-    [[ $(grep -Fc 'TermSense: The shell could not find the command.' "$tmp/$name.lines") == 1 ]]
+    [[ $(grep -Fc 'TermSense: Command not found.' "$tmp/$name.lines") == 1 ]]
     grep -Eq '(^| )untouched-python$' "$tmp/$name.lines"
     grep -Eq '(^| )untouched-head$' "$tmp/$name.lines"
 

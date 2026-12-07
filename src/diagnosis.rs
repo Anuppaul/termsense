@@ -1,12 +1,19 @@
 //! Pure, conservative classification of explicitly supplied command outcomes.
 //! No subprocesses, persistence, network access or repair execution.
 
+mod active_investigation;
+mod active_repairs;
 mod assertion;
 mod command_syntax;
 mod command_typo;
 pub mod context;
 mod diagnostic_formats;
+pub mod doctor;
 pub mod draft_knowledge;
+pub mod dynamic_engine;
+pub mod dynamic_fetch;
+mod dynamic_knowledge;
+mod dynamic_reason;
 pub mod evidence;
 pub mod evidence_analysis;
 mod evidence_text;
@@ -26,12 +33,15 @@ pub mod neural_ood;
 pub mod package_context;
 mod probes;
 pub mod reasoning;
+mod repair_local;
+mod repair_web;
 pub mod research;
 mod research_assessment;
 mod research_cache;
 pub mod research_policy;
 pub mod retrieval;
 pub mod runtime_context;
+mod runtime_evidence;
 pub mod software_context;
 pub mod solutions;
 mod syntax_capture;

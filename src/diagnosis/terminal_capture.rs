@@ -219,7 +219,7 @@ fn render_structured(program: &str, arguments: &[OsString], status: u8, text: &s
     }
 }
 
-fn terminal_width() -> usize {
+pub(super) fn terminal_width() -> usize {
     use std::os::fd::AsRawFd;
     let stderr = io::stderr();
     if stderr.is_terminal() {
@@ -255,7 +255,7 @@ pub(super) fn human_line(prefix: &str, message: &str, width: usize) {
 
 // Quote only bounded printable local operands. Never interpolate captured text
 // into shell syntax, never evaluate the generated commands.
-fn shell_word(value: &str) -> Option<String> {
+pub(super) fn shell_word(value: &str) -> Option<String> {
     if value.is_empty()
         || value.len() > 512
         || value.chars().any(|c| {
@@ -335,6 +335,10 @@ fn local_actions(program: &str, issue: &str, args: &[String], text: &str) -> Vec
             actions.push("Activate the intended virtual environment and install the verified project dependency there if it is missing. An import name is not necessarily a pip package name; do not guess.".into());
         }
         "filesystem.path_missing" if program == "ls" => {
+            let args = match args {
+                [flag, rest @ ..] if flag == "--color=auto" => rest,
+                _ => args,
+            };
             let operand = match args {
                 [path] if !path.starts_with('-') => Some(path.as_str()),
                 [flag, path] if flag == "--" => Some(path.as_str()),
@@ -576,7 +580,15 @@ fn render_syntax_failure(program: &str, args: &[OsString], status: u8, text: &st
     true
 }
 
-fn render(program: &str, arguments: &[OsString], status: u8, capture: Capture, syntax: bool) {
+fn render(
+    executable: &std::ffi::OsStr,
+    program: &str,
+    arguments: &[OsString],
+    status: u8,
+    capture: Capture,
+    syntax: bool,
+    observation_root: Option<&Path>,
+) {
     if !capture.complete {
         line("TermSense: incomplete stderr; diagnosis withheld.");
         return;
@@ -595,6 +607,21 @@ fn render(program: &str, arguments: &[OsString], status: u8, capture: Capture, s
     }
     let advanced = std::env::var("TERMSENSE_EXPERIMENTAL").as_deref() == Ok("1");
     let automatic = syntax || std::env::var("TERMSENSE_AUTO_DIAGNOSIS").as_deref() == Ok("1");
+    if !advanced
+        && executable.to_str().is_some_and(|executable| {
+            (observation_root.is_some()
+                || super::repair_web::externally_managed(executable, arguments, status, text))
+                && super::dynamic_engine::render(
+                    executable,
+                    arguments,
+                    status,
+                    text,
+                    observation_root,
+                )
+        })
+    {
+        return;
+    }
     if automatic || (!advanced && program == "ls") {
         render_model_free(program, arguments, status, text, automatic);
         return;
@@ -641,6 +668,17 @@ fn render(program: &str, arguments: &[OsString], status: u8, capture: Capture, s
         fallback = reasoning::analyze(program, i32::from(status), text, true, arguments, true);
         &fallback
     };
+    if !advanced
+        && matches!(
+            report.outcome,
+            Outcome::Unknown | Outcome::KnowledgeUnavailable
+        )
+        && executable.to_str().is_some_and(|executable| {
+            super::dynamic_engine::render(executable, arguments, status, text, observation_root)
+        })
+    {
+        return;
+    }
     match report.outcome {
         Outcome::Success | Outcome::ExpectedNonMatch => {}
         Outcome::Incomplete => line("TermSense: incomplete stderr; diagnosis withheld."),
@@ -756,15 +794,15 @@ fn render(program: &str, arguments: &[OsString], status: u8, capture: Capture, s
     }
 }
 
-pub fn run(args: &[OsString]) -> u8 {
-    run_with_capture(args, false)
+pub fn run(args: &[OsString], observation_root: Option<&Path>) -> u8 {
+    run_with_capture(args, false, observation_root)
 }
 
 pub fn run_automatic_syntax(args: &[OsString]) -> u8 {
-    run_with_capture(args, true)
+    run_with_capture(args, true, None)
 }
 
-fn run_with_capture(args: &[OsString], syntax: bool) -> u8 {
+fn run_with_capture(args: &[OsString], syntax: bool, observation_root: Option<&Path>) -> u8 {
     let Some((executable, arguments)) = args.split_first() else {
         line("TermSense: no executable supplied.");
         return 2;
@@ -810,7 +848,15 @@ fn run_with_capture(args: &[OsString], syntax: bool) -> u8 {
     let code = exit_code(&status);
     if let Some(capture) = capture {
         if code != 0 && status.signal().is_none() {
-            render(program, arguments, code, capture, syntax);
+            render(
+                executable,
+                program,
+                arguments,
+                code,
+                capture,
+                syntax,
+                observation_root,
+            );
         }
     }
     finish_status(status)

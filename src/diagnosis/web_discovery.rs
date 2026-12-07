@@ -1,8 +1,12 @@
 //! Optional broad-web discovery and fixed first-party documentation checks.
-//! No result URL is fetched, no search snippet is printed, and no command runs.
-use super::{evidence_text, research, research_assessment, research_cache};
+//! Search excerpts remain local. Public result content requires a separate exact-origin grant.
+use super::dynamic_reason::{Compatibility, EvidenceKind, EvidenceRef, ExtractedPage};
+use super::{evidence_text, repair_web, research, research_assessment, research_cache};
 use serde_json::{json, Value};
 use std::time::Instant;
+
+const EXTERNALLY_MANAGED: &str =
+    "https://packaging.python.org/en/latest/specifications/externally-managed-environments/";
 
 #[derive(Clone, Copy)]
 pub(super) struct OfficialDoc {
@@ -10,6 +14,37 @@ pub(super) struct OfficialDoc {
     markers: &'static [&'static str],
     pub(super) guidance: &'static str,
     pub(super) verification: Option<&'static str>,
+}
+
+pub(super) struct OfficialResult {
+    pub(super) doc: OfficialDoc,
+    pub(super) isolated_install: bool,
+    content: Option<(ExtractedPage, EvidenceRef)>,
+}
+
+impl OfficialResult {
+    fn new(doc: OfficialDoc, content: Option<ExtractedPage>, isolated_install: bool) -> Self {
+        Self {
+            doc,
+            isolated_install,
+            content: content.map(|document| {
+                (
+                    document,
+                    EvidenceRef {
+                        location: doc.url.into(),
+                        section: None,
+                        kind: EvidenceKind::OfficialDocumentation,
+                        compatibility: Compatibility::Generic,
+                    },
+                )
+            }),
+        }
+    }
+
+    pub(super) fn repair_page(&self) -> Option<repair_web::Page<'_>> {
+        let (document, source) = self.content.as_ref()?;
+        Some(repair_web::Page { document, source })
+    }
 }
 
 fn document(issue: &str, query: &str) -> Option<OfficialDoc> {
@@ -80,6 +115,12 @@ fn document(issue: &str, query: &str) -> Option<OfficialDoc> {
             guidance: "Review upstream tracking configuration before changing it; the documentation describes --set-upstream.",
             verification: None,
         },
+        ("git.numeric_configuration", _) => OfficialDoc {
+            url: "https://git-scm.com/docs/git-config",
+            markers: &["--show-origin", "--name-only", "type specifier"],
+            guidance: "Use Git's configuration query mode to identify which file supplies the setting, then compare its value with the requested integer type.",
+            verification: None,
+        },
         ("python.module_missing", _) => OfficialDoc {
             url: "https://docs.python.org/3/library/venv.html",
             markers: &["virtual environment"],
@@ -87,7 +128,7 @@ fn document(issue: &str, query: &str) -> Option<OfficialDoc> {
             verification: None,
         },
         ("python.externally_managed", _) => OfficialDoc {
-            url: "https://packaging.python.org/en/latest/specifications/externally-managed-environments/",
+            url: EXTERNALLY_MANAGED,
             markers: &["externally-managed"],
             guidance: "Review the distribution-managed Python environment and virtual environment guidance.",
             verification: None,
@@ -114,36 +155,93 @@ fn document_matches(doc: OfficialDoc, bytes: &[u8]) -> bool {
     doc.markers.iter().all(|marker| visible.contains(marker))
 }
 
-pub(super) fn official(issue: Option<&str>, query: &str, deadline: Instant) -> Option<OfficialDoc> {
+fn supports_isolated_install(doc: OfficialDoc, bytes: &[u8]) -> bool {
+    if doc.url != EXTERNALLY_MANAGED {
+        return false;
+    }
+    let Ok(html) = std::str::from_utf8(bytes) else {
+        return false;
+    };
+    let visible = evidence_text::html_text(html)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_ascii_lowercase();
+    visible.contains("should instead guide the end user towards using virtual environments")
+        && visible.contains("create a virtual environment using python3 -m venv path/to/venv. then use path/to/venv/bin/python and path/to/venv/bin/pip")
+}
+
+pub(super) fn official(
+    issue: Option<&str>,
+    query: &str,
+    deadline: Instant,
+) -> Option<OfficialResult> {
     let doc = document(issue.unwrap_or(""), query)?;
     let directory = research_cache::location()?;
     let mut cache = research_cache::Cache::open(&directory, "official-docs")?;
     let now = research::timestamp().ok()?;
     match cache.lookup("official-docs", doc.url, now) {
         research_cache::Lookup::Hit(report) => {
-            return (report["results"][0]["url"].as_str() == Some(doc.url)).then_some(doc);
+            if report["results"][0]["url"].as_str() != Some(doc.url) {
+                return None;
+            }
+            if report["content_checked"].as_bool() == Some(true)
+                && (doc.url != EXTERNALLY_MANAGED || report["isolated_install"].is_boolean())
+            {
+                return Some(OfficialResult::new(
+                    doc,
+                    serde_json::from_value(report["content"].clone()).ok(),
+                    doc.url == EXTERNALLY_MANAGED
+                        && report["isolated_install"].as_bool() == Some(true),
+                ));
+            }
         }
         research_cache::Lookup::Suppressed => return None,
         research_cache::Lookup::Miss => (),
     }
     let outcome = research::supplemental_fetch(doc.url, None, deadline);
-    let (matched, retry) = outcome.map_or((false, 0), |(status, retry, body)| {
-        (
-            (200..300).contains(&status) && document_matches(doc, &body),
-            retry,
-        )
-    });
+    let (matched, content, isolated_install, retry) =
+        outcome.map_or((false, None, false, 0), |(status, retry, body)| {
+            let matched = (200..300).contains(&status) && document_matches(doc, &body);
+            let content = matched
+                .then(|| {
+                    std::str::from_utf8(&body)
+                        .ok()
+                        .map(super::dynamic_reason::extract_html)
+                })
+                .flatten();
+            (
+                matched,
+                content,
+                matched && supports_isolated_install(doc, &body),
+                retry,
+            )
+        });
     let now = research::timestamp().ok()?;
     let report = matched.then(|| {
-        json!({
+        let mut record = json!({
             "provider": "official-docs",
             "retrieved_at_unix": now,
             "network_used": true,
+            "content_checked": true,
             "results": [{"url": doc.url}]
-        })
+        });
+        if doc.url == EXTERNALLY_MANAGED {
+            record["isolated_install"] = json!(isolated_install);
+        }
+        // Store bounded extracted evidence with the existing entry. Oversize
+        // documents still provide the verified reference without evicting it.
+        if let Some(value) = content
+            .as_ref()
+            .and_then(|page| serde_json::to_value(page).ok())
+            .filter(|page| page.to_string().len() <= 16 * 1024)
+        {
+            record["content"] = value;
+        }
+        record
     });
     let _ = cache.store("official-docs", doc.url, now, report.as_ref(), retry);
-    matched.then_some(doc)
+    matched.then(|| OfficialResult::new(doc, content, isolated_install))
 }
 
 // Only safe, ordinary HTTPS DNS URLs are rendered. No IP literals, userinfo,
@@ -243,12 +341,26 @@ fn links(
     links
 }
 
+pub(super) struct GeneralLead {
+    pub(super) url: String,
+    pub(super) check: Option<&'static str>,
+    pub(super) content_verified: bool,
+    downloaded: Option<(ExtractedPage, EvidenceRef)>,
+}
+
+impl GeneralLead {
+    pub(super) fn repair_page(&self) -> Option<repair_web::Page<'_>> {
+        let (document, source) = self.downloaded.as_ref()?;
+        Some(repair_web::Page { document, source })
+    }
+}
+
 pub(super) fn general(
-    query: &'static str,
+    query: &str,
     issue: Option<&str>,
     facts: &research_assessment::LocalEvidence,
     deadline: Instant,
-) -> Vec<String> {
+) -> Vec<GeneralLead> {
     let Ok(token) = std::env::var("TERMSENSE_BRAVE_API_KEY") else {
         return Vec::new();
     };
@@ -297,7 +409,58 @@ pub(super) fn general(
         None,
         retry,
     );
+    let mut budget = super::dynamic_fetch::PageBudget::new(deadline, 1);
+    let mut analyzed = false;
     results
+        .into_iter()
+        .filter_map(|url| {
+            let destination = super::dynamic_fetch::PublicPageUrl::parse(&url).ok();
+            let access = destination.as_ref().and_then(|destination| {
+                (!analyzed)
+                    .then(|| super::dynamic_fetch::PageBudget::authorize(destination).ok())
+                    .flatten()
+            });
+            let Some(access) = access else {
+                return Some(GeneralLead {
+                    url,
+                    check: None,
+                    content_verified: false,
+                    downloaded: None,
+                });
+            };
+            analyzed = true;
+            let Ok(public_page) = budget.fetch(&access) else {
+                return Some(GeneralLead {
+                    url,
+                    check: None,
+                    content_verified: false,
+                    downloaded: None,
+                });
+            };
+            let body = std::str::from_utf8(&public_page.body).ok()?;
+            let page = super::dynamic_reason::extract_html(body);
+            if !relevant(query, issue, &page.title, &page.text)
+                || !facts.compatible_web(&page.title, &page.text)
+            {
+                return None;
+            }
+            let check =
+                issue.and_then(|issue| research_assessment::public_manual_check(issue, &page.text));
+            let source = EvidenceRef {
+                location: public_page.url,
+                section: None,
+                // Search ranking and page markup confer no special authority.
+                kind: EvidenceKind::Other,
+                compatibility: Compatibility::Generic,
+            };
+            Some(GeneralLead {
+                url,
+                check,
+                content_verified: true,
+                downloaded: Some((page, source)),
+            })
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -379,5 +542,24 @@ mod tests {
         assert!(!document_matches(doc, b"<script>--show-toplevel</script>"));
         assert!(!document_matches(doc, b"<p>Unrelated page</p>"));
         assert!(document("unknown", "").is_none());
+    }
+
+    #[test]
+    fn isolated_install_requires_visible_affirmative_guidance() {
+        let doc = document("python.externally_managed", "").unwrap();
+        let rule =
+            "The installer should instead guide the end user towards using virtual environments.";
+        let steps = "Create a virtual environment using <code>python3 -m venv path/to/venv</code>. Then use <code>path/to/venv/bin/python</code> and <code>path/to/venv/bin/pip</code>.";
+        let content = format!("<p>{rule}</p><p>{steps}</p>");
+        assert!(supports_isolated_install(doc, content.as_bytes()));
+        assert!(!supports_isolated_install(doc, rule.as_bytes()));
+        assert!(!supports_isolated_install(
+            doc,
+            format!("<p>{rule}</p><script>{steps}</script>").as_bytes()
+        ));
+        assert!(!supports_isolated_install(
+            document("git.repository_missing", "").unwrap(),
+            content.as_bytes()
+        ));
     }
 }

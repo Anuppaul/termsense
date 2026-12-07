@@ -32,3 +32,9 @@ The adapters keep commands native in scripts and bypass capture for pipelines, r
 Native stdout and stderr are forwarded and the runner preserves command status and signal termination. Diagnostic lines go to stderr. Use `termsense run --passthrough -- PROGRAM ARGS` when an interactive program requires direct access to all terminal descriptors. Incomplete output, unsuitable terminal controls, or ambiguous evidence can withhold a diagnosis. Automatic activation adds no prompt status notices. The legacy manual Bash adapter still offers opt-in pipeline status notices.
 
 See the [README](../README.md) for installation, scoped inspection, and removal. For a compatibility report, include the version, distribution, shell, and a sanitized command and doctor result.
+
+## Dynamic command knowledge
+
+Use `termsense run -- PROGRAM ARGS` for commands outside the automatic shell adapters. On a supported native failure, TermSense can inspect the resolved executable, the distro's installed package database, and package-owned manual and completion files. It uses the package version and documented syntax without launching the executable as a discovery probe. Package discovery currently supports Debian-family metadata. Literal Fish completion declarations can contribute inventory without sourcing a script. Bash and Zsh procedural completion files are listed as local references.
+
+`termsense command-knowledge PROGRAM` prints installed identity, option arity, subcommands, and source paths. `termsense dynamic-diagnose --status CODE -- PROGRAM ARGS` reads stderr on stdin and returns the structured local analysis. It may abstain for unfamiliar parser formats, missing documentation, competing corrections, or unsafe changes. Shell aliases, pipelines, interactive apps, and redirections retain the existing adapter behavior.

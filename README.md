@@ -12,7 +12,7 @@ termsense --version
 termsense doctor
 ```
 
-Open a new interactive terminal after installing. Bash with the distribution startup files and Fish activate automatically. The replacement package has Debian revision `0.2.0~rc.1-7`, so APT can upgrade the earlier local candidate. The CLI version remains `0.2.0-rc.1`.
+Open a new interactive terminal after installing. Bash with the distribution startup files and Fish activate automatically. The replacement package has Debian revision `0.2.0~rc.1-12`, so APT can upgrade the earlier local candidate. The CLI version remains `0.2.0-rc.1`.
 
 For a portable install, extract `termsense_0.2.0-rc.1_linux_amd64.tar.gz` and run `./termsense-0.2.0-rc.1-linux-amd64/termsense --version`. You can place the executable on your PATH with `install -Dm755 termsense-0.2.0-rc.1-linux-amd64/termsense "$HOME/.local/bin/termsense"`. Keep the extracted `shell/` adapters where you can source them. From a source checkout, `bash scripts/install.sh` installs under `~/.local` by default.
 
@@ -55,6 +55,16 @@ For saved evidence, `termsense interpret PROGRAM --status CODE` reads stdin. Sup
 
 The frozen controlled reference evaluation identified 68 of 68 known cases and accepted 0 of 63 unknown cases across 25 fixture families and 12 domains. Independent field accuracy remains unmeasured. Legacy neural inference remains available through explicit research interfaces and has not passed independent field validation. Primary packages ship without a model.
 
+## Investigate unfamiliar commands
+
+Use `termsense run -- PROGRAM ARGS` to capture a command outside the shell adapters. TermSense can discover Debian package identity, installed version, and documented options and subcommands from local package files. Inspect those sources with `termsense command-knowledge PROGRAM`.
+
+For a failed input path, `termsense run --observe-root /absolute/project -- PROGRAM ARGS` authorizes read-only checks within that directory. TermSense may identify a uniquely plausible existing input and describe how to select it manually. It reports when the native failure or observation does not establish a repair. `dynamic-diagnose --observe-root /absolute/project` adds the same structured reasoning to supplied stderr. Neither entry point applies a repair.
+
+The structured report includes an `investigation` graph when a deeper diagnosis is needed and a `manual_action` when the evidence supports one. Local checks stop when the observation budget or deadline is reached. Network and service checks outside the filesystem grant are listed for manual verification.
+
+For explicit public documentation research, export the token from `termsense research-policy webpage-session https://HOST` as `TERMSENSE_RESEARCH_WEBPAGE_SESSION`, then use `termsense command-knowledge PROGRAM --official` or `termsense dynamic-diagnose --official --status CODE -- PROGRAM ARGS` with the captured stderr on stdin. Use the verified documentation origin in the local knowledge report. The grant covers only that HTTPS origin. The usual offline switch and policy revocation also cover these requests. Official discovery defaults to a two-second budget. Set `TERMSENSE_WEBPAGE_TIMEOUT_MS` from 250 to 5000 to change that budget.
+
 ## Add live evidence to automatic diagnosis
 
 A fresh install enables local diagnosis and public-source research automatically in supported interactive terminals. An eligible failure prints its local explanation first, then starts the search. Installation and successful commands do not trigger research.
@@ -64,6 +74,8 @@ For command-not-found errors, TermSense checks installed executables for nearby 
 Existing exact-query, session and persistent single-provider settings retain their scope, and earlier offline decisions stay offline. Settings from older unsupported scopes stay inactive. To explicitly enable extended automatic routing, run `termsense research-policy auto`. Extended mode also uses Brave Search if `TERMSENSE_BRAVE_API_KEY` is configured. Run `termsense research-policy revoke` to turn research off, or set `TERMSENSE_RESEARCH_OFFLINE=1` for a command or shell.
 
 Only fixed public phrases leave the machine. Captured text, file and repository paths, module names, command arguments, and credentials stay local, except the optional Brave API key used solely to authenticate to Brave. Retrieved links or manual checks appear only when they pass relevance and compatibility checks. A related report can provide a lead while the local diagnosis abstains. Online findings do not establish a cause or execute a repair.
+
+To diagnose an externally managed Python error on Debian or Ubuntu, use `termsense run -- python3 -m pip install PACKAGE` in an interactive terminal. With a distribution-packaged interpreter, TermSense checks the Python Packaging specification and can display a conditional, manual procedure to create a virtual environment, retry the install, and check its dependencies. Supported targets are a single public package, optionally pinned to one version, or one local wheel with `--no-index --no-deps`. Review the package and prerequisites before copying any command. Complex pip invocations and broader web-derived repairs remain experimental.
 
 The automatic lookup uses a short deadline and a separate private cache under `${XDG_CACHE_HOME:-$HOME/.cache}/termsense-research-v1`. Cache entries expire. Removing this directory while TermSense is idle clears cached research without affecting reviewed memory. The earlier experimental terminal prompt setting is replaced by `research-policy ask`. The explicit `troubleshoot --approve-query` workflow remains available. [Security and privacy policy](SECURITY.md)
 

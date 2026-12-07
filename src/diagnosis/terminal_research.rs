@@ -155,19 +155,49 @@ impl Drop for Progress {
     }
 }
 
-type Attempt = (research::Provider, &'static str, research::ResearchResult);
+pub(super) fn with_page_progress<T: Send>(work: impl FnOnce() -> T + Send) -> Option<T> {
+    if !is_foreground_terminal() {
+        return None;
+    }
+    let _interrupt = InterruptGuard::install()?;
+    let mut progress = Progress::start(80);
+    let value = std::thread::scope(|scope| {
+        let (sender, receiver) = std::sync::mpsc::sync_channel(1);
+        std::thread::Builder::new()
+            .name("termsense-public-docs".into())
+            .spawn_scoped(scope, move || {
+                let _ = sender.send(work());
+            })
+            .ok()?;
+        loop {
+            match receiver.recv_timeout(Duration::from_millis(80)) {
+                Ok(result) => return Some(result),
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => progress.tick(),
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return None,
+            }
+        }
+    });
+    drop(progress);
+    if INTERRUPTED.load(Ordering::Relaxed) {
+        terminal_capture::line("  Web research cancelled; local diagnosis retained.");
+        return None;
+    }
+    value
+}
+
+type Attempt<'a> = (research::Provider, &'a str, research::ResearchResult);
 
 // The two Stack Exchange sites share a cache bucket and rate-limit scope.
 // Search the selected site first, then consider the other only if the
 // primary supplied no usable candidates and the shared deadline permits.
-fn research_chain(
+fn research_chain<'a>(
     providers: &[research::Provider],
-    query: &'static str,
+    query: &'a str,
     deadline: Instant,
     issue: Option<&str>,
     facts: &research_assessment::LocalEvidence,
     refine: bool,
-) -> Vec<Attempt> {
+) -> Vec<Attempt<'a>> {
     let mut results = Vec::new();
     for &provider in providers {
         if INTERRUPTED.load(Ordering::Relaxed) || Instant::now() >= deadline {
@@ -236,38 +266,49 @@ pub(super) fn run(
         width,
         local_time,
         local_verification,
+        None,
     );
 }
 
 pub(super) fn run_query(
-    query: &'static str,
+    query: &str,
     issue: Option<&str>,
     width: usize,
     local_time: Option<Duration>,
 ) {
-    run_query_with_context(query, issue, width, local_time, None);
+    run_query_with_context(query, issue, width, local_time, None, None);
+}
+
+pub(super) fn collect_for_repair(
+    query: &str,
+    issue: Option<&str>,
+    width: usize,
+    repair_scope: &super::repair_web::Scope<'_>,
+) -> super::repair_web::Assessment {
+    run_query_with_context(query, issue, width, None, None, Some(repair_scope))
 }
 
 fn run_query_with_context(
-    query: &'static str,
+    query: &str,
     issue: Option<&str>,
     width: usize,
     local_time: Option<Duration>,
     local_verification: Option<&str>,
-) {
+    repair_scope: Option<&super::repair_web::Scope<'_>>,
+) -> super::repair_web::Assessment {
     if !is_foreground_terminal() {
-        return;
+        return super::repair_web::Assessment::default();
     }
     let Some(_interrupt) = InterruptGuard::install() else {
-        return;
+        return super::repair_web::Assessment::default();
     };
     let Some(grant) =
         research_policy::authorize(query, |provider, query| prompt(provider, query, width))
     else {
-        return;
+        return super::repair_web::Assessment::default();
     };
     if INTERRUPTED.load(Ordering::Relaxed) {
-        return;
+        return super::repair_web::Assessment::default();
     }
 
     let started = Instant::now();
@@ -347,7 +388,115 @@ fn run_query_with_context(
     drop(progress);
     if INTERRUPTED.load(Ordering::Relaxed) {
         terminal_capture::line("  Web research cancelled; local diagnosis retained.");
-        return;
+        return super::repair_web::Assessment::default();
+    }
+
+    if let Some(scope) = repair_scope {
+        let mut assessment = super::repair_web::Assessment {
+            isolated_install_source: official
+                .as_ref()
+                .filter(|result| result.isolated_install)
+                .map(|result| result.doc.url),
+            ..Default::default()
+        };
+        for (provider, attempted_query, result) in &results {
+            assessment.merge(research_assessment::collect_repair_evidence(
+                scope,
+                *provider,
+                attempted_query,
+                issue,
+                &result.report,
+                &facts,
+                result.cached,
+            ));
+        }
+        assessment.merge(super::repair_web::assess(
+            scope,
+            official
+                .iter()
+                .filter_map(|result| result.repair_page())
+                .chain(general.iter().filter_map(|lead| lead.repair_page())),
+        ));
+        if assessment.compatible_sources.is_empty()
+            && assessment.conflicting_sources.is_empty()
+            && assessment.option_claims.is_empty()
+        {
+            // Provider APIs already supply bodies. If a relevant result needs
+            // more content, only an independently granted origin is eligible.
+            let mut budget = super::dynamic_fetch::PageBudget::new(deadline, 1);
+            'sources: for (provider, attempted_query, result) in &results {
+                for mut source in research_assessment::repair_page_sources(
+                    scope,
+                    *provider,
+                    attempted_query,
+                    issue,
+                    &result.report,
+                    &facts,
+                    result.cached,
+                ) {
+                    let Ok(url) = super::dynamic_fetch::PublicPageUrl::parse(&source.location)
+                    else {
+                        continue;
+                    };
+                    let Ok(access) = super::dynamic_fetch::PageBudget::authorize(&url) else {
+                        continue;
+                    };
+                    if let Ok(page) = budget.fetch(&access) {
+                        if let Ok(body) = std::str::from_utf8(&page.body) {
+                            let document = super::dynamic_reason::extract_html(body);
+                            source.location = page.url;
+                            assessment.merge(super::repair_web::assess(
+                                scope,
+                                [super::repair_web::Page {
+                                    document: &document,
+                                    source: &source,
+                                }],
+                            ));
+                        }
+                    }
+                    break 'sources;
+                }
+            }
+        }
+        if assessment.compatible_sources.is_empty()
+            && assessment.conflicting_sources.is_empty()
+            && assessment.option_claims.is_empty()
+            && assessment.procedures.is_empty()
+            && assessment.isolated_install_source.is_none()
+        {
+            terminal_capture::line(
+                if results.is_empty() && official.is_none() && general.is_empty() {
+                    "  Web research: no provider returned usable public evidence."
+                } else {
+                    "  Web research: returned content did not establish a compatible repair."
+                },
+            );
+        }
+        if let Some(result) = &official {
+            terminal_capture::line(&format!("  Official documentation: {}", result.doc.url));
+            if assessment.conflicting_sources.is_empty() {
+                terminal_capture::human_line("  Documented check:", result.doc.guidance, width);
+            }
+        }
+        if std::env::var_os("TERMSENSE_RESEARCH_TIMINGS").as_deref()
+            == Some(std::ffi::OsStr::new("1"))
+        {
+            let live = results
+                .iter()
+                .filter(|(_, _, result)| {
+                    !result.cached && result.report["network_used"].as_bool() == Some(true)
+                })
+                .count();
+            let cached = results
+                .iter()
+                .filter(|(_, _, result)| result.cached)
+                .count();
+            terminal_capture::line(&format!(
+                "  Repair research timing (ms) total={:.3} live_reports={live} cache_hits={cached}",
+                millis(started.elapsed())
+            ));
+        }
+        return assessment;
     }
 
     let sync = Instant::now();
@@ -372,9 +521,17 @@ fn run_query_with_context(
             || finding.kind == research_assessment::FindingKind::Corroborating
             || finding.kind == research_assessment::FindingKind::Conflicting
     });
-    let general = if issue.is_some() { Vec::new() } else { general };
+    let general = if finding
+        .as_ref()
+        .is_some_and(|finding| finding.kind == research_assessment::FindingKind::Conflicting)
+    {
+        Vec::new()
+    } else {
+        general
+    };
     let synchronization = sync.elapsed();
-    if let Some(doc) = official {
+    if let Some(result) = &official {
+        let doc = result.doc;
         terminal_capture::line(&format!("  Official documentation: {}", doc.url));
         if !finding
             .as_ref()
@@ -393,8 +550,16 @@ fn run_query_with_context(
             }
         }
     }
-    for url in &general {
-        terminal_capture::line(&format!("  Unverified web lead: {url}"));
+    for lead in &general {
+        if let Some(check) = lead.check {
+            terminal_capture::human_line("  Source-backed manual check:", check, width);
+        }
+        let label = if lead.content_verified {
+            "Compatible webpage:"
+        } else {
+            "Unverified web lead:"
+        };
+        terminal_capture::line(&format!("  {label} {}", lead.url));
     }
     if let Some(finding) = finding {
         if finding.kind == research_assessment::FindingKind::Corroborating {
@@ -440,6 +605,7 @@ fn run_query_with_context(
             ));
         }
     }
+    super::repair_web::Assessment::default()
 }
 
 fn millis(value: Duration) -> f64 {

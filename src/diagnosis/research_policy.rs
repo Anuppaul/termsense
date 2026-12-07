@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 const SETTINGS_FILE: &str = "research-policy.json";
 const LOCK_FILE: &str = "research-policy.lock";
 const SESSION_ENV: &str = "TERMSENSE_RESEARCH_SESSION";
+const WEBPAGE_SESSION_ENV: &str = "TERMSENSE_RESEARCH_WEBPAGE_SESSION";
 const OFFLINE_ENV: &str = "TERMSENSE_RESEARCH_OFFLINE";
 const MAX_SETTINGS_BYTES: u64 = 1024;
 const SCOPE_DESCRIPTION: &str = "Only fixed public error categories from supported commands are sent, such as a Git error or a Python exception class. Raw terminal output, arguments, paths, usernames, URLs, credentials and environment values stay local, except the optional Brave Search API key sent only to Brave when explicitly enabled with `research-policy auto`.";
@@ -75,6 +76,16 @@ pub enum PolicyCommand {
     Session {
         #[arg(value_enum)]
         provider: Provider,
+    },
+    /// Print a session token authorizing retrieval from one public HTTPS origin.
+    #[command(long_about = concat!(
+        "Authorize read-only public HTML retrieval from one exact HTTPS origin for this shell. ",
+        "Only grant access to an origin whose pages may be retrieved. No subdomains are included. ",
+        "Export the token in TERMSENSE_RESEARCH_WEBPAGE_SESSION. Revoke with research-policy revoke."
+    ))]
+    WebpageSession {
+        /// HTTPS origin without a path, query, or fragment.
+        origin: String,
     },
     /// Revoke automatic research grants and return to offline mode.
     #[command(visible_alias = "offline")]
@@ -147,7 +158,7 @@ const PUBLIC_SOURCES: &str =
 // Callers supply only a fixed concept produced by web_query. Keep the returned
 // guard until the bounded research attempt finishes so revoke cannot race a send.
 pub(super) fn authorize(
-    query: &'static str,
+    query: &str,
     ask: impl FnOnce(Provider, &str) -> bool,
 ) -> Option<Authorization> {
     if offline_override() {
@@ -165,7 +176,7 @@ pub(super) fn authorize(
 fn authorize_in(
     path: &Path,
     token: Option<&str>,
-    query: &'static str,
+    query: &str,
     ask: impl FnOnce(Provider, &str) -> bool,
 ) -> Option<Authorization> {
     let lock = match take_lock(path, libc::LOCK_SH | libc::LOCK_NB, false) {
@@ -249,6 +260,7 @@ impl PolicyCommand {
                     }
                 }
                 println!("{SCOPE_DESCRIPTION}");
+                println!("Public webpage retrieval requires a separate origin grant from `termsense research-policy webpage-session`.");
                 println!("Set {OFFLINE_ENV}=1 to go offline in this shell.");
                 println!("Revoke grants with `termsense research-policy revoke`.");
             }
@@ -282,6 +294,19 @@ impl PolicyCommand {
                     provider_label(provider)
                 );
                 eprintln!("Export the token in {SESSION_ENV} in this shell. Revoke grants with `termsense research-policy revoke`.");
+                println!("{token}");
+            }
+            Self::WebpageSession { origin } => {
+                let url = super::dynamic_fetch::PublicPageUrl::parse(&origin)
+                    .map_err(|error| error.to_string())?;
+                if !url.is_origin() {
+                    return Err("Pass only the HTTPS origin, without a webpage path.".into());
+                }
+                let token = webpage_session_in(&path, url.host())?;
+                eprintln!(
+                    "Webpage retrieval authorized for https://{}. Export the token in {WEBPAGE_SESSION_ENV} in this shell.",
+                    url.host()
+                );
                 println!("{token}");
             }
             Self::Revoke => {
@@ -467,6 +492,69 @@ fn session_in(path: &Path, provider: Provider) -> Result<String, String> {
 fn session_provider(settings: &Settings, token: &str) -> Option<Provider> {
     let (name, signature) = token.split_once(':')?;
     let provider = Provider::from_str(name, false).ok()?;
+    verify_signature(settings, name.as_bytes(), signature)?;
+    Some(provider)
+}
+
+pub(super) struct WebpageAuthorization {
+    _lock: PolicyLock,
+}
+
+pub(super) fn authorize_webpage(host: &str) -> Option<WebpageAuthorization> {
+    if offline_override() {
+        return None;
+    }
+    let token = std::env::var(WEBPAGE_SESSION_ENV).ok()?;
+    authorize_webpage_in(&policy_dir().ok()?, Some(&token), host)
+}
+
+fn authorize_webpage_in(
+    path: &Path,
+    token: Option<&str>,
+    host: &str,
+) -> Option<WebpageAuthorization> {
+    let (token_host, signature) = token?.split_once(':')?;
+    if token_host != host {
+        return None;
+    }
+    let lock = take_lock(path, libc::LOCK_SH | libc::LOCK_NB, false).ok()?;
+    let settings = read_settings(path).ok()??;
+    if settings.scope != PUBLIC_SCOPE_VERSION {
+        return None;
+    }
+    verify_signature(&settings, webpage_scope(host).as_bytes(), signature)?;
+    Some(WebpageAuthorization { _lock: lock })
+}
+
+fn webpage_session_in(path: &Path, host: &str) -> Result<String, String> {
+    let _lock = lock_for_update(path)?;
+    let settings = match read_settings(path)? {
+        Some(settings) if settings.scope == PUBLIC_SCOPE_VERSION => settings,
+        Some(_) => {
+            return Err(
+                "Research policy scope is obsolete. Run research-policy revoke first.".into(),
+            )
+        }
+        None => {
+            let settings = Settings {
+                scope: PUBLIC_SCOPE_VERSION,
+                key: fresh_key()?,
+                mode: Mode::PublicAutomatic,
+            };
+            write_settings(path, &settings)?;
+            settings
+        }
+    };
+    let key = hmac::Key::new(hmac::HMAC_SHA256, &settings.key);
+    let signature = hmac::sign(&key, webpage_scope(host).as_bytes());
+    Ok(format!("{host}:{}", hex(signature.as_ref())))
+}
+
+fn webpage_scope(host: &str) -> String {
+    format!("webpage-https-origin-v1:{host}")
+}
+
+fn verify_signature(settings: &Settings, scope: &[u8], signature: &str) -> Option<()> {
     if signature.len() != 64 || !signature.is_ascii() {
         return None;
     }
@@ -475,8 +563,7 @@ fn session_provider(settings: &Settings, token: &str) -> Option<Provider> {
         *byte = u8::from_str_radix(&signature[index * 2..][..2], 16).ok()?;
     }
     let key = hmac::Key::new(hmac::HMAC_SHA256, &settings.key);
-    hmac::verify(&key, name.as_bytes(), &bytes).ok()?;
-    Some(provider)
+    hmac::verify(&key, scope, &bytes).ok()
 }
 
 fn fresh_key() -> Result<[u8; 32], String> {
@@ -517,6 +604,32 @@ mod tests {
         fn drop(&mut self) {
             std::fs::remove_dir_all(&self.0).unwrap();
         }
+    }
+
+    #[test]
+    fn webpage_session_is_separate_exact_origin_scope_and_revocable() {
+        let directory = TestDirectory::new();
+        let path = &directory.0;
+        let host = "docs.example.org";
+        replace_mode(path, Mode::Automatic).unwrap();
+        assert!(authorize_webpage_in(path, None, host).is_none());
+        let provider_token = session_in(path, Provider::Github).unwrap();
+        assert!(authorize_webpage_in(path, Some(&provider_token), host).is_none());
+
+        let token = webpage_session_in(path, host).unwrap();
+        assert!(authorize_webpage_in(path, Some(&token), "other.example.org").is_none());
+        assert!(authorize_webpage_in(path, Some(&token), host).is_some());
+        assert!(session_provider(&read_settings(path).unwrap().unwrap(), &token).is_none());
+        let authorization = authorize_webpage_in(path, Some(&token), host).unwrap();
+        assert!(take_lock(path, libc::LOCK_EX | libc::LOCK_NB, false).is_err());
+        drop(authorization);
+
+        replace_mode(path, Mode::Offline).unwrap();
+        assert!(authorize_webpage_in(path, Some(&token), host).is_none());
+        let renewed = webpage_session_in(path, host).unwrap();
+        assert!(authorize_webpage_in(path, Some(&renewed), host).is_some());
+        assert!(authorize_webpage_in(path, Some(&token), host).is_none());
+        assert!(authorize_in(path, None, QUERY, |_, _| panic!("unexpected prompt")).is_none());
     }
 
     #[test]

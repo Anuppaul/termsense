@@ -1,5 +1,36 @@
 # Changelog
 
+## Debian 0.2.0~rc.1-12
+
+- Route unresolved terminal failures to public search concepts using verified public product metadata, bounded version prefixes and public error codes.
+- Evaluate actual official and accepted-answer content, and require a separate origin grant to fetch a discovered result page.
+- Validate exact-version web option evidence against installed declarations and native rejection. Render scoped read-only diagnostic commands when a repair remains unconfirmed.
+
+## Debian 0.2.0~rc.1-11
+
+- Bind source operands in documented read-only coreutils modes and verify unique scoped filename corrections, including extension typos.
+- Preserve numeric values when correcting documented long-option spelling and distinguish native argument, configuration, runtime and endpoint failures.
+- Verify narrow owner-only permission changes and compatible existing Python environments before offering manual repairs.
+- Show applicable read-only guidance from authorized documentation and retain the public research fallback when local evidence is insufficient.
+
+## Debian 0.2.0~rc.1-10
+
+- Test competing failure hypotheses with a bounded read-only investigation. Structured diagnostics include the observations, stop condition and missing evidence.
+- Add typed manual actions for verified missing output parents and confirmed owner-read issues. Actions report prerequisites, likely effects, side effects and verification.
+- Separate web checks, possible causes, prerequisites, procedure references and verification statements. Web content never supplies executable repair instructions.
+
+## Debian 0.2.0~rc.1-9
+
+- Separate native failure observations, confirmed local facts, diagnostic checks and manual repairs for non-syntax errors.
+- Authorize bounded local observations per absolute directory. Missing-input proposals require a uniquely plausible existing input and evidence of the original operand's read role.
+- Use compatible official, accepted-answer and verified upstream evidence to corroborate local checks. Conflicting authoritative evidence can withhold a proposed repair.
+
+## Debian 0.2.0~rc.1-8
+
+- Discover Debian package identity, versions, CLI declarations, and upstream documentation for unfamiliar tools.
+- Use matching native errors and versioned local documentation to propose manual corrections with source attribution. Keep ambiguous findings as abstentions.
+- Add separate origin-scoped HTTPS grants, bounded page extraction, and cached official documentation evidence. Compatible general search results remain eligible when the error category is known.
+
 ## Debian 0.2.0~rc.1-7
 
 - Correct common subcommand and long-option typos when the native parser confirms the rejected token. Keep original arguments and exit status.
