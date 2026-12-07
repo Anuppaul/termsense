@@ -30,6 +30,8 @@ pub mod neural_ood;
 pub mod package_context;
 mod probes;
 pub mod reasoning;
+mod repair_local;
+mod repair_web;
 pub mod research;
 mod research_assessment;
 mod research_cache;

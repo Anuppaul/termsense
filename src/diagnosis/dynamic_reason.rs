@@ -12,6 +12,8 @@ use std::path::Path;
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(super) enum ErrorCategory {
+    Success,
+    ExpectedNonMatch,
     InvalidOption,
     InvalidSubcommand,
     UnsupportedOption,
@@ -19,6 +21,14 @@ pub(super) enum ErrorCategory {
     InvalidInput,
     PermissionDenied,
     ResourceConflict,
+    DependencyUnavailable,
+    VersionIncompatible,
+    ConfigurationInvalid,
+    MissingEnvironment,
+    PackageConflict,
+    ServiceUnavailable,
+    NetworkFailure,
+    ResourceExhausted,
     Unknown,
 }
 
@@ -44,6 +54,7 @@ pub(super) enum EvidenceKind {
     LocalDocumentation,
     OfficialDocumentation,
     AcceptedAnswer,
+    UpstreamIssue,
     Question,
     Comment,
     Other,
@@ -220,7 +231,7 @@ fn parser_report(message: &str) -> Option<ParserReport<'_>> {
     None
 }
 
-fn has_literal(message: &str, value: &str) -> bool {
+pub(super) fn has_literal(message: &str, value: &str) -> bool {
     fn delimiter(character: char) -> bool {
         character.is_whitespace()
             || matches!(
@@ -252,11 +263,20 @@ fn error_code(message: &str) -> Option<&str> {
                     "EACCES"
                         | "EADDRINUSE"
                         | "ECONNREFUSED"
+                        | "ECONNRESET"
+                        | "EHOSTUNREACH"
+                        | "ENETUNREACH"
+                        | "ENOSYS"
+                        | "ENOSPC"
+                        | "EDQUOT"
+                        | "ENOMEM"
+                        | "EMFILE"
+                        | "ENFILE"
+                        | "ENOEXEC"
                         | "EEXIST"
                         | "EINVAL"
                         | "EIO"
                         | "ENOENT"
-                        | "ENOSPC"
                         | "ENOTDIR"
                         | "EPERM"
                         | "EROFS"
@@ -267,54 +287,236 @@ fn error_code(message: &str) -> Option<&str> {
 }
 
 fn resource_category(message: &str) -> ErrorCategory {
+    use ErrorCategory::*;
+
+    // A single formatter may report the same POSIX outcome as a symbol,
+    // an explicit Errno field, or prose. A category describes the failure,
+    // while the local planner still has to bind it to the relevant resource.
     let lowercase = message.to_ascii_lowercase();
-    if [
+    let mentions = |patterns: &[&str]| patterns.iter().any(|pattern| lowercase.contains(pattern));
+    let asserted_errno = if lowercase.contains("[errno ") {
+        lowercase
+            .split_once("[errno ")
+            .and_then(|(_, suffix)| suffix.split_once(']'))
+            .and_then(|(number, _)| number.parse::<i32>().ok())
+    } else {
+        None
+    };
+    if mentions(&[
+        "error while loading shared libraries:",
+        "no module named",
+        "failed to load required dependency",
+        "cannot locate required dependency",
+        "required library not found",
+        "can't locate ",
+        "could not find a package configuration file",
+    ]) {
+        DependencyUnavailable
+    } else if mentions(&[
+        "unmet dependencies",
+        "conflicting dependencies",
+        "dependency conflict",
+        "cannot satisfy dependencies",
+        "dependency problems prevent",
+        "held broken packages",
+    ]) {
+        PackageConflict
+    } else if mentions(&[
+        "incompatible version",
+        "unsupported version",
+        "version mismatch",
+        "version too old",
+        "requires a newer version",
+        "requires at least version",
+        "version is not supported",
+    ]) {
+        VersionIncompatible
+    } else if mentions(&["environment variable"])
+        && mentions(&["not set", "unset", "missing", "not defined", "must be set"])
+    {
+        MissingEnvironment
+    } else if mentions(&[
+        "configuration",
+        "config file",
+        "config:",
+        "config parse",
+        "settings file",
+    ]) && mentions(&[
+        "invalid",
+        "malformed",
+        "parse",
+        "unexpected",
+        "syntax error",
+        "unknown directive",
+    ]) {
+        ConfigurationInvalid
+    } else if mentions(&[
+        "service is unavailable",
+        "service unavailable",
+        "service not running",
+        "daemon is not running",
+        "failed to connect to bus",
+        "cannot connect to the daemon",
+        "could not connect to server",
+        "could not connect to daemon",
+    ]) || (mentions(&["unit ", "service "])
+        && mentions(&["could not be found", "not loaded", "not found"]))
+    {
+        ServiceUnavailable
+    } else if mentions(&[
+        "could not resolve host",
+        "temporary failure in name resolution",
+        "name or service not known",
+        "connection refused",
+        "connection reset",
+        "connection timed out",
+        "network is unreachable",
+        "failed to connect",
+        "couldn't connect",
+        "no route to host",
+        "certificate verification failed",
+    ]) || matches!(
+        error_code(message),
+        Some("ECONNREFUSED" | "ECONNRESET" | "EHOSTUNREACH" | "ENETUNREACH" | "ETIMEDOUT")
+    ) || asserted_errno.is_some_and(|code| {
+        [
+            libc::ECONNREFUSED,
+            libc::ECONNRESET,
+            libc::ETIMEDOUT,
+            libc::ENETUNREACH,
+            libc::EHOSTUNREACH,
+        ]
+        .contains(&code)
+    }) {
+        NetworkFailure
+    } else if mentions(&[
+        "no space left on device",
+        "disk quota exceeded",
+        "cannot allocate memory",
+        "too many open files",
+        "resource temporarily unavailable",
+    ]) || matches!(
+        error_code(message),
+        Some("ENOSPC" | "EDQUOT" | "ENOMEM" | "EMFILE" | "ENFILE")
+    ) || asserted_errno.is_some_and(|code| {
+        [
+            libc::ENOSPC,
+            libc::EDQUOT,
+            libc::ENOMEM,
+            libc::EMFILE,
+            libc::ENFILE,
+        ]
+        .contains(&code)
+    }) {
+        ResourceExhausted
+    } else if mentions(&[
+        "permission denied",
+        "operation not permitted",
+        "access denied",
+        "read-only file system",
+    ]) || matches!(error_code(message), Some("EACCES" | "EPERM" | "EROFS"))
+        || asserted_errno
+            .is_some_and(|code| [libc::EACCES, libc::EPERM, libc::EROFS].contains(&code))
+    {
+        PermissionDenied
+    } else if mentions(&[
         "no such file or directory",
         "file not found",
         "path not found",
-        "enoent",
-    ]
-    .iter()
-    .any(|marker| lowercase.contains(marker))
+        "does not exist",
+        "not a directory",
+    ]) || matches!(error_code(message), Some("ENOENT" | "ENOTDIR"))
+        || asserted_errno.is_some_and(|code| [libc::ENOENT, libc::ENOTDIR].contains(&code))
     {
-        ErrorCategory::MissingResource
-    } else if [
-        "permission denied",
-        "operation not permitted",
-        "eacces",
-        "eperm",
-    ]
-    .iter()
-    .any(|marker| lowercase.contains(marker))
-    {
-        ErrorCategory::PermissionDenied
-    } else if [
+        MissingResource
+    } else if mentions(&[
         "already exists",
         "address already in use",
-        "eaddrinuse",
-        "eexist",
-    ]
-    .iter()
-    .any(|marker| lowercase.contains(marker))
+        "device or resource busy",
+    ]) || matches!(error_code(message), Some("EADDRINUSE" | "EEXIST"))
     {
-        ErrorCategory::ResourceConflict
-    } else if [
+        ResourceConflict
+    } else if mentions(&[
         "file format not recognized",
         "file format not recognised",
         "invalid input",
         "invalid data",
+        "invalid format",
+        "invalid argument",
+        "invalid date",
+        "invalid number",
+        "not in gzip format",
+        "not a valid",
+        "not a tar archive",
+        "not a bzip2 file",
+        "file format not",
         "corrupt",
         "unexpected end of input",
         "unexpected end of file",
-        "not a valid",
+        "syntax error",
+        "cannot parse",
+        "parse error",
+        "bad magic",
+        "invalid byte",
+        "inappropriate ioctl",
+    ]) || matches!(error_code(message), Some("ENOEXEC" | "EINVAL"))
+    {
+        InvalidInput
+    } else {
+        Unknown
+    }
+}
+
+fn runtime_evidence<'a>(line: &'a str, executable: &str, basename: &str) -> Option<&'a str> {
+    let native = line
+        .strip_prefix(basename)
+        .or_else(|| line.strip_prefix(executable))
+        .and_then(|suffix| suffix.strip_prefix(':'))
+        .map(str::trim_start);
+    if native.is_some() {
+        return native;
+    }
+    // Runtime and compiler leaders can carry a structured failure without
+    // repeating the executable name. Arbitrary prose does not enter here.
+    [
+        "error:",
+        "fatal:",
+        "Error:",
+        "ERROR:",
+        "FileNotFoundError:",
+        "PermissionError:",
+        "ModuleNotFoundError:",
+        "ImportError:",
+        "OSError:",
+        "ConnectionError:",
+        "TimeoutError:",
+        "ValueError:",
+        "SyntaxError:",
+        "Unable to load ",
+        "error while loading shared libraries:",
+        "Failed to connect to bus:",
+        "Failed to get properties:",
+        "Unit ",
     ]
     .iter()
-    .any(|marker| lowercase.contains(marker))
-    {
-        ErrorCategory::InvalidInput
-    } else {
-        ErrorCategory::Unknown
+    .any(|prefix| line.starts_with(prefix))
+    .then_some(line)
+}
+
+fn conventional_exit(program: &str, argv: &[String], stderr: &str, status: i32) -> bool {
+    // These exit conventions include a native mismatch/non-match status.
+    // A silent status from an unrelated tool does not establish success.
+    if status != 1 || !stderr.trim().is_empty() {
+        return false;
     }
+    matches!(
+        program,
+        "grep" | "egrep" | "fgrep" | "rg" | "diff" | "cmp" | "test" | "["
+    ) || program == "git"
+        && argv.first().is_some_and(|arg| arg == "diff")
+        && argv
+            .iter()
+            .any(|arg| matches!(arg.as_str(), "--quiet" | "--exit-code"))
 }
 
 pub(super) fn analyze(
@@ -331,14 +533,9 @@ pub(super) fn analyze(
         .unwrap_or(executable);
     let native: Vec<_> = stderr
         .lines()
-        .take(24)
-        .filter(|line| line.len() <= 2048)
-        .filter_map(|line| {
-            line.strip_prefix(basename)
-                .or_else(|| line.strip_prefix(executable))
-                .and_then(|value| value.strip_prefix(':'))
-                .map(str::trim_start)
-        })
+        .take(48)
+        .filter(|line| line.len() <= 2048 && super::assertion::eligible(line))
+        .filter_map(|line| runtime_evidence(line.trim(), executable, basename))
         .collect();
     let mut reports = native.iter().filter_map(|message| parser_report(message));
     let report = reports
@@ -359,12 +556,19 @@ pub(super) fn analyze(
                 .is_some_and(|argument| argument == report.token.as_ref()),
         })
         .map(|report| report.token.to_string());
-    let problem = native.iter().find_map(|message| {
+    let mut problems = native.iter().filter_map(|message| {
         let category = resource_category(message);
-        (category != ErrorCategory::Unknown).then_some((category, *message))
+        (category != ErrorCategory::Unknown).then_some(category)
     });
-    let (category, hypothesis) = if status == 0 || status >= 128 {
+    let problem = problems
+        .next()
+        .filter(|first| problems.all(|next| next == *first));
+    let (category, hypothesis) = if status == 0 {
+        (ErrorCategory::Success, None)
+    } else if status >= 128 {
         (ErrorCategory::Unknown, None)
+    } else if conventional_exit(basename, argv, stderr, status) {
+        (ErrorCategory::ExpectedNonMatch, None)
     } else if rejected_argument.is_some() {
         match report.as_ref().map(|report| report.kind) {
             Some(ArgumentKind::Option) => (
@@ -387,7 +591,7 @@ pub(super) fn analyze(
             ErrorCategory::UnsupportedOption,
             Some("The executable reported an option rejection, but the argument could not be uniquely identified."),
         )
-    } else if let Some((category, _)) = problem {
+    } else if let Some(category) = problem {
         let hypothesis = match category {
             ErrorCategory::MissingResource => "The executable reported a missing resource.",
             ErrorCategory::InvalidInput => {
@@ -395,6 +599,30 @@ pub(super) fn analyze(
             }
             ErrorCategory::PermissionDenied => "The executable reported insufficient access.",
             ErrorCategory::ResourceConflict => "The executable reported a resource already in use.",
+            ErrorCategory::DependencyUnavailable => {
+                "The runtime could not resolve a required dependency."
+            }
+            ErrorCategory::VersionIncompatible => {
+                "The executable reported a version compatibility failure."
+            }
+            ErrorCategory::ConfigurationInvalid => {
+                "The executable reported a configuration validation failure."
+            }
+            ErrorCategory::MissingEnvironment => {
+                "The executable reported an unmet environment requirement."
+            }
+            ErrorCategory::PackageConflict => {
+                "The package resolver reported incompatible requirements."
+            }
+            ErrorCategory::ServiceUnavailable => {
+                "The executable reported that a service was unavailable."
+            }
+            ErrorCategory::NetworkFailure => {
+                "The executable reported a failure in a network operation."
+            }
+            ErrorCategory::ResourceExhausted => {
+                "The executable reported an exhausted resource or limit."
+            }
             _ => unreachable!(),
         };
         (category, Some(hypothesis))
@@ -402,19 +630,31 @@ pub(super) fn analyze(
         (ErrorCategory::Unknown, None)
     };
 
-    let resource = problem.and_then(|(_, message)| {
-        let resources: BTreeSet<_> = argv
-            .iter()
-            .filter(|argument| !argument.starts_with('-') && has_literal(message, argument))
-            .collect();
-        if resources.len() == 1 {
-            resources.first().map(|value| (*value).clone())
-        } else {
-            None
-        }
-    });
+    let resource = problem
+        .filter(|_| status > 0 && status < 128)
+        .and_then(|category| {
+            let resources: BTreeSet<_> = argv
+                .iter()
+                .filter(|argument| {
+                    !argument.starts_with('-')
+                        && native.iter().any(|message| {
+                            resource_category(message) == category && has_literal(message, argument)
+                        })
+                })
+                .collect();
+            if resources.len() == 1 {
+                resources.first().map(|value| (*value).clone())
+            } else {
+                None
+            }
+        });
     let mut missing_evidence = Vec::new();
-    if version.is_none() {
+    if version.is_none()
+        && !matches!(
+            category,
+            ErrorCategory::Success | ErrorCategory::ExpectedNonMatch
+        )
+    {
         missing_evidence.push("Installed version".to_owned());
     }
     match category {
@@ -445,7 +685,7 @@ pub(super) fn analyze(
     }
 }
 
-fn one_edit(left: &str, right: &str) -> bool {
+pub(super) fn one_edit(left: &str, right: &str) -> bool {
     let (left, right) = (left.as_bytes(), right.as_bytes());
     if left.len().abs_diff(right.len()) > 1 || left == right {
         return false;
@@ -1467,5 +1707,54 @@ mod tests {
         assert_eq!(claims[0].option, "--test");
         assert!(claims[0].safe);
         assert!(page.code_blocks.is_empty());
+    }
+    #[test]
+    fn failure_reasoning_keeps_different_resources_unbound() {
+        let args = vec!["input-a.dat".to_owned(), "input-b.dat".to_owned()];
+        let both_missing = analyze("reader", &args,
+            "reader: cannot read input-a.dat: No such file or directory\nreader: cannot read input-b.dat: No such file or directory",
+            1, None, None);
+        assert_eq!(both_missing.category, ErrorCategory::MissingResource);
+        assert!(both_missing.resource.is_none());
+        let conflicting = analyze("reader", &args,
+            "reader: cannot read input-a.dat: No such file or directory\nreader: cannot read input-b.dat: Permission denied",
+            1, None, None);
+        assert_eq!(conflicting.category, ErrorCategory::Unknown);
+        assert!(conflicting.resource.is_none());
+    }
+
+    #[test]
+    fn runtime_reports_and_documented_exit_conventions_remain_distinct() {
+        for (stderr, category) in [
+            (
+                "error while loading shared libraries: libtest.so: No such file or directory",
+                ErrorCategory::DependencyUnavailable,
+            ),
+            (
+                "Failed to connect to bus: No such file or directory",
+                ErrorCategory::ServiceUnavailable,
+            ),
+            (
+                "reader: write output.dat: [Errno 28] No space left on device",
+                ErrorCategory::ResourceExhausted,
+            ),
+        ] {
+            assert_eq!(
+                analyze("reader", &[], stderr, 1, None, None).category,
+                category
+            );
+        }
+        assert_eq!(
+            analyze("diff", &[], "", 1, None, None).category,
+            ErrorCategory::ExpectedNonMatch
+        );
+        assert_eq!(
+            analyze("reader", &[], "", 1, None, None).category,
+            ErrorCategory::Unknown
+        );
+        assert_eq!(
+            analyze("reader", &[], "reader: permission denied", 0, None, None).category,
+            ErrorCategory::Success
+        );
     }
 }

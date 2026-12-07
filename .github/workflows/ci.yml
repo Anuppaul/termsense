@@ -93,6 +93,7 @@ jobs:
           docker run --rm --network none \
             -e TERMSENSE_PTY_ACCEPTANCE=/tests/automatic_package_pty.py \
             -e TERMSENSE_DYNAMIC_PTY_ACCEPTANCE=/tests/dynamic_knowledge_package_pty.py \
+            -e TERMSENSE_REPAIR_PTY_ACCEPTANCE=/tests/repair_reasoning_package_pty.py \
             -v "$PWD/tests:/tests:ro" -v "$PWD/${packages[0]}:/package.deb:ro" \
             termsense-shell-lifecycle bash /tests/packaged_shell_lifecycle.sh /package.deb
   install-embedded:

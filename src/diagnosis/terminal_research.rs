@@ -266,6 +266,7 @@ pub(super) fn run(
         width,
         local_time,
         local_verification,
+        None,
     );
 }
 
@@ -275,7 +276,16 @@ pub(super) fn run_query(
     width: usize,
     local_time: Option<Duration>,
 ) {
-    run_query_with_context(query, issue, width, local_time, None);
+    run_query_with_context(query, issue, width, local_time, None, None);
+}
+
+pub(super) fn collect_for_repair(
+    query: &'static str,
+    issue: &'static str,
+    width: usize,
+    repair_scope: &super::repair_web::Scope<'_>,
+) -> super::repair_web::Assessment {
+    run_query_with_context(query, Some(issue), width, None, None, Some(repair_scope))
 }
 
 fn run_query_with_context(
@@ -284,20 +294,21 @@ fn run_query_with_context(
     width: usize,
     local_time: Option<Duration>,
     local_verification: Option<&str>,
-) {
+    repair_scope: Option<&super::repair_web::Scope<'_>>,
+) -> super::repair_web::Assessment {
     if !is_foreground_terminal() {
-        return;
+        return super::repair_web::Assessment::default();
     }
     let Some(_interrupt) = InterruptGuard::install() else {
-        return;
+        return super::repair_web::Assessment::default();
     };
     let Some(grant) =
         research_policy::authorize(query, |provider, query| prompt(provider, query, width))
     else {
-        return;
+        return super::repair_web::Assessment::default();
     };
     if INTERRUPTED.load(Ordering::Relaxed) {
-        return;
+        return super::repair_web::Assessment::default();
     }
 
     let started = Instant::now();
@@ -377,7 +388,50 @@ fn run_query_with_context(
     drop(progress);
     if INTERRUPTED.load(Ordering::Relaxed) {
         terminal_capture::line("  Web research cancelled; local diagnosis retained.");
-        return;
+        return super::repair_web::Assessment::default();
+    }
+
+    if let Some(scope) = repair_scope {
+        let mut assessment = super::repair_web::Assessment::default();
+        for (provider, attempted_query, result) in &results {
+            assessment.merge(research_assessment::collect_repair_evidence(
+                scope,
+                *provider,
+                attempted_query,
+                issue,
+                &result.report,
+                &facts,
+                result.cached,
+            ));
+        }
+        assessment.merge(super::repair_web::assess(
+            scope,
+            general.iter().filter_map(|lead| lead.repair_page()),
+        ));
+        if assessment.compatible_sources.is_empty() && assessment.conflicting_sources.is_empty() {
+            terminal_capture::line(
+                "  Web research: no source met the repair evidence requirements.",
+            );
+        }
+        if std::env::var_os("TERMSENSE_RESEARCH_TIMINGS").as_deref()
+            == Some(std::ffi::OsStr::new("1"))
+        {
+            let live = results
+                .iter()
+                .filter(|(_, _, result)| {
+                    !result.cached && result.report["network_used"].as_bool() == Some(true)
+                })
+                .count();
+            let cached = results
+                .iter()
+                .filter(|(_, _, result)| result.cached)
+                .count();
+            terminal_capture::line(&format!(
+                "  Repair research timing (ms) total={:.3} live_reports={live} cache_hits={cached}",
+                millis(started.elapsed())
+            ));
+        }
+        return assessment;
     }
 
     let sync = Instant::now();
@@ -485,6 +539,7 @@ fn run_query_with_context(
             ));
         }
     }
+    super::repair_web::Assessment::default()
 }
 
 fn millis(value: Duration) -> f64 {

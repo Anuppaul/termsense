@@ -203,6 +203,32 @@ pub(super) fn refined_query(query: &str) -> Option<&'static str> {
     }
 }
 
+/// Route a dynamic diagnosis only through an existing authorized fixed query.
+/// Families without one can use separately granted official documentation.
+pub(super) fn repair_route(
+    category: super::dynamic_reason::ErrorCategory,
+    stderr: &str,
+) -> Option<(&'static str, &'static str)> {
+    use super::dynamic_reason::ErrorCategory::*;
+    let message = stderr.to_ascii_lowercase();
+    let issue = match category {
+        MissingResource => "filesystem.path_missing",
+        PermissionDenied => "system.permission_denied",
+        NetworkFailure if message.contains("connection refused") => "network.connection_refused",
+        NetworkFailure if message.contains("connection timed out") => "network.connection_timeout",
+        NetworkFailure if message.contains("could not resolve host") => "network.dns_resolution",
+        ResourceExhausted if message.contains("no space left on device") => {
+            "storage.allocation_failed"
+        }
+        DependencyUnavailable if message.contains("modulenotfounderror") => "python.module_missing",
+        ServiceUnavailable if message.contains("unit ") && message.contains("not found") => {
+            "systemd.unit_missing"
+        }
+        _ => return None,
+    };
+    query_for_issue("", issue).map(|query| (query, issue))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

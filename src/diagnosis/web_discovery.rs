@@ -1,6 +1,7 @@
 //! Optional broad-web discovery and fixed first-party documentation checks.
 //! Search excerpts remain local. Public result content requires a separate exact-origin grant.
-use super::{evidence_text, research, research_assessment, research_cache};
+use super::dynamic_reason::{Compatibility, EvidenceKind, EvidenceRef, ExtractedPage};
+use super::{evidence_text, repair_web, research, research_assessment, research_cache};
 use serde_json::{json, Value};
 use std::time::Instant;
 
@@ -247,6 +248,14 @@ pub(super) struct GeneralLead {
     pub(super) url: String,
     pub(super) check: Option<&'static str>,
     pub(super) content_verified: bool,
+    downloaded: Option<(ExtractedPage, EvidenceRef)>,
+}
+
+impl GeneralLead {
+    pub(super) fn repair_page(&self) -> Option<repair_web::Page<'_>> {
+        let (document, source) = self.downloaded.as_ref()?;
+        Some(repair_web::Page { document, source })
+    }
 }
 
 pub(super) fn general(
@@ -319,6 +328,7 @@ pub(super) fn general(
                     url,
                     check: None,
                     content_verified: false,
+                    downloaded: None,
                 });
             };
             analyzed = true;
@@ -327,6 +337,7 @@ pub(super) fn general(
                     url,
                     check: None,
                     content_verified: false,
+                    downloaded: None,
                 });
             };
             let body = std::str::from_utf8(&public_page.body).ok()?;
@@ -338,10 +349,18 @@ pub(super) fn general(
             }
             let check =
                 issue.and_then(|issue| research_assessment::public_manual_check(issue, &page.text));
+            let source = EvidenceRef {
+                location: public_page.url,
+                section: None,
+                // Search ranking and page markup confer no special authority.
+                kind: EvidenceKind::Other,
+                compatibility: Compatibility::Generic,
+            };
             Some(GeneralLead {
                 url,
                 check,
                 content_verified: true,
+                downloaded: Some((page, source)),
             })
         })
         .collect()

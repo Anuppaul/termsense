@@ -219,7 +219,7 @@ fn render_structured(program: &str, arguments: &[OsString], status: u8, text: &s
     }
 }
 
-fn terminal_width() -> usize {
+pub(super) fn terminal_width() -> usize {
     use std::os::fd::AsRawFd;
     let stderr = io::stderr();
     if stderr.is_terminal() {
@@ -583,6 +583,7 @@ fn render(
     status: u8,
     capture: Capture,
     syntax: bool,
+    observation_root: Option<&Path>,
 ) {
     if !capture.complete {
         line("TermSense: incomplete stderr; diagnosis withheld.");
@@ -602,6 +603,14 @@ fn render(
     }
     let advanced = std::env::var("TERMSENSE_EXPERIMENTAL").as_deref() == Ok("1");
     let automatic = syntax || std::env::var("TERMSENSE_AUTO_DIAGNOSIS").as_deref() == Ok("1");
+    if !advanced
+        && observation_root.is_some()
+        && executable.to_str().is_some_and(|executable| {
+            super::dynamic_engine::render(executable, arguments, status, text, observation_root)
+        })
+    {
+        return;
+    }
     if automatic || (!advanced && program == "ls") {
         render_model_free(program, arguments, status, text, automatic);
         return;
@@ -654,7 +663,7 @@ fn render(
             Outcome::Unknown | Outcome::KnowledgeUnavailable
         )
         && executable.to_str().is_some_and(|executable| {
-            super::dynamic_engine::render(executable, arguments, status, text)
+            super::dynamic_engine::render(executable, arguments, status, text, observation_root)
         })
     {
         return;
@@ -774,15 +783,15 @@ fn render(
     }
 }
 
-pub fn run(args: &[OsString]) -> u8 {
-    run_with_capture(args, false)
+pub fn run(args: &[OsString], observation_root: Option<&Path>) -> u8 {
+    run_with_capture(args, false, observation_root)
 }
 
 pub fn run_automatic_syntax(args: &[OsString]) -> u8 {
-    run_with_capture(args, true)
+    run_with_capture(args, true, None)
 }
 
-fn run_with_capture(args: &[OsString], syntax: bool) -> u8 {
+fn run_with_capture(args: &[OsString], syntax: bool, observation_root: Option<&Path>) -> u8 {
     let Some((executable, arguments)) = args.split_first() else {
         line("TermSense: no executable supplied.");
         return 2;
@@ -828,7 +837,15 @@ fn run_with_capture(args: &[OsString], syntax: bool) -> u8 {
     let code = exit_code(&status);
     if let Some(capture) = capture {
         if code != 0 && status.signal().is_none() {
-            render(executable, program, arguments, code, capture, syntax);
+            render(
+                executable,
+                program,
+                arguments,
+                code,
+                capture,
+                syntax,
+                observation_root,
+            );
         }
     }
     finish_status(status)

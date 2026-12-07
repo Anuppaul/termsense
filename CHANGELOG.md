@@ -1,5 +1,11 @@
 # Changelog
 
+## Debian 0.2.0~rc.1-9
+
+- Separate native failure observations, confirmed local facts, diagnostic checks and manual repairs for non-syntax errors.
+- Authorize bounded local observations per absolute directory. Missing-input proposals require a uniquely plausible existing input and evidence of the original operand's read role.
+- Use compatible official, accepted-answer and verified upstream evidence to corroborate local checks. Conflicting authoritative evidence can withhold a proposed repair.
+
 ## Debian 0.2.0~rc.1-8
 
 - Discover Debian package identity, versions, CLI declarations, and upstream documentation for unfamiliar tools.

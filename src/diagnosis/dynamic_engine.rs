@@ -121,12 +121,19 @@ fn documentation_url(
     url_under_root(root, &candidate).then_some(candidate)
 }
 
+struct LoadedPage {
+    document: ExtractedPage,
+    url: PublicPageUrl,
+    cached: bool,
+    repair_prose: bool,
+}
+
 fn load_page(
     budget: &mut PageBudget,
     root: &PublicPageUrl,
     url: &PublicPageUrl,
     network_attempted: &mut bool,
-) -> Option<(ExtractedPage, PublicPageUrl, bool)> {
+) -> Option<LoadedPage> {
     // Both the cache and HTTP paths require a current destination grant.
     let access = PageBudget::authorize(url).ok()?;
     let url = access.url();
@@ -140,8 +147,13 @@ fn load_page(
                 if !url_under_root(root, &final_url) {
                     return None;
                 }
-                let page = serde_json::from_value(report["results"][0].clone()).ok()?;
-                return Some((page, final_url, true));
+                let document = serde_json::from_value(report["results"][0].clone()).ok()?;
+                return Some(LoadedPage {
+                    document,
+                    url: final_url,
+                    cached: true,
+                    repair_prose: report["repair_prose"].as_bool() == Some(true),
+                });
             }
             research_cache::Lookup::Suppressed => return None,
             research_cache::Lookup::Miss => (),
@@ -170,28 +182,43 @@ fn load_page(
     if page.text.is_empty() {
         return None;
     }
+    // Only let complete normalized prose contribute to repair reasoning.
+    // Smaller syntax-only projections remain usable for their original purpose.
+    let full = serde_json::to_value(&page).ok()?;
+    let repair_prose =
+        serde_json::to_vec(&full).ok()?.len() <= CACHE_ITEM_LIMIT && page.text.len() < 30 * 1024;
     if let Some(cache) = &mut cache {
         let retrieved = research::timestamp().ok()?;
-        let mut reusable = page.clone();
-        reusable.text = reusable.text.chars().take(8192).collect();
-        reusable.code_blocks.clear();
-        reusable.sections.truncate(1);
-        for section in &mut reusable.sections {
-            section.text.clear();
-        }
-        let results = serde_json::to_value(&reusable).ok()?;
+        let results = if repair_prose {
+            full
+        } else {
+            let mut reusable = page.clone();
+            reusable.text = reusable.text.chars().take(8192).collect();
+            reusable.code_blocks.clear();
+            reusable.sections.truncate(1);
+            for section in &mut reusable.sections {
+                section.text.clear();
+            }
+            serde_json::to_value(&reusable).ok()?
+        };
         if serde_json::to_vec(&results).ok()?.len() <= CACHE_ITEM_LIMIT {
             let report = serde_json::json!({
                 "provider": DOC_BUCKET,
                 "retrieved_at_unix": retrieved,
                 "network_used": true,
                 "final_url": final_url.as_str(),
+                "repair_prose": repair_prose,
                 "results": [results],
             });
             let _ = cache.store(DOC_BUCKET, url.as_str(), retrieved, Some(&report), 0);
         }
     }
-    Some((page, final_url, false))
+    Some(LoadedPage {
+        document: page,
+        url: final_url,
+        cached: false,
+        repair_prose,
+    })
 }
 
 #[derive(serde::Serialize)]
@@ -208,6 +235,8 @@ struct OfficialEvidence {
     network_attempted: bool,
     #[serde(skip)]
     claims: Vec<OptionClaim>,
+    #[serde(skip)]
+    repair_pages: Vec<(ExtractedPage, EvidenceRef)>,
 }
 
 fn documentation_rank(href: &str, label: &str, executable: &str) -> u8 {
@@ -296,11 +325,16 @@ fn official_evidence(knowledge: &CommandKnowledge, root: &PublicPageUrl) -> Offi
         if !visited.insert(url.as_str().to_owned()) {
             continue;
         }
-        let Some((page, final_url, cached)) =
-            load_page(&mut budget, root, &url, &mut evidence.network_attempted)
+        let Some(loaded) = load_page(&mut budget, root, &url, &mut evidence.network_attempted)
         else {
             continue;
         };
+        let LoadedPage {
+            document: page,
+            url: final_url,
+            cached,
+            repair_prose,
+        } = loaded;
         if !content.insert(page.fingerprint.clone()) {
             continue;
         }
@@ -317,7 +351,7 @@ fn official_evidence(knowledge: &CommandKnowledge, root: &PublicPageUrl) -> Offi
         };
         let claims = dynamic_reason::documented_options(&page, &source);
         evidence.documents.push(Document {
-            location: source.location,
+            location: source.location.clone(),
             compatibility,
             cached,
             option_count: claims.len(),
@@ -337,8 +371,65 @@ fn official_evidence(knowledge: &CommandKnowledge, root: &PublicPageUrl) -> Offi
         links.sort_by_key(|(rank, _)| *rank);
         // Stack order prefers an invocation/options section over a generic index.
         queue.extend(links.into_iter().map(|(_, url)| url));
+        if repair_prose {
+            evidence.repair_pages.push((page, source));
+        }
     }
     evidence
+}
+
+fn repair_scope<'a>(
+    context: &'a ErrorContext,
+    knowledge: Option<&'a CommandKnowledge>,
+    stderr: &str,
+) -> Option<super::repair_web::Scope<'a>> {
+    use super::repair_web::CheckKind;
+    let family = match context.category {
+        ErrorCategory::MissingResource => CheckKind::Path,
+        ErrorCategory::InvalidInput => {
+            let message = stderr.to_ascii_lowercase();
+            if ["format", "encoding", "magic bytes", "file signature"]
+                .iter()
+                .any(|marker| message.contains(marker))
+            {
+                CheckKind::Format
+            } else {
+                CheckKind::Input
+            }
+        }
+        ErrorCategory::ResourceConflict => CheckKind::Input,
+        ErrorCategory::PermissionDenied => CheckKind::Permission,
+        ErrorCategory::DependencyUnavailable => CheckKind::Dependency,
+        ErrorCategory::VersionIncompatible => CheckKind::Version,
+        ErrorCategory::ConfigurationInvalid => CheckKind::Configuration,
+        ErrorCategory::MissingEnvironment => CheckKind::Environment,
+        ErrorCategory::PackageConflict => CheckKind::PackageConflict,
+        ErrorCategory::ServiceUnavailable => CheckKind::Service,
+        ErrorCategory::NetworkFailure => CheckKind::Network,
+        ErrorCategory::ResourceExhausted => CheckKind::Capacity,
+        _ => return None,
+    };
+    Some(super::repair_web::Scope {
+        executable: &context.executable,
+        version: knowledge
+            .and_then(|knowledge| knowledge.upstream_version.as_deref())
+            .or(context.version.as_deref()),
+        environment: context.environment.as_deref(),
+        resource: context.resource.as_deref(),
+        family,
+    })
+}
+
+fn assess_official_repair(
+    scope: &super::repair_web::Scope<'_>,
+    web: &OfficialEvidence,
+) -> super::repair_web::Assessment {
+    super::repair_web::assess(
+        scope,
+        web.repair_pages
+            .iter()
+            .map(|(document, source)| super::repair_web::Page { document, source }),
+    )
 }
 
 fn installed_environment() -> Option<String> {
@@ -380,6 +471,7 @@ pub fn inspect_failure(
     status: u8,
     command: &[OsString],
     official: bool,
+    observation_root: Option<&std::path::Path>,
 ) -> Result<serde_json::Value, String> {
     use std::io::Read;
     let (executable, arguments) = command.split_first().ok_or("executable is required")?;
@@ -411,7 +503,11 @@ pub fn inspect_failure(
             .and_then(|knowledge| knowledge.version.as_deref()),
         installed_environment().as_deref(),
     );
-    let web = if official {
+    let web = if official
+        && !matches!(
+            context.category,
+            ErrorCategory::Success | ErrorCategory::ExpectedNonMatch
+        ) {
         let knowledge = knowledge.as_ref().ok_or("executable was not resolved")?;
         let root = authorized_root(knowledge)?;
         let mut evidence = official_evidence(knowledge, &root);
@@ -421,6 +517,15 @@ pub fn inspect_failure(
         None
     };
     let decision = resolve(&context, knowledge.as_ref(), &local);
+    let mut plan =
+        super::repair_local::assess(&context, &stderr, knowledge.as_ref(), observation_root);
+    let web_repair = web.as_ref().and_then(|web| {
+        let scope = repair_scope(&context, knowledge.as_ref(), &stderr)?;
+        Some(assess_official_repair(&scope, web))
+    });
+    if let (Some(report), Some(assessment)) = (&mut plan, &web_repair) {
+        apply_web_conflict(report, assessment);
+    }
     if matches!(decision, SolutionDecision::Recommend(_)) {
         context.missing_evidence.clear();
     }
@@ -431,7 +536,12 @@ pub fn inspect_failure(
         "context": context,
         "knowledge": knowledge,
         "decision": decision,
+        "repair_reasoning": plan,
         "official_evidence": web,
+        "web_repair_evidence": web_repair.map(|assessment| serde_json::json!({
+            "compatible_sources": assessment.compatible_sources,
+            "conflicting_sources": assessment.conflicting_sources,
+        })),
         "network_used": network_used,
         "repair_executed": false
     }))
@@ -439,6 +549,8 @@ pub fn inspect_failure(
 
 fn label(context: &ErrorContext) -> &'static str {
     match context.category {
+        ErrorCategory::Success => "the command succeeded",
+        ErrorCategory::ExpectedNonMatch => "the command returned its expected non-match status",
         ErrorCategory::InvalidOption | ErrorCategory::UnsupportedOption => {
             "the native parser rejected an argument"
         }
@@ -447,6 +559,18 @@ fn label(context: &ErrorContext) -> &'static str {
         ErrorCategory::InvalidInput => "the program reported invalid input",
         ErrorCategory::PermissionDenied => "the program reported a permission failure",
         ErrorCategory::ResourceConflict => "the program reported a resource conflict",
+        ErrorCategory::DependencyUnavailable => "the runtime reported an unresolved dependency",
+        ErrorCategory::VersionIncompatible => "the executable reported a version incompatibility",
+        ErrorCategory::ConfigurationInvalid => "the executable reported a configuration error",
+        ErrorCategory::MissingEnvironment => {
+            "the executable reported an unmet environment requirement"
+        }
+        ErrorCategory::PackageConflict => "the package resolver reported incompatible requirements",
+        ErrorCategory::ServiceUnavailable => "the executable reported an unavailable service",
+        ErrorCategory::NetworkFailure => "the executable reported a network failure",
+        ErrorCategory::ResourceExhausted => {
+            "the executable reported an exhausted resource or limit"
+        }
         ErrorCategory::Unknown => "the cause remains undetermined",
     }
 }
@@ -501,6 +625,106 @@ fn portable_command(executable: &str, args: &[String]) -> Option<String> {
         .map(|words| words.join(" "))
 }
 
+fn apply_web_conflict(
+    report: &mut super::repair_local::RepairReport,
+    assessment: &super::repair_web::Assessment,
+) {
+    let authoritative = assessment.conflicting_sources.iter().any(|source| {
+        matches!(
+            source.kind,
+            EvidenceKind::OfficialDocumentation
+                | EvidenceKind::UpstreamIssue
+                | EvidenceKind::AcceptedAnswer
+        ) && matches!(
+            source.compatibility,
+            Compatibility::Exact | Compatibility::Installed
+        )
+    });
+    if authoritative && report.manual_repair.take().is_some() {
+        report.expected_outcome = None;
+        report.post_repair_verification = None;
+        report.abstention = Some(super::repair_local::RepairAbstention::ConflictingEvidence);
+    }
+}
+
+fn render_repair_plan(
+    plan: &super::repair_local::RepairReport,
+    web: &super::repair_web::Assessment,
+) {
+    use super::repair_local::{ConfirmedFact, ManualRepair, RepairSourceKind};
+    let display = |value: &str| super::evidence_text::clean(value, 512, false);
+    for fact in &plan.confirmed_facts {
+        let summary = match fact {
+            // The installed identity is already shown in the local report.
+            ConfirmedFact::InstalledPackage { .. } => continue,
+            ConfirmedFact::OperandAbsent { path } => format!("{} is absent in the authorized scope.", display(path)),
+            ConfirmedFact::AccessDeniedDuringObservation { path } => format!("The read-only observation could not access {}.", display(path)),
+            ConfirmedFact::ReadableRegularAlternative { path } => format!("{} is a readable regular file.", display(path)),
+            ConfirmedFact::FormatMismatch { path, actual, required } => format!("The header of {} indicates {actual:?}; the native error identifies {required:?}.", display(path)),
+            ConfirmedFact::FilesystemCapacity { path_or_parent, available_bytes, available_inodes } =>
+                format!("{} currently has {available_bytes} available bytes and {available_inodes} available inodes.", display(path_or_parent)),
+        };
+        terminal_capture::line(&format!("  Observed after failure: {summary}"));
+    }
+    for check in &plan.required_diagnostic_checks {
+        terminal_capture::line(&format!("  Diagnostic check: {}", check.instruction));
+    }
+    for missing in &plan.missing_evidence {
+        terminal_capture::line(&format!("  Missing evidence: {}", display(missing)));
+    }
+    if let Some(ManualRepair::UseExistingInput {
+        argument_index,
+        original,
+        replacement,
+    }) = &plan.manual_repair
+    {
+        terminal_capture::line(&format!(
+            "  Proposed manual repair: If this is your intended input, replace argument {} ({}) with {}.",
+            argument_index + 1,
+            display(original),
+            display(replacement),
+        ));
+    }
+    if let Some(outcome) = plan.expected_outcome {
+        terminal_capture::line(&format!("  Expected outcome: {outcome}"));
+    }
+    if let Some(verification) = plan.post_repair_verification {
+        terminal_capture::line(&format!("  Verify after repair: {verification}"));
+    }
+    for source in &plan.supporting_sources {
+        let kind = match source.kind {
+            RepairSourceKind::NativeStderr => "native error",
+            RepairSourceKind::InstalledPackageMetadata => "package metadata",
+            RepairSourceKind::InstalledSynopsis => "installed documentation",
+            RepairSourceKind::ScopedFilesystemMetadata => "scoped file evidence",
+            RepairSourceKind::ScopedFileHeader => "scoped header evidence",
+            RepairSourceKind::ScopedFilesystemCapacity => "scoped filesystem capacity",
+        };
+        terminal_capture::line(&format!(
+            "  Evidence ({kind}): {}",
+            display(&source.location)
+        ));
+    }
+    if web.conflicting_sources.is_empty() {
+        for source in &web.compatible_sources {
+            terminal_capture::line(&format!(
+                "  Compatible source for a diagnostic check: {}",
+                display(&source.location)
+            ));
+        }
+    } else {
+        for source in &web.conflicting_sources {
+            terminal_capture::line(&format!(
+                "  Conflicting source: {}",
+                display(&source.location)
+            ));
+        }
+    }
+    if plan.manual_repair.is_none() {
+        terminal_capture::line("  Insufficient compatible evidence for a manual repair.");
+    }
+}
+
 fn elapsed(started: Instant) -> f64 {
     started.elapsed().as_secs_f64() * 1000.0
 }
@@ -514,7 +738,13 @@ fn timing(active: bool, stage: &str, duration: Duration) {
     }
 }
 
-pub(super) fn render(executable: &str, arguments: &[OsString], status: u8, stderr: &str) -> bool {
+pub(super) fn render(
+    executable: &str,
+    arguments: &[OsString],
+    status: u8,
+    stderr: &str,
+    observation_root: Option<&std::path::Path>,
+) -> bool {
     let started = Instant::now();
     let timing_enabled = std::env::var_os("TERMSENSE_RESEARCH_TIMINGS").as_deref()
         == Some(std::ffi::OsStr::new("1"));
@@ -526,7 +756,10 @@ pub(super) fn render(executable: &str, arguments: &[OsString], status: u8, stder
         return false;
     };
     let mut context = dynamic_reason::analyze(executable, &argv, stderr, status.into(), None, None);
-    if context.category == ErrorCategory::Unknown {
+    if matches!(
+        context.category,
+        ErrorCategory::Unknown | ErrorCategory::Success | ErrorCategory::ExpectedNonMatch
+    ) {
         return false;
     }
     timing(timing_enabled, "local_context", started.elapsed());
@@ -543,10 +776,17 @@ pub(super) fn render(executable: &str, arguments: &[OsString], status: u8, stder
     context.version = knowledge.version.clone();
     context.environment = installed_environment();
     report_identity(&knowledge, &context);
+    let mut plan =
+        super::repair_local::assess(&context, stderr, Some(&knowledge), observation_root);
     let mut claims = local_claims(&knowledge);
     let mut decision = resolve(&context, Some(&knowledge), &claims);
+    let mut web_repair = super::repair_web::Assessment::default();
+    let repair_scope = repair_scope(&context, Some(&knowledge), stderr);
 
     if matches!(decision, SolutionDecision::Abstain(_))
+        && plan
+            .as_ref()
+            .is_none_or(|report| report.manual_repair.is_none())
         && terminal_research::is_foreground_terminal()
     {
         if let Some(root) = knowledge
@@ -559,6 +799,9 @@ pub(super) fn render(executable: &str, arguments: &[OsString], status: u8, stder
             if let Some(evidence) =
                 terminal_research::with_page_progress(|| official_evidence(&knowledge, &root))
             {
+                if let Some(scope) = &repair_scope {
+                    web_repair.merge(assess_official_repair(scope, &evidence));
+                }
                 let all_cached = !evidence.documents.is_empty()
                     && evidence.documents.iter().all(|doc| doc.cached);
                 let stage = if all_cached {
@@ -583,9 +826,27 @@ pub(super) fn render(executable: &str, arguments: &[OsString], status: u8, stder
                 claims.extend(evidence.claims);
                 decision = resolve(&context, Some(&knowledge), &claims);
             }
-        } else if let Some(root) = knowledge.official_root.as_deref() {
-            terminal_capture::line(&format!("  Documentation from package metadata: {root}"));
+        } else {
+            if let Some(root) = knowledge.official_root.as_deref() {
+                terminal_capture::line(&format!("  Documentation from package metadata: {root}"));
+            }
+            if let (Some(scope), Some((query, issue))) = (
+                &repair_scope,
+                super::web_query::repair_route(context.category, stderr),
+            ) {
+                let research_start = Instant::now();
+                web_repair.merge(terminal_research::collect_for_repair(
+                    query,
+                    issue,
+                    terminal_capture::terminal_width(),
+                    scope,
+                ));
+                timing(timing_enabled, "web_public", research_start.elapsed());
+            }
         }
+    }
+    if let Some(plan) = &mut plan {
+        apply_web_conflict(plan, &web_repair);
     }
     match decision {
         SolutionDecision::Recommend(repair) => {
@@ -613,7 +874,11 @@ pub(super) fn render(executable: &str, arguments: &[OsString], status: u8, stder
             }
         }
         SolutionDecision::Abstain(_) => {
-            terminal_capture::line("  Insufficient compatible evidence for a manual repair.");
+            if let Some(plan) = &plan {
+                render_repair_plan(plan, &web_repair);
+            } else {
+                terminal_capture::line("  Insufficient compatible evidence for a manual repair.");
+            }
         }
     }
     if timing_enabled {

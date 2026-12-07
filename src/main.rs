@@ -25,6 +25,9 @@ enum Command {
         /// Internal entry point for shell adapters' bounded syntax candidates.
         #[arg(long, hide = true, conflicts_with = "passthrough")]
         automatic_syntax: bool,
+        /// Authorize bounded read-only checks within this absolute directory.
+        #[arg(long, conflicts_with_all = ["passthrough", "automatic_syntax"])]
+        observe_root: Option<std::path::PathBuf>,
         #[arg(required = true, num_args = 1.., trailing_var_arg = true, allow_hyphen_values = true)]
         command: Vec<std::ffi::OsString>,
     },
@@ -56,6 +59,9 @@ enum Command {
     DynamicDiagnose {
         #[arg(long)]
         status: u8,
+        /// Authorize bounded read-only checks within this absolute directory.
+        #[arg(long)]
+        observe_root: Option<std::path::PathBuf>,
         /// Inspect package-verified documentation using an active webpage-session grant.
         #[arg(long)]
         official: bool,
@@ -477,6 +483,7 @@ fn try_parse_run(args: impl IntoIterator<Item = OsString>) -> Option<Cli> {
             command,
             passthrough: false,
             automatic_syntax: false,
+            observe_root: None,
         },
     })
 }
@@ -513,20 +520,31 @@ fn main() -> ExitCode {
     }
 }
 
+fn absolute_observation_root(
+    root: Option<&std::path::Path>,
+) -> Result<Option<&std::path::Path>, String> {
+    if root.is_some_and(|path| !path.is_absolute()) {
+        return Err("--observe-root requires an absolute directory".into());
+    }
+    Ok(root)
+}
+
 fn run(cli: Cli) -> Result<ExitCode, String> {
     match cli.command {
         Command::Run {
             command,
             passthrough,
             automatic_syntax,
+            observe_root,
         } => {
+            let observe_root = absolute_observation_root(observe_root.as_deref())?;
             let status =
                 if passthrough || std::env::var("TERMSENSE_OUTPUT").as_deref() == Ok("quiet") {
                     diagnosis::terminal_capture::run_passthrough(&command)
                 } else if automatic_syntax {
                     diagnosis::terminal_capture::run_automatic_syntax(&command)
                 } else {
-                    diagnosis::terminal_capture::run(&command)
+                    diagnosis::terminal_capture::run(&command, observe_root)
                 };
             return Ok(ExitCode::from(status));
         }
@@ -565,9 +583,16 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
         Command::DynamicDiagnose {
             status,
             official,
+            observe_root,
             command,
         } => {
-            let report = diagnosis::dynamic_engine::inspect_failure(status, &command, official)?;
+            let observe_root = absolute_observation_root(observe_root.as_deref())?;
+            let report = diagnosis::dynamic_engine::inspect_failure(
+                status,
+                &command,
+                official,
+                observe_root,
+            )?;
             println!(
                 "{}",
                 serde_json::to_string_pretty(&report).map_err(|err| err.to_string())?
