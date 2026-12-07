@@ -14,7 +14,7 @@ const LOCK_FILE: &str = "research-policy.lock";
 const SESSION_ENV: &str = "TERMSENSE_RESEARCH_SESSION";
 const OFFLINE_ENV: &str = "TERMSENSE_RESEARCH_OFFLINE";
 const MAX_SETTINGS_BYTES: u64 = 1024;
-const SCOPE_DESCRIPTION: &str = "Only fixed public error categories from supported commands are sent, such as a Git error or a Python exception class. Raw terminal output, arguments, paths, usernames, URLs, credentials and environment values stay local.";
+const SCOPE_DESCRIPTION: &str = "Only fixed public error categories from supported commands are sent, such as a Git error or a Python exception class. Raw terminal output, arguments, paths, usernames, URLs, credentials and environment values stay local, except the optional Brave Search API key sent only to Brave under expanded automatic consent.";
 
 fn provider_label(provider: Provider) -> &'static str {
     match provider {
@@ -80,15 +80,38 @@ pub enum PolicyCommand {
     Revoke,
 }
 
+// flock is associated with an open file description. Merely closing the
+// parent's descriptor can leave a lock held by a concurrently forked child
+// until exec/exit. Explicitly release it when the owning guard ends.
+struct PolicyLock(File);
+
+impl Drop for PolicyLock {
+    fn drop(&mut self) {
+        loop {
+            // SAFETY: the guard owns an open descriptor throughout this call.
+            if unsafe { libc::flock(self.0.as_raw_fd(), libc::LOCK_UN) } == 0 {
+                break;
+            }
+            if std::io::Error::last_os_error().kind() != ErrorKind::Interrupted {
+                break;
+            }
+        }
+    }
+}
+
 pub(super) struct Authorization {
     provider: Option<Provider>,
-    _lock: File,
+    _lock: PolicyLock,
 }
 
 impl Authorization {
     #[cfg(test)]
     pub(super) fn provider(&self) -> Provider {
         self.provider.expect("single-provider authorization")
+    }
+
+    pub(super) fn is_automatic(&self) -> bool {
+        self.provider.is_none()
     }
 
     pub(super) fn route(&self, query: &str) -> Vec<Provider> {
@@ -112,7 +135,7 @@ fn automatic_route(query: &str) -> Vec<Provider> {
     vec![Provider::Github, primary, alternate]
 }
 
-const AUTO_SCOPE: &str = "Allow automatic research across future terminal sessions until revoked? Only fixed public error categories may be sent to GitHub Issues and Stack Exchange (Stack Overflow and Ask Ubuntu). No raw terminal output, paths, arguments, module names, credentials or environment values are sent.";
+const AUTO_SCOPE: &str = "Allow automatic research across future terminal sessions until revoked? Only fixed public error categories may be sent to GitHub Issues and Stack Exchange (Stack Overflow and Ask Ubuntu). Relevant fixed official documentation URLs may be requested; if TERMSENSE_BRAVE_API_KEY is configured, fixed categories may also be sent to Brave Search, with its API key sent only to Brave. No raw terminal output, paths, arguments, module names or other credentials or environment values are sent.";
 
 pub(super) fn auto_scope() -> &'static str {
     AUTO_SCOPE
@@ -332,7 +355,11 @@ fn policy_dir() -> Result<PathBuf, String> {
         .ok_or_else(|| "Cannot find configuration directory for automatic research.".into())
 }
 
-fn take_lock(path: &Path, operation: libc::c_int, create: bool) -> std::io::Result<File> {
+fn take_lock(
+    path: &Path,
+    operation: libc::c_int,
+    create: bool,
+) -> std::io::Result<PolicyLock> {
     let metadata = std::fs::symlink_metadata(path)?;
     if !metadata.is_dir() || !private(&metadata) {
         return Err(std::io::Error::new(
@@ -354,11 +381,16 @@ fn take_lock(path: &Path, operation: libc::c_int, create: bool) -> std::io::Resu
             "research policy lock is not private",
         ));
     }
-    // SAFETY: lock owns a valid descriptor for the duration of flock.
-    if unsafe { libc::flock(lock.as_raw_fd(), operation) } == -1 {
-        return Err(std::io::Error::last_os_error());
+    loop {
+        // SAFETY: lock owns a valid descriptor for the duration of flock.
+        if unsafe { libc::flock(lock.as_raw_fd(), operation) } == 0 {
+            return Ok(PolicyLock(lock));
+        }
+        let error = std::io::Error::last_os_error();
+        if error.kind() != ErrorKind::Interrupted {
+            return Err(error);
+        }
     }
-    Ok(lock)
 }
 
 fn private(metadata: &std::fs::Metadata) -> bool {
@@ -415,7 +447,7 @@ fn write_settings(path: &Path, settings: &Settings) -> Result<(), String> {
     result.map_err(|error| format!("Cannot save research policy: {error}"))
 }
 
-fn lock_for_update(path: &Path) -> Result<File, String> {
+fn lock_for_update(path: &Path) -> Result<PolicyLock, String> {
     DirBuilder::new()
         .recursive(true)
         .mode(0o700)
@@ -641,6 +673,25 @@ mod tests {
         assert!(take_lock(path, libc::LOCK_EX | libc::LOCK_NB, false).is_err());
         drop(authorization);
         assert!(take_lock(path, libc::LOCK_EX | libc::LOCK_NB, false).is_ok());
+    }
+
+    #[test]
+    fn released_policy_lock_does_not_survive_an_inherited_descriptor() {
+        let directory = TestDirectory::new();
+        let path = &directory.0;
+        let writer = lock_for_update(path).unwrap();
+        // A duplicate shares the open file description, just as an inherited
+        // descriptor would across fork. Keep it open throughout the test.
+        let inherited_writer = writer.0.try_clone().unwrap();
+        assert!(take_lock(path, libc::LOCK_SH | libc::LOCK_NB, false).is_err());
+        drop(writer);
+        let reader = take_lock(path, libc::LOCK_SH | libc::LOCK_NB, false).unwrap();
+        let inherited_reader = reader.0.try_clone().unwrap();
+        assert!(take_lock(path, libc::LOCK_EX | libc::LOCK_NB, false).is_err());
+        drop(reader);
+        assert!(take_lock(path, libc::LOCK_EX | libc::LOCK_NB, false).is_ok());
+        drop(inherited_reader);
+        drop(inherited_writer);
     }
 
     #[test]

@@ -15,6 +15,12 @@ pub(super) struct LocalEvidence {
 }
 
 impl LocalEvidence {
+    pub(super) fn compatible_web(&self, title: &str, body: &str) -> bool {
+        safe_text(title, 2000) && safe_text(body, 8000)
+            && context::assess_automatic_research(&self.os, self.version.as_deref(), title, body)
+                == Some(ResearchCompatibility::Compatible)
+    }
+
     pub(super) fn collect(issue: Option<&str>, memory: Option<&Path>) -> Self {
         let system = system_context::local().ok();
         let (os, version) =
@@ -51,7 +57,7 @@ struct Check {
     verification: Option<&'static str>,
 }
 
-fn symptom_markers(issue: &str) -> &'static [&'static str] {
+pub(super) fn symptom_markers(issue: &str) -> &'static [&'static str] {
     match issue {
         "git.repository_missing" => &["not a git repository"],
         "git.authentication_failure" => &[
@@ -100,13 +106,19 @@ fn symptom_markers(issue: &str) -> &'static [&'static str] {
     }
 }
 
-fn unknown_markers(query: &str) -> Option<(&'static str, &'static [&'static str])> {
+pub(super) fn unknown_markers(query: &str) -> Option<(&'static str, &'static [&'static str])> {
     Some(match query {
         "git fatal error troubleshooting Linux" => ("git", &["fatal", "error", "failed"]),
         "APT terminal error troubleshooting Linux" => ("apt", &["error", "failed", "unable"]),
         "Rust compiler diagnostic troubleshooting Linux" => {
             ("rust", &["error", "compiler", "rustc"])
         }
+        "Rust E0308 mismatched types" => ("rust", &["e0308", "mismatched types"]),
+        "Rust E0271 type mismatch" => ("rust", &["e0271", "type mismatch"]),
+        "Rust E0382 use of moved value" => ("rust", &["e0382", "use of moved value"]),
+        "Rust E0432 unresolved import" => ("rust", &["e0432", "unresolved import"]),
+        "Rust E0425 cannot find value" => ("rust", &["e0425", "cannot find value"]),
+        "Rust E0502 conflicting borrows" => ("rust", &["e0502", "cannot borrow"]),
         "Python traceback troubleshooting Linux" => {
             ("python", &["traceback", "error", "exception"])
         }
@@ -142,6 +154,21 @@ fn manual_check(issue: &str, os: &str) -> Option<Check> {
             next_step: "Check which Docker context the client selected before inspecting daemon availability.",
             verification: Some("docker context show"),
         },
+        "shell.command_not_found" => Check {
+            signals: &["command -v", "path environment variable", "executable search path"],
+            next_step: "Check the exact command spelling and whether its executable is installed and visible on PATH. Do not install a similarly named package without identifying the intended tool.",
+            verification: None,
+        },
+        "git.upstream_missing" => Check {
+            signals: &["git branch -vv", "upstream branch", "tracking branch"],
+            next_step: "Inspect the current branch and its configured upstream before changing the remote tracking configuration.",
+            verification: Some("git branch -vv"),
+        },
+        "network.dns_resolution" => Check {
+            signals: &["resolvectl status", "dns resolver", "name resolution"],
+            next_step: "On systems using systemd-resolved, inspect resolver configuration before changing DNS settings.",
+            verification: None,
+        },
         "storage.allocation_failed" => Check {
             signals: &["df -i", "inode", "inodes"],
             next_step: "In the affected filesystem, check whether it has free inodes.",
@@ -151,7 +178,7 @@ fn manual_check(issue: &str, os: &str) -> Option<Check> {
     })
 }
 
-fn contains_phrase(text: &str, phrase: &str) -> bool {
+pub(super) fn contains_phrase(text: &str, phrase: &str) -> bool {
     let word = |character: char| character.is_alphanumeric() || character == '_';
     text.match_indices(phrase).any(|(start, _)| {
         !text[..start].chars().next_back().is_some_and(word)
@@ -164,6 +191,7 @@ fn contains_phrase(text: &str, phrase: &str) -> bool {
 
 fn disputes_check(check: &Check, text: &str) -> bool {
     let text = text.replace('`', "");
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
     check.signals.iter().any(|signal| {
         ["do not run", "do not use", "don't run", "don't use"]
             .iter()
@@ -171,6 +199,44 @@ fn disputes_check(check: &Check, text: &str) -> bool {
             || ["does not work", "doesn't work", "is not reliable"]
                 .iter()
                 .any(|suffix| contains_phrase(&text, &format!("{signal} {suffix}")))
+    })
+}
+
+// For additional symptoms, derive a diagnostic check from a literal command
+// in the retrieved body. Only exact, issue-bound, allowlisted read-only
+// commands can become a recommendation; the output is still code-owned.
+fn extracted_check(issue: &str, body: &str) -> Option<Check> {
+    let (command, guidance, signals): (&'static str, &'static str, &'static [&'static str]) = match issue {
+        "git.dirty_worktree" => (
+            "git status --short",
+            "Inspect uncommitted working-tree changes before changing branches or merging.",
+            &["git status --short"],
+        ),
+        "filesystem.path_missing" => (
+            "pwd",
+            "Check the working directory when investigating a relative path failure.",
+            &["pwd"],
+        ),
+        "system.permission_denied" => (
+            "id",
+            "Check the invoking user's identity and groups before changing permissions.",
+            &["id"],
+        ),
+        "filesystem.read_only" => (
+            "findmnt -T .",
+            "If the affected path is in the current directory's filesystem, inspect that mount before considering changes.",
+            &["findmnt -t ."],
+        ),
+        _ => return None,
+    };
+    let checks = super::solutions::extract_checks(body);
+    if !checks.iter().any(|check| check.command == command) {
+        return None;
+    }
+    Some(Check {
+        signals,
+        next_step: guidance,
+        verification: Some(command),
     })
 }
 
@@ -293,7 +359,7 @@ fn assess_candidate<'e>(
     }
     let check = issue
         .filter(|_| compatibility == ResearchCompatibility::Compatible)
-        .and_then(|id| manual_check(id, &local.os))
+        .and_then(|id| manual_check(id, &local.os).or_else(|| extracted_check(id, body)))
         .filter(|check| {
             check
                 .signals
@@ -648,6 +714,19 @@ mod tests {
         assert_eq!(merged.kind, FindingKind::Conflicting);
         assert!(merged.next_step.is_none());
         assert!(merged.verification.is_none());
+    }
+
+    #[test]
+    fn extra_checks_are_extracted_only_from_exact_issue_bound_commands() {
+        assert_eq!(
+            extracted_check("git.dirty_worktree", "`git status --short`")
+                .unwrap()
+                .verification,
+            Some("git status --short")
+        );
+        assert!(extracted_check("git.dirty_worktree", "git status --short; rm -rf /").is_none());
+        assert!(extracted_check("git.dirty_worktree", "id").is_none());
+        assert!(extracted_check("unknown", "git status --short").is_none());
     }
 
     #[test]

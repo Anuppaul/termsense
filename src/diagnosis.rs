@@ -38,6 +38,7 @@ mod terminal_research;
 mod terminal_rules;
 pub mod troubleshoot;
 pub mod verification;
+mod web_discovery;
 pub mod web_query;
 
 use serde::Serialize;

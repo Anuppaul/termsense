@@ -102,6 +102,16 @@ pub(super) fn diagnostic_purpose(args: &[&str]) -> Option<&'static str> {
         ["df", "-h"] | ["df", "-h", "."] => Some("Inspect available space on the filesystem."),
         ["df", "-i"] | ["df", "-i", "."] => Some("Inspect available filesystem inodes."),
         ["uname", "-a"] => Some("Identify the running kernel and system architecture."),
+        ["git", "rev-parse", "--show-toplevel"] => Some("Inspect the Git working tree root."),
+        ["git", "branch", "-vv"] => Some("Inspect branches and upstream tracking."),
+        ["git", "status", "--short"] => Some("Inspect uncommitted changes."),
+        ["docker", "context", "show"] => Some("Inspect the active Docker context."),
+        ["resolvectl", "status"] => Some("Inspect systemd-resolved DNS configuration."),
+        ["lsblk", "-f"] => Some("Inspect block devices and filesystem metadata."),
+        ["pwd"] => Some("Inspect the current working directory."),
+        ["id"] => Some("Inspect the current user's identity and groups."),
+        ["ls", "-ld", "."] => Some("Inspect permissions of the current directory."),
+        ["findmnt", "-T", "."] => Some("Inspect the filesystem containing the current directory."),
         _ => None,
     }
 }
@@ -112,6 +122,9 @@ pub(super) fn extract_checks(text: &str) -> Vec<DiagnosticCheck> {
     for line in text.lines() {
         let line = line.trim();
         let line = line.strip_prefix("$ ").unwrap_or(line);
+        // Permit an exact inline-code wrapper, never arbitrary Markdown,
+        // shell metacharacters, redirections, substitutions or pipelines.
+        let line = line.strip_prefix('`').and_then(|s| s.strip_suffix('`')).unwrap_or(line);
         let args: Vec<_> = line.split_ascii_whitespace().collect();
         if let Some(purpose) = diagnostic_purpose(&args) {
             let command = args.join(" ");

@@ -34,7 +34,7 @@ pub struct Request<'a> {
     confirmed_cause: bool,
 }
 
-fn encode(query: &str) -> String {
+pub(super) fn encode(query: &str) -> String {
     use std::fmt::Write;
     let mut encoded = String::with_capacity(query.len());
     for byte in query.bytes() {
@@ -104,7 +104,15 @@ impl Resolver for PublicResolver {
     ) -> Result<ResolvedSocketAddrs, ureq::Error> {
         if !matches!(
             uri.authority().map(|authority| authority.as_str()),
-            Some("api.github.com" | "api.stackexchange.com")
+            Some(
+                "api.github.com"
+                    | "api.stackexchange.com"
+                    | "api.search.brave.com"
+                    | "git-scm.com"
+                    | "docs.python.org"
+                    | "docs.docker.com"
+                    | "packaging.python.org"
+            )
         ) || uri.scheme_str() != Some("https")
         {
             return Err(ureq::Error::HostNotFound);
@@ -338,7 +346,7 @@ fn automatic_with(
     query: &'static str,
     directory: &std::path::Path,
     deadline: Instant,
-    fetch: impl FnOnce(&str, Instant) -> Option<AutomaticResponse>,
+    mut fetch: impl FnMut(&str, Instant) -> Option<AutomaticResponse>,
 ) -> Option<ResearchResult> {
     let request = prepare(provider, query, true).ok()?;
     let github = matches!(provider, Provider::Github);
@@ -376,6 +384,36 @@ fn automatic_with(
             ));
         }
     }
+    // Fetch accepted answer bodies only for linked, normalized questions, under
+    // the same cache lock, transport deadline and Stack Exchange backoff.
+    if !github && retry_at <= now && Instant::now() < deadline {
+        if let Some(report) = report.as_mut() {
+            if allow_followup(report.backoff_seconds, report.quota_remaining) {
+                let ids: Vec<_> = report.results.iter().filter_map(|item| {
+                    (item.source_type == "question" && item.question_id.is_some())
+                        .then_some(item.accepted_answer_id)
+                        .flatten()
+                        .filter(|id| *id > 0)
+                }).collect();
+                if !ids.is_empty() {
+                    if let Ok(site) = stack_site(provider) {
+                        let url = format!("https://api.stackexchange.com/2.3/answers/{}?site={site}&filter=withbody&pagesize=5", ids_path(&ids));
+                        if let Some(answer_response) = fetch(&url, deadline) {
+                            retry_at = retry_at.max(answer_response.retry_at);
+                            if let Ok(bytes) = answer_response.bytes {
+                                retry_at = retry_at.max(stack_retry_at(&bytes, timestamp().unwrap_or(now)));
+                                if (200..300).contains(&answer_response.status) {
+                                    if let Ok(answers) = super::evidence::normalize(provider, &bytes, None) {
+                                        link_accepted_answers(report, answers);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
     let report = report.and_then(|mut report| {
         report.mark_live(now);
         serde_json::to_value(report).ok()
@@ -391,11 +429,77 @@ fn automatic_with(
     })
 }
 
-fn timestamp() -> Result<u64, String> {
+// Parent question titles provide relevance context; the evidence text and
+// source URL remain those of the accepted answer, not the question.
+fn link_accepted_answers(
+    questions: &mut super::evidence::Report,
+    answers: super::evidence::Report,
+) {
+    let mut linked = Vec::new();
+    for mut answer in answers.results {
+        if answer.source_type != "answer" || answer.evidence.trim().is_empty() {
+            continue;
+        }
+        if let Some(question) = questions.results.iter().find(|question| {
+            question.source_type == "question"
+                && question.question_id.is_some()
+                && question.question_id == answer.question_id
+                && question.accepted_answer_id.is_some()
+                && question.accepted_answer_id == answer.answer_id
+        }) {
+            answer.title = question.title.clone();
+            answer.is_accepted = Some(true);
+            linked.push(answer);
+        }
+    }
+    linked.append(&mut questions.results);
+    linked.truncate(5);
+    questions.results = linked;
+}
+
+pub(super) fn timestamp() -> Result<u64, String> {
     Ok(SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(|_| "System clock is before the Unix epoch.".to_string())?
         .as_secs())
+}
+
+// Only fixed documentation URLs or the fixed Brave API endpoint may reach
+// this transport. Search-result URLs are never fetched.
+pub(super) fn supplemental_fetch(
+    url: &str,
+    token: Option<&str>,
+    deadline: Instant,
+) -> Option<(u16, u64, Vec<u8>)> {
+    let remaining = deadline.saturating_duration_since(Instant::now());
+    if remaining.is_zero() {
+        return None;
+    }
+    let agent = ureq::Agent::with_parts(
+        transport_config(remaining, true),
+        DefaultConnector::new(),
+        PublicResolver::default(),
+    );
+    let request = agent.get(url).header(
+        "User-Agent",
+        concat!("TermSense/", env!("CARGO_PKG_VERSION")),
+    );
+    let request = match token {
+        Some(token) if url.starts_with("https://api.search.brave.com/res/v1/web/search?") => {
+            request.header("Accept", "application/json").header("X-Subscription-Token", token)
+        }
+        Some(_) => return None,
+        None => request.header("Accept", "text/html"),
+    };
+    let mut response = request.call().ok()?;
+    let status = response.status().as_u16();
+    let retry = http_retry_at(response.headers(), status, timestamp().ok()?);
+    let body = if (200..300).contains(&status) {
+        read_body(&mut response).ok()?
+    } else {
+        Vec::new()
+    };
+    Some((status, retry, body))
 }
 
 pub fn execute(
@@ -597,7 +701,7 @@ mod automatic_tests {
 
     fn github(
         directory: &Path,
-        fetch: impl FnOnce(&str, Instant) -> Option<AutomaticResponse>,
+        fetch: impl FnMut(&str, Instant) -> Option<AutomaticResponse>,
     ) -> Option<ResearchResult> {
         automatic_with(
             Provider::Github,
@@ -649,6 +753,33 @@ mod automatic_tests {
         assert!(github(&directory.0, |_, _| panic!("duplicate in-flight request")).is_none());
         drop(lock);
         assert!(github(&directory.0, |_, _| reply(GIT_FIXTURE)).is_some());
+    }
+
+    #[test]
+    fn automatic_search_fetches_only_linked_accepted_answers() {
+        let directory = Directory::new();
+        let mut calls = 0;
+        let result = automatic_with(
+            Provider::StackOverflow,
+            "git not a git repository",
+            &directory.0,
+            Instant::now() + AUTOMATIC_TIMEOUT,
+            |url, _| {
+                calls += 1;
+                if calls == 1 {
+                    reply(br#"{"items":[{"question_id":12,"accepted_answer_id":34,"link":"https://stackoverflow.com/questions/12","title":"fatal: not a git repository","body":"Question only"}],"quota_remaining":10}"#)
+                } else {
+                    assert!(url.contains("/answers/34?"));
+                    reply(br#"{"items":[{"question_id":12,"answer_id":34,"body":"Run git rev-parse --show-toplevel"},{"question_id":999,"answer_id":35,"body":"Unrelated answer"}],"quota_remaining":9}"#)
+                }
+            },
+        )
+        .unwrap();
+        assert_eq!(calls, 2);
+        assert_eq!(result.report["results"][0]["url"], "https://stackoverflow.com/a/34");
+        assert_eq!(result.report["results"][0]["title"], "fatal: not a git repository");
+        assert_eq!(result.report["results"][0]["evidence"], "Run git rev-parse --show-toplevel");
+        assert_eq!(result.report["results"].as_array().unwrap().len(), 2);
     }
 
     #[test]

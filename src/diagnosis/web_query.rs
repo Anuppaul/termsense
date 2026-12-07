@@ -4,7 +4,7 @@ use serde::Serialize;
 use std::path::Path;
 
 // Changing or broadening the public phrase catalog invalidates old grants.
-pub(super) const PUBLIC_SCOPE_VERSION: u32 = 1;
+pub(super) const PUBLIC_SCOPE_VERSION: u32 = 2;
 
 #[derive(Serialize)]
 pub struct Preview {
@@ -76,9 +76,10 @@ pub(super) fn query_for_automatic(
     stderr: &str,
     local: &super::interpretation::Report,
 ) -> Option<&'static str> {
+    let name = Path::new(program).file_name().and_then(|name| name.to_str()).unwrap_or("");
     match local.diagnostic.as_deref() {
-        Some("rust.type_mismatch") if matches!(program, "cargo" | "rustc") => {
-            Some("Rust compiler type mismatch")
+        Some("rust.type_mismatch") if matches!(name, "cargo" | "rustc") => {
+            Some(rust_error_query(stderr).unwrap_or("Rust compiler type mismatch"))
         }
         Some(issue) => query_for_issue(program, issue),
         None if matches!(
@@ -97,8 +98,38 @@ pub(super) fn query_for_automatic(
     }
 }
 
+// Only allowlisted compiler error identifiers may influence an external query.
+// Arbitrary error codes, identifiers, paths and source fragments stay local.
+fn rust_error_query(stderr: &str) -> Option<&'static str> {
+    const CODES: &[(&str, &str)] = &[
+        ("error[E0308]:", "Rust E0308 mismatched types"),
+        ("error[E0271]:", "Rust E0271 type mismatch"),
+        ("error[E0382]:", "Rust E0382 use of moved value"),
+        ("error[E0432]:", "Rust E0432 unresolved import"),
+        ("error[E0425]:", "Rust E0425 cannot find value"),
+        ("error[E0502]:", "Rust E0502 conflicting borrows"),
+    ];
+    let mut selected = None;
+    for line in stderr.lines().filter(|line| super::assertion::eligible(line)) {
+        for &(marker, query) in CODES {
+            if line.trim_start().starts_with(marker) {
+                if selected.is_some_and(|old| old != query) {
+                    return None;
+                }
+                selected = Some(query);
+            }
+        }
+    }
+    selected
+}
+
 pub(super) fn query_for_unknown(program: &str, stderr: &str) -> Option<&'static str> {
     let program = Path::new(program).file_name()?.to_str()?;
+    if matches!(program, "cargo" | "rustc") {
+        if let Some(query) = rust_error_query(stderr) {
+            return Some(query);
+        }
+    }
     let (marker, query) = match program {
         "git" => ("fatal:", "git fatal error troubleshooting Linux"),
         "apt" | "apt-get" => ("e:", "APT terminal error troubleshooting Linux"),
@@ -121,9 +152,43 @@ pub(super) fn query_for_unknown(program: &str, stderr: &str) -> Option<&'static 
         .then_some(query)
 }
 
+// A second fixed query can be used only under broad automatic consent.
+// Exact-query and single-provider grants never silently authorize it.
+pub(super) fn refined_query(query: &str) -> Option<&'static str> {
+    match query {
+        "git not a git repository" => Some("git repository root working tree fatal not a git repository"),
+        "git no upstream branch" => Some("git no upstream branch tracking configuration"),
+        "Python ModuleNotFoundError" => Some("Python ModuleNotFoundError virtual environment interpreter"),
+        "apt unable to locate package" => Some("apt unable to locate package repository package index"),
+        "Docker cannot connect to daemon" => Some("Docker cannot connect to daemon context socket"),
+        "Linux no space left on device" => Some("Linux no space left on device disk inode"),
+        "curl could not resolve host" => Some("curl could not resolve host DNS resolver"),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn compiler_queries_are_specific_and_never_copy_source_fragments() {
+        assert_eq!(
+            rust_error_query("error[E0382]: use of moved value: private_identifier\n  --> /private/file.rs"),
+            Some("Rust E0382 use of moved value")
+        );
+        assert!(rust_error_query("error[E9999]: private_identifier").is_none());
+        assert!(rust_error_query("error[E0382]: first\nerror[E0432]: second").is_none());
+    }
+
+    #[test]
+    fn refinement_is_bounded_to_the_fixed_catalog() {
+        assert_eq!(
+            refined_query("git no upstream branch"),
+            Some("git no upstream branch tracking configuration")
+        );
+        assert!(refined_query("arbitrary private terminal text").is_none());
+    }
 
     #[test]
     fn automatic_query_uses_local_evidence_without_copying_private_operands() {
