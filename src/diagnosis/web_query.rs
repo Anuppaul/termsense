@@ -76,12 +76,19 @@ pub(super) fn query_for_automatic(
     stderr: &str,
     local: &super::interpretation::Report,
 ) -> Option<&'static str> {
-    let name = Path::new(program).file_name().and_then(|name| name.to_str()).unwrap_or("");
+    let name = Path::new(program)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("");
     match local.diagnostic.as_deref() {
         Some("rust.type_mismatch") if matches!(name, "cargo" | "rustc") => {
             Some(rust_error_query(stderr).unwrap_or("Rust compiler type mismatch"))
         }
-        Some(issue) => query_for_issue(program, issue),
+        Some(issue) => query_for_issue(program, issue).or_else(|| {
+            (matches!(name, "cargo" | "rustc") && issue.starts_with("rust."))
+                .then(|| rust_error_query(stderr))
+                .flatten()
+        }),
         None if matches!(
             local.reason,
             "no_asserted_signature" | "no_interpretable_evidence"
@@ -110,7 +117,10 @@ fn rust_error_query(stderr: &str) -> Option<&'static str> {
         ("error[E0502]:", "Rust E0502 conflicting borrows"),
     ];
     let mut selected = None;
-    for line in stderr.lines().filter(|line| super::assertion::eligible(line)) {
+    for line in stderr
+        .lines()
+        .filter(|line| super::assertion::eligible(line))
+    {
         for &(marker, query) in CODES {
             if line.trim_start().starts_with(marker) {
                 if selected.is_some_and(|old| old != query) {
@@ -156,10 +166,16 @@ pub(super) fn query_for_unknown(program: &str, stderr: &str) -> Option<&'static 
 // Exact-query and single-provider grants never silently authorize it.
 pub(super) fn refined_query(query: &str) -> Option<&'static str> {
     match query {
-        "git not a git repository" => Some("git repository root working tree fatal not a git repository"),
+        "git not a git repository" => {
+            Some("git repository root working tree fatal not a git repository")
+        }
         "git no upstream branch" => Some("git no upstream branch tracking configuration"),
-        "Python ModuleNotFoundError" => Some("Python ModuleNotFoundError virtual environment interpreter"),
-        "apt unable to locate package" => Some("apt unable to locate package repository package index"),
+        "Python ModuleNotFoundError" => {
+            Some("Python ModuleNotFoundError virtual environment interpreter")
+        }
+        "apt unable to locate package" => {
+            Some("apt unable to locate package repository package index")
+        }
         "Docker cannot connect to daemon" => Some("Docker cannot connect to daemon context socket"),
         "Linux no space left on device" => Some("Linux no space left on device disk inode"),
         "curl could not resolve host" => Some("curl could not resolve host DNS resolver"),
@@ -174,11 +190,33 @@ mod tests {
     #[test]
     fn compiler_queries_are_specific_and_never_copy_source_fragments() {
         assert_eq!(
-            rust_error_query("error[E0382]: use of moved value: private_identifier\n  --> /private/file.rs"),
+            rust_error_query(
+                "error[E0382]: use of moved value: private_identifier\n  --> /private/file.rs"
+            ),
             Some("Rust E0382 use of moved value")
         );
         assert!(rust_error_query("error[E9999]: private_identifier").is_none());
         assert!(rust_error_query("error[E0382]: first\nerror[E0432]: second").is_none());
+    }
+
+    #[test]
+    fn recognized_rust_failures_can_use_the_existing_public_code_catalog() {
+        for (stderr, issue, expected) in [
+            (
+                "error[E0432]: unresolved import `private_project::secret`",
+                "rust.unresolved_import",
+                "Rust E0432 unresolved import",
+            ),
+            (
+                "error[E0502]: cannot borrow private_value",
+                "rust.borrow_conflict",
+                "Rust E0502 conflicting borrows",
+            ),
+        ] {
+            let local = super::super::interpretation::analyze("cargo", 101, stderr, true, &[]);
+            assert_eq!(local.diagnostic.as_deref(), Some(issue));
+            assert_eq!(query_for_automatic("cargo", stderr, &local), Some(expected));
+        }
     }
 
     #[test]

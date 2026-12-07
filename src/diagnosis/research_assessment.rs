@@ -16,7 +16,8 @@ pub(super) struct LocalEvidence {
 
 impl LocalEvidence {
     pub(super) fn compatible_web(&self, title: &str, body: &str) -> bool {
-        safe_text(title, 2000) && safe_text(body, 8000)
+        safe_text(title, 2000)
+            && safe_text(body, 8000)
             && context::assess_automatic_research(&self.os, self.version.as_deref(), title, body)
                 == Some(ResearchCompatibility::Compatible)
     }
@@ -344,6 +345,9 @@ fn assess_candidate<'e>(
     }
     let compatibility =
         context::assess_automatic_research(&local.os, local.version.as_deref(), title, body)?;
+    if compatibility == ResearchCompatibility::Incompatible {
+        return None;
+    }
     let accepted_answer = item["accepted_answer_id"]
         .as_u64()
         .filter(|id| kind == "question" && *id != 0)
@@ -372,7 +376,7 @@ fn assess_candidate<'e>(
     let check = check.filter(|_| !disputed_check);
 
     Some(Finding {
-        kind: if compatibility == ResearchCompatibility::Incompatible || disputed_check {
+        kind: if disputed_check {
             Conflicting
         } else if check.is_some() {
             Corroborating
@@ -546,12 +550,55 @@ mod tests {
                 Some(GIT_ISSUE),
                 &evidence,
                 &local(),
-            )
-            .expect("relevant mismatched evidence should be qualified");
-            assert_ne!(finding.kind, FindingKind::Corroborating);
-            assert!(finding.next_step.is_none());
-            assert!(finding.verification.is_none());
+            );
+            assert!(finding.is_none_or(|finding| {
+                finding.kind == FindingKind::Lead
+                    && finding.next_step.is_none()
+                    && finding.verification.is_none()
+            }));
         }
+    }
+
+    #[test]
+    fn platform_mismatch_cannot_veto_compatible_evidence() {
+        let evidence = report(&[
+            source(
+                GIT_URL,
+                TITLE,
+                "Windows only. Run git rev-parse --show-toplevel.",
+            ),
+            source(
+                "https://github.com/git/git/issues/321",
+                TITLE,
+                "Run git rev-parse --show-toplevel in the working directory.",
+            ),
+        ]);
+        let finding = synchronize_live(
+            Provider::Github,
+            GIT_QUERY,
+            Some(GIT_ISSUE),
+            &evidence,
+            &local(),
+        )
+        .unwrap();
+        assert_eq!(finding.kind, FindingKind::Corroborating);
+        assert_eq!(finding.sources, ["https://github.com/git/git/issues/321"]);
+        let foreign = report(&[source(
+            GIT_URL,
+            TITLE,
+            "Windows only. Run git rev-parse --show-toplevel.",
+        )]);
+        let foreign = synchronize_live(
+            Provider::Github,
+            GIT_QUERY,
+            Some(GIT_ISSUE),
+            &foreign,
+            &local(),
+        );
+        assert!(foreign.is_none());
+        let merged = merge_findings(std::iter::once(finding).chain(foreign).collect()).unwrap();
+        assert_eq!(merged.kind, FindingKind::Corroborating);
+        assert_eq!(merged.sources, ["https://github.com/git/git/issues/321"]);
     }
 
     #[test]

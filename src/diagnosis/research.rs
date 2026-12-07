@@ -111,6 +111,7 @@ impl Resolver for PublicResolver {
                     | "git-scm.com"
                     | "docs.python.org"
                     | "docs.docker.com"
+                    | "doc.rust-lang.org"
                     | "packaging.python.org"
             )
         ) || uri.scheme_str() != Some("https")
@@ -389,21 +390,28 @@ fn automatic_with(
     if !github && retry_at <= now && Instant::now() < deadline {
         if let Some(report) = report.as_mut() {
             if allow_followup(report.backoff_seconds, report.quota_remaining) {
-                let ids: Vec<_> = report.results.iter().filter_map(|item| {
-                    (item.source_type == "question" && item.question_id.is_some())
-                        .then_some(item.accepted_answer_id)
-                        .flatten()
-                        .filter(|id| *id > 0)
-                }).collect();
+                let ids: Vec<_> = report
+                    .results
+                    .iter()
+                    .filter_map(|item| {
+                        (item.source_type == "question" && item.question_id.is_some())
+                            .then_some(item.accepted_answer_id)
+                            .flatten()
+                            .filter(|id| *id > 0)
+                    })
+                    .collect();
                 if !ids.is_empty() {
                     if let Ok(site) = stack_site(provider) {
                         let url = format!("https://api.stackexchange.com/2.3/answers/{}?site={site}&filter=withbody&pagesize=5", ids_path(&ids));
                         if let Some(answer_response) = fetch(&url, deadline) {
                             retry_at = retry_at.max(answer_response.retry_at);
                             if let Ok(bytes) = answer_response.bytes {
-                                retry_at = retry_at.max(stack_retry_at(&bytes, timestamp().unwrap_or(now)));
+                                retry_at = retry_at
+                                    .max(stack_retry_at(&bytes, timestamp().unwrap_or(now)));
                                 if (200..300).contains(&answer_response.status) {
-                                    if let Ok(answers) = super::evidence::normalize(provider, &bytes, None) {
+                                    if let Ok(answers) =
+                                        super::evidence::normalize(provider, &bytes, None)
+                                    {
                                         link_accepted_answers(report, answers);
                                     }
                                 }
@@ -486,7 +494,9 @@ pub(super) fn supplemental_fetch(
     );
     let request = match token {
         Some(token) if url.starts_with("https://api.search.brave.com/res/v1/web/search?") => {
-            request.header("Accept", "application/json").header("X-Subscription-Token", token)
+            request
+                .header("Accept", "application/json")
+                .header("X-Subscription-Token", token)
         }
         Some(_) => return None,
         None => request.header("Accept", "text/html"),
@@ -776,9 +786,18 @@ mod automatic_tests {
         )
         .unwrap();
         assert_eq!(calls, 2);
-        assert_eq!(result.report["results"][0]["url"], "https://stackoverflow.com/a/34");
-        assert_eq!(result.report["results"][0]["title"], "fatal: not a git repository");
-        assert_eq!(result.report["results"][0]["evidence"], "Run git rev-parse --show-toplevel");
+        assert_eq!(
+            result.report["results"][0]["url"],
+            "https://stackoverflow.com/a/34"
+        );
+        assert_eq!(
+            result.report["results"][0]["title"],
+            "fatal: not a git repository"
+        );
+        assert_eq!(
+            result.report["results"][0]["evidence"],
+            "Run git rev-parse --show-toplevel"
+        );
         assert_eq!(result.report["results"].as_array().unwrap().len(), 2);
     }
 

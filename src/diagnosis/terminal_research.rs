@@ -155,6 +155,8 @@ impl Drop for Progress {
     }
 }
 
+type Attempt = (research::Provider, &'static str, research::ResearchResult);
+
 // The two Stack Exchange sites share a cache bucket and rate-limit scope.
 // Search the selected site first, then consider the other only if the
 // primary supplied no usable candidates and the shared deadline permits.
@@ -165,7 +167,7 @@ fn research_chain(
     issue: Option<&str>,
     facts: &research_assessment::LocalEvidence,
     refine: bool,
-) -> Vec<(research::Provider, research::ResearchResult)> {
+) -> Vec<Attempt> {
     let mut results = Vec::new();
     for &provider in providers {
         if INTERRUPTED.load(Ordering::Relaxed) || Instant::now() >= deadline {
@@ -183,7 +185,7 @@ fn research_chain(
             .is_some_and(|finding| {
                 issue.is_none() || finding.kind != research_assessment::FindingKind::Lead
             });
-            results.push((provider, result));
+            results.push((provider, query, result));
             if usable {
                 break;
             }
@@ -192,17 +194,25 @@ fn research_chain(
     if refine
         && !INTERRUPTED.load(Ordering::Relaxed)
         && Instant::now() < deadline
-        && !results.iter().any(|(provider, result)| {
+        && !results.iter().any(|(provider, attempted_query, result)| {
             research_assessment::synchronize(
-                *provider, query, issue, &result.report, facts, result.cached,
-            ).is_some_and(|finding| {
+                *provider,
+                attempted_query,
+                issue,
+                &result.report,
+                facts,
+                result.cached,
+            )
+            .is_some_and(|finding| {
                 issue.is_none() || finding.kind != research_assessment::FindingKind::Lead
             })
         })
     {
-        if let (Some(&provider), Some(refined)) = (providers.first(), web_query::refined_query(query)) {
+        if let (Some(&provider), Some(refined)) =
+            (providers.first(), web_query::refined_query(query))
+        {
             if let Some(result) = research::automatic(provider, refined, deadline) {
-                results.push((provider, result));
+                results.push((provider, refined, result));
             }
         }
     }
@@ -256,7 +266,9 @@ pub(super) fn run_query(
         let official = if expanded {
             std::thread::Builder::new()
                 .name("termsense-official-docs".into())
-                .spawn_scoped(scope, || super::web_discovery::official(issue, deadline))
+                .spawn_scoped(scope, || {
+                    super::web_discovery::official(issue, query, deadline)
+                })
                 .ok()
         } else {
             None
@@ -264,7 +276,9 @@ pub(super) fn run_query(
         let general = if expanded {
             std::thread::Builder::new()
                 .name("termsense-general-web".into())
-                .spawn_scoped(scope, || super::web_discovery::general(query, issue, &facts, deadline))
+                .spawn_scoped(scope, || {
+                    super::web_discovery::general(query, issue, &facts, deadline)
+                })
                 .ok()
         } else {
             None
@@ -290,7 +304,9 @@ pub(super) fn run_query(
         }
         let mut next_frame = Instant::now() + Duration::from_millis(80);
         while workers.iter().any(|worker| !worker.is_finished())
-            || official.as_ref().is_some_and(|worker| !worker.is_finished())
+            || official
+                .as_ref()
+                .is_some_and(|worker| !worker.is_finished())
             || general.as_ref().is_some_and(|worker| !worker.is_finished())
         {
             std::thread::sleep(Duration::from_millis(10));
@@ -306,7 +322,9 @@ pub(super) fn run_query(
             .flatten()
             .collect::<Vec<_>>();
         let official = official.and_then(|worker| worker.join().ok()).flatten();
-        let general = general.and_then(|worker| worker.join().ok()).unwrap_or_default();
+        let general = general
+            .and_then(|worker| worker.join().ok())
+            .unwrap_or_default();
         (results, official, general)
     });
     drop(progress);
@@ -318,10 +336,10 @@ pub(super) fn run_query(
     let sync = Instant::now();
     let findings = results
         .iter()
-        .filter_map(|(provider, result)| {
+        .filter_map(|(provider, attempted_query, result)| {
             research_assessment::synchronize(
                 *provider,
-                query,
+                attempted_query,
                 issue,
                 &result.report,
                 &facts,
@@ -333,16 +351,18 @@ pub(super) fn run_query(
     // A title match alone does not help resolve an already diagnosed issue.
     // Never present such links as a successful solution search.
     let finding = finding.filter(|finding| {
-        issue.is_none() || finding.kind == research_assessment::FindingKind::Corroborating
+        issue.is_none()
+            || finding.kind == research_assessment::FindingKind::Corroborating
             || finding.kind == research_assessment::FindingKind::Conflicting
     });
     let general = if issue.is_some() { Vec::new() } else { general };
     let synchronization = sync.elapsed();
     if let Some(doc) = official {
         terminal_capture::line(&format!("  Official documentation: {}", doc.url));
-        if !finding.as_ref().is_some_and(|finding| {
-            finding.kind == research_assessment::FindingKind::Conflicting
-        }) {
+        if !finding
+            .as_ref()
+            .is_some_and(|finding| finding.kind == research_assessment::FindingKind::Conflicting)
+        {
             terminal_capture::human_line("  Documented check:", doc.guidance, width);
             if doc.verification.is_some()
                 && finding.as_ref().is_some_and(|finding| {
@@ -350,7 +370,9 @@ pub(super) fn run_query(
                         && finding.verification == doc.verification
                 })
             {
-                terminal_capture::line("  Official and community evidence support the same manual check.");
+                terminal_capture::line(
+                    "  Official and community evidence support the same manual check.",
+                );
             }
         }
     }
@@ -361,17 +383,21 @@ pub(super) fn run_query(
         if finding.kind == research_assessment::FindingKind::Corroborating {
             terminal_capture::line("  Web research: supporting evidence found.");
         } else if finding.kind == research_assessment::FindingKind::Conflicting {
-            terminal_capture::line("  Web research: conflicting evidence; online recommendation withheld.");
+            terminal_capture::line(
+                "  Web research: conflicting evidence; online recommendation withheld.",
+            );
         } else {
             terminal_capture::line("  Web research: unverified lead only.");
         }
         render(
             &finding,
-            results.iter().all(|(_, result)| result.cached),
+            results.iter().all(|(_, _, result)| result.cached),
             width,
         );
     } else if official.is_none() && general.is_empty() {
-        terminal_capture::line("  Web research: no verified solution found; follow the local diagnostic steps above.");
+        terminal_capture::line(
+            "  Web research: no verified solution found; follow the local diagnostic steps above.",
+        );
     } else {
         terminal_capture::line("  Web research: references only; local diagnosis retained.");
     }
@@ -383,7 +409,7 @@ pub(super) fn run_query(
                 millis(started.elapsed()),
             ));
         }
-        for (provider, result) in &results {
+        for (provider, _, result) in &results {
             terminal_capture::line(&format!(
                 "  Research timing (ms) local={:.3} connection={} provider={} normalization={:.3} synchronization={:.3} online_total={:.3} cache={} site={provider:?}",
                 millis(local),

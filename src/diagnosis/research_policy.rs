@@ -33,7 +33,7 @@ enum Mode {
     Automatic,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Settings {
     scope: u32,
@@ -141,41 +141,40 @@ pub(super) fn auto_scope() -> &'static str {
     AUTO_SCOPE
 }
 
-// Only a missing policy is eligible for first-use consent. In particular, an
-// existing revoked policy, unreadable policy or single-provider grant cannot
-// become a wider authorization without a new explicit user decision.
-fn initialize_if_missing(
+// An older opt-in needs a fresh decision before the broader catalog can be
+// used. Declines, revocations, current grants and unknown newer policies stay
+// in place. Recheck the snapshot under the lock before saving any decision.
+fn ensure_automatic_consent(
     path: &Path,
     offer: impl FnOnce() -> Option<bool>,
 ) -> Result<bool, String> {
-    match std::fs::symlink_metadata(path.join(SETTINGS_FILE)) {
-        Ok(_) => return Ok(true),
-        Err(error) if error.kind() == ErrorKind::NotFound => (),
-        Err(_) => return Err("Cannot inspect research policy.".into()),
-    }
-    let lock = lock_for_update(path)?;
-    if read_settings(path)?.is_some() {
+    let prior = read_settings(path)?;
+    if prior.as_ref().is_some_and(|settings| {
+        settings.mode == Mode::Offline
+            || settings.scope == 0
+            || settings.scope >= PUBLIC_SCOPE_VERSION
+    }) {
         return Ok(true);
     }
-    drop(lock);
     let Some(accepted) = offer() else {
         return Ok(false);
     };
     let _lock = lock_for_update(path)?;
-    if read_settings(path)?.is_none() {
-        write_settings(
-            path,
-            &Settings {
-                scope: PUBLIC_SCOPE_VERSION,
-                key: fresh_key()?,
-                mode: if accepted {
-                    Mode::Automatic
-                } else {
-                    Mode::Offline
-                },
-            },
-        )?;
+    if read_settings(path)? != prior {
+        return Ok(false);
     }
+    write_settings(
+        path,
+        &Settings {
+            scope: PUBLIC_SCOPE_VERSION,
+            key: fresh_key()?,
+            mode: if accepted {
+                Mode::Automatic
+            } else {
+                Mode::Offline
+            },
+        },
+    )?;
     Ok(accepted)
 }
 
@@ -190,7 +189,7 @@ pub(super) fn authorize(
         return None;
     }
     let path = policy_dir().ok()?;
-    if !initialize_if_missing(&path, offer).ok()? {
+    if !ensure_automatic_consent(&path, offer).ok()? {
         return None;
     }
     authorize_in(
@@ -266,7 +265,12 @@ impl PolicyCommand {
                             println!("Session authorization for {}.", provider_label(provider))
                         }
                         (Mode::Offline, None) => println!("Automatic research is offline."),
-                        (Mode::Automatic, None) => println!("{AUTO_SCOPE}"),
+                        (Mode::Automatic, None) => println!(
+                            "Automatic research is authorized. {}",
+                            AUTO_SCOPE
+                                .split_once("? ")
+                                .map_or(AUTO_SCOPE, |(_, scope)| scope)
+                        ),
                         (Mode::Ask(provider), None) => println!(
                             "Ask before sending each exact query to {}.",
                             provider_label(provider)
@@ -282,7 +286,12 @@ impl PolicyCommand {
             }
             Self::Auto => {
                 replace_mode(&path, Mode::Automatic)?;
-                println!("{AUTO_SCOPE}");
+                println!(
+                    "Automatic research is authorized. {}",
+                    AUTO_SCOPE
+                        .split_once("? ")
+                        .map_or(AUTO_SCOPE, |(_, scope)| scope)
+                );
                 println!("Revoke grants with `termsense research-policy revoke`.");
             }
             Self::Ask { provider } => {
@@ -355,11 +364,7 @@ fn policy_dir() -> Result<PathBuf, String> {
         .ok_or_else(|| "Cannot find configuration directory for automatic research.".into())
 }
 
-fn take_lock(
-    path: &Path,
-    operation: libc::c_int,
-    create: bool,
-) -> std::io::Result<PolicyLock> {
+fn take_lock(path: &Path, operation: libc::c_int, create: bool) -> std::io::Result<PolicyLock> {
     let metadata = std::fs::symlink_metadata(path)?;
     if !metadata.is_dir() || !private(&metadata) {
         return Err(std::io::Error::new(
@@ -614,7 +619,7 @@ mod tests {
     fn automatic_consent_routes_without_widening_legacy_grants() {
         let directory = TestDirectory::new();
         let path = &directory.0;
-        initialize_if_missing(path, || Some(true)).unwrap();
+        ensure_automatic_consent(path, || Some(true)).unwrap();
         let grant = authorize_in(path, None, QUERY, |_, _| panic!("unexpected prompt"))
             .expect("automatic consent");
         assert_eq!(
@@ -635,26 +640,50 @@ mod tests {
         );
         drop(grant);
         replace_mode(path, Mode::Persistent(Provider::Github)).unwrap();
-        initialize_if_missing(path, || panic!("existing grant must not be widened")).unwrap();
+        ensure_automatic_consent(path, || panic!("existing grant must not be widened")).unwrap();
         let grant = authorize_in(path, None, QUERY, |_, _| panic!("unexpected prompt")).unwrap();
         assert_eq!(grant.route(QUERY), [Provider::Github]);
         drop(grant);
         replace_mode(path, Mode::Offline).unwrap();
-        initialize_if_missing(path, || panic!("revoked grant prompted")).unwrap();
+        ensure_automatic_consent(path, || panic!("revoked grant prompted")).unwrap();
         assert!(authorize_in(path, None, QUERY, |_, _| panic!("unexpected prompt")).is_none());
+    }
+
+    #[test]
+    fn stale_authorization_can_be_renewed_inside_the_next_failure() {
+        let directory = TestDirectory::new();
+        let path = &directory.0;
+        for mode in [Mode::Persistent(Provider::Github), Mode::Offline] {
+            replace_mode(path, mode).unwrap();
+            let mut prior = read_settings(path).unwrap().unwrap();
+            prior.scope -= 1;
+            write_settings(path, &prior).unwrap();
+            let offered = std::cell::Cell::new(false);
+            ensure_automatic_consent(path, || {
+                offered.set(true);
+                Some(true)
+            })
+            .unwrap();
+            assert_eq!(offered.get(), mode != Mode::Offline);
+            let grant = authorize_in(path, None, QUERY, |_, _| panic!("no per-query prompt"));
+            assert_eq!(
+                grant.is_some_and(|grant| grant.is_automatic()),
+                mode != Mode::Offline
+            );
+        }
     }
 
     #[test]
     fn first_use_decline_and_concurrent_revocation_stay_offline() {
         let directory = TestDirectory::new();
         let path = &directory.0;
-        initialize_if_missing(path, || Some(false)).unwrap();
-        initialize_if_missing(path, || panic!("declined policy prompted")).unwrap();
+        ensure_automatic_consent(path, || Some(false)).unwrap();
+        ensure_automatic_consent(path, || panic!("declined policy prompted")).unwrap();
         assert!(authorize_in(path, None, QUERY, |_, _| panic!("unexpected prompt")).is_none());
 
         let directory = TestDirectory::new();
         let path = &directory.0;
-        initialize_if_missing(path, || {
+        ensure_automatic_consent(path, || {
             replace_mode(path, Mode::Offline).unwrap();
             Some(true)
         })

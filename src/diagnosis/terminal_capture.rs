@@ -256,10 +256,14 @@ pub(super) fn human_line(prefix: &str, message: &str, width: usize) {
 // Quote only bounded printable local operands. Never interpolate captured text
 // into shell syntax, never evaluate the generated commands.
 fn shell_word(value: &str) -> Option<String> {
-    if value.is_empty() || value.len() > 512
-        || value.chars().any(|c| c.is_control() || matches!(c,
+    if value.is_empty()
+        || value.len() > 512
+        || value.chars().any(|c| {
+            c.is_control()
+                || matches!(c,
             '\u{061c}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' |
-            '\u{2060}'..='\u{206f}' | '\u{feff}'))
+            '\u{2060}'..='\u{206f}' | '\u{feff}')
+        })
     {
         return None;
     }
@@ -286,11 +290,18 @@ fn local_actions(program: &str, issue: &str, args: &[String], text: &str) -> Vec
             actions.push(format!("{program} -c 'import sys; print(sys.executable)'"));
             actions.push(format!("{program} -m pip --version"));
             let module = text.lines().rev().find_map(|line| {
-                let name = line.trim().strip_prefix("ModuleNotFoundError: No module named '")?.strip_suffix('\'')?;
-                (!name.is_empty() && name.len() <= 128 && name.split('.').all(|part| {
-                    !part.is_empty() && part.as_bytes()[0].is_ascii_alphabetic() &&
-                    part.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
-                })).then_some(name)
+                let name = line
+                    .trim()
+                    .strip_prefix("ModuleNotFoundError: No module named '")?
+                    .strip_suffix('\'')?;
+                (!name.is_empty()
+                    && name.len() <= 128
+                    && name.split('.').all(|part| {
+                        !part.is_empty()
+                            && part.as_bytes()[0].is_ascii_alphabetic()
+                            && part.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+                    }))
+                .then_some(name)
             });
             if let Some(module) = module {
                 actions.push(format!("Missing import: {module}. Identify the distribution that actually provides this import in the project's dependency file or official documentation."));
@@ -324,7 +335,9 @@ fn local_actions(program: &str, issue: &str, args: &[String], text: &str) -> Vec
         "git.upstream_missing" => {
             actions.push("git branch -vv".into());
             actions.push("git remote -v".into());
-            actions.push("Choose the intended remote and branch before setting upstream tracking.".into());
+            actions.push(
+                "Choose the intended remote and branch before setting upstream tracking.".into(),
+            );
         }
         "apt.package_unavailable" => {
             actions.push("apt-cache policy".into());
@@ -333,12 +346,16 @@ fn local_actions(program: &str, issue: &str, args: &[String], text: &str) -> Vec
         "docker.daemon_unavailable" => {
             actions.push("docker context show".into());
             actions.push("docker context ls".into());
-            actions.push("Confirm the intended Docker endpoint and daemon before changing services.".into());
+            actions.push(
+                "Confirm the intended Docker endpoint and daemon before changing services.".into(),
+            );
         }
         "storage.allocation_failed" => {
             actions.push("df -h .".into());
             actions.push("df -i .".into());
-            actions.push("Check the affected filesystem and quotas before deleting or moving data.".into());
+            actions.push(
+                "Check the affected filesystem and quotas before deleting or moving data.".into(),
+            );
         }
         _ => {}
     }
@@ -418,13 +435,18 @@ fn render_model_free(
     if let Some(check) = check {
         human_line("  Check: ", check, width);
     }
-    if let Some(issue) = report.diagnostic.as_deref() {
-        for action in local_actions(program, issue, arguments.as_deref().unwrap_or_default(), text) {
-            // Preserve shell quoting and literal whitespace in copied commands.
-            line(&format!("  Next: {action}"));
-        }
-    }
     if automatic {
+        if let Some(issue) = report.diagnostic.as_deref() {
+            for action in local_actions(
+                program,
+                issue,
+                arguments.as_deref().unwrap_or_default(),
+                text,
+            ) {
+                // Preserve shell quoting and literal whitespace in copied commands.
+                line(&format!("  Next: {action}"));
+            }
+        }
         super::terminal_research::run(
             program,
             text,
@@ -881,9 +903,18 @@ mod local_action_tests {
 
     #[test]
     fn python_does_not_guess_a_package_from_import_name() {
-        let actions = local_actions("python3", "python.module_missing", &[], "ModuleNotFoundError: No module named 'nonexistent_module_123'");
-        assert!(actions.iter().any(|a| a.contains("Missing import: nonexistent_module_123")));
-        assert!(!actions.iter().any(|a| a.contains("pip install nonexistent_module_123")));
+        let actions = local_actions(
+            "python3",
+            "python.module_missing",
+            &[],
+            "ModuleNotFoundError: No module named 'nonexistent_module_123'",
+        );
+        assert!(actions
+            .iter()
+            .any(|a| a.contains("Missing import: nonexistent_module_123")));
+        assert!(!actions
+            .iter()
+            .any(|a| a.contains("pip install nonexistent_module_123")));
     }
 
     #[test]

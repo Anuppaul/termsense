@@ -1,6 +1,7 @@
 """Exercise the installed adapters in fresh, real PTY login sessions."""
 import argparse
 import errno
+import json
 import os
 import pty
 import re
@@ -125,9 +126,11 @@ def exercise(shell, purge, ubuntu):
         baseline = shell_output(shell, "ccd", TERMSENSE_BYPASS="1")
         assert baseline[0] == 127 and "ccd" in baseline[1], baseline
         output = checked(shell, "ccd", 127, "ccd", diagnoses=0 if purge else 1)
-        native = "\n".join(line for line in output.splitlines()
-                           if not line.startswith(("TermSense:", "  Check the spelling")))
-        assert native.strip() == baseline[1].strip(), (native, baseline)
+        native = output.partition("TermSense:")[0]
+        # Ubuntu may order equally ranked suggestions differently per process.
+        def native_lines(text):
+            return sorted(line for line in text.strip().splitlines() if line != "exit")
+        assert native_lines(native) == native_lines(baseline[1]), (native, baseline)
     print(f"{shell}: real PTY {'post-purge' if purge else 'automatic integration'} PASS")
 
 
@@ -189,6 +192,26 @@ def exercise_research_policy():
         assert status == 128 and "Research consent:" in first and "Searching the web" in first, first
         status, again = shell_output("bash", "git -C /tmp status", **paths)
         assert status == 128 and "Research consent:" not in again and "Searching the web" in again, again
+    # An older opted-in installation renews its scope inline. Installation
+    # never widens that grant, and a prior offline decision stays untouched.
+    with tempfile.TemporaryDirectory() as root:
+        paths = dict(XDG_CONFIG_HOME=os.path.join(root, "config"),
+                     XDG_CACHE_HOME=os.path.join(root, "cache"),
+                     TERMSENSE_RESEARCH_OFFLINE="0")
+        subprocess.run(
+            ["termsense", "research-policy", "persistent", "github"],
+            env=dict(os.environ, **paths), capture_output=True, check=True,
+        )
+        settings = os.path.join(paths["XDG_CONFIG_HOME"], "termsense", "research-policy.json")
+        with open(settings, encoding="utf-8") as stream:
+            old = json.load(stream)
+        old["scope"] -= 1
+        with open(settings, "w", encoding="utf-8") as stream:
+            json.dump(old, stream)
+        status, renewal = shell_output("bash", "git -C /tmp status", answer="yes", **paths)
+        assert status == 128 and "Research consent:" in renewal and "Searching the web" in renewal, renewal
+        status, later = shell_output("bash", "git -C /tmp status", **paths)
+        assert status == 128 and "Research consent:" not in later and "Searching the web" in later, later
     print("Installed research policy: first-use consent, decline, interrupt, offline override, revocation, unavailable provider, success PASS")
 
 

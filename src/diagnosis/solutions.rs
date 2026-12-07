@@ -124,7 +124,10 @@ pub(super) fn extract_checks(text: &str) -> Vec<DiagnosticCheck> {
         let line = line.strip_prefix("$ ").unwrap_or(line);
         // Permit an exact inline-code wrapper, never arbitrary Markdown,
         // shell metacharacters, redirections, substitutions or pipelines.
-        let line = line.strip_prefix('`').and_then(|s| s.strip_suffix('`')).unwrap_or(line);
+        let line = line
+            .strip_prefix('`')
+            .and_then(|s| s.strip_suffix('`'))
+            .unwrap_or(line);
         let args: Vec<_> = line.split_ascii_whitespace().collect();
         if let Some(purpose) = diagnostic_purpose(&args) {
             let command = args.join(" ");

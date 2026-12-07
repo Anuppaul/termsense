@@ -19,7 +19,7 @@ apt_install() {
 run_pty() {
   runuser -u "$test_user" -- env -i HOME="$test_home" USER="$test_user" \
     LOGNAME="$test_user" TERM=dumb PATH=/usr/bin:/bin SHELL=/bin/sh LC_ALL=C NO_COLOR=1 TERMSENSE_RESEARCH_OFFLINE=1 \
-    script -qec "$1" /dev/null </dev/null | tr -d '\r'
+    script -qec "$1" /dev/null <"${2:-/dev/null}" | tr -d '\r'
 }
 
 probe_bash='declare -F termsense_auto_start >/dev/null && echo activated || echo inactive'
@@ -85,7 +85,8 @@ install -m 0644 -o "$test_user" -g "$test_user" /dev/null "$test_home/.zshrc"
 cp "$test_home/.zshrc" "$fixture/user.zshrc"
 # The stock Fish REPL may create its own configuration on first startup.
 # Establish the native state before installing a TermSense package.
-run_pty '/usr/bin/fish' >/dev/null
+printf 'exit\n' > "$fixture/fish-exit"
+run_pty '/usr/bin/fish' "$fixture/fish-exit" >/dev/null
 if [[ -f $test_home/.config/fish/config.fish ]]; then
   cp "$test_home/.config/fish/config.fish" "$fixture/user.fish"
 fi
