@@ -1,8 +1,10 @@
-# Sign the embedded package manifest
+# Optional signing of the embedded package manifest
+
+This runbook is optional and applies only when a maintainer explicitly chooses to sign a separately distributed experimental embedded package. It is not a prerequisite for the primary diagnostic release.
 
 Run the signing commands from the repository root on a trusted workstation with OpenSSL 3 and Python 3. Use the final package directory from `scripts/package-embedded.sh`. It contains the `.deb`, portable `.tar.gz`, and `SHA256SUMS`. Both archives carry the executable and its compiled `model-identity.json`.
 
-The release authority supplies the authorized Ed25519 private key and independently confirms the public key fingerprint. Keep the private key in protected storage outside the repository and package directory. Put only the detached signature, manifest, and packages in the distribution bundle. Treat publisher signing as blocked until the authorized key and confirmed fingerprint are available.
+The release authority supplies the authorized Ed25519 private key and independently confirms the public key fingerprint. Keep the private key in protected storage outside the repository and package directory. Put only the detached signature, manifest, and packages in the distribution bundle. If optional signing is requested, wait until the authorized key and confirmed fingerprint are available. Do not claim an unsigned artifact is signed.
 
 Set `PACKAGE_DIR` to the final package directory, `PUBLISHER_PRIVATE_KEY` to the protected PEM key path, `TRUSTED_PUBLISHER_PUBLIC_KEY` to the independently obtained PEM public key path, and `TRUSTED_PUBLISHER_SPKI_SHA256` to the maintainer-confirmed lowercase SHA-256 digest of that key's DER SubjectPublicKeyInfo.
 

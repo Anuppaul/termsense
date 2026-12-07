@@ -45,7 +45,7 @@ Please remove passwords, access tokens, private SSH material, personal paths, an
 - Native HTTPS requests use fixed provider endpoints, no redirects, public-address checks, response limits and a deadline. Cached online evidence is private, bounded and expires. Online text is treated as untrusted. The terminal emits validated source links, code-owned manual checks and the narrowly supported conditional PEP 668 procedure, without running commands from results or saving them as reviewed repairs.
 - Reviewed memory is stored at a user-chosen local path. Use a private directory and sanitize notes before saving or sharing them.
 - Legacy model research is explicit and uses pinned artifact digests. The primary release ships without a model.
-- Authenticate the detached Ed25519 manifest signature using a publisher key fingerprint confirmed through a separate trusted channel. Check all file digests after signature verification. See the [owner handoff](docs/release-completion-handoff.md).
+- Obtain releases from the official GitHub repository and verify every published SHA-256 checksum. The owner has approved unsigned diagnostic release artifacts; a detached publisher signature is optional. Checksums detect corruption or differences from the published manifest, but are not independent publisher authentication. Keep dependency audits, CI, license notices and release provenance mandatory. See the [release handoff](docs/release-completion-handoff.md).
 
 ## Disclosure process
 

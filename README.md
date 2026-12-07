@@ -74,7 +74,7 @@ See [compatibility](docs/COMPATIBILITY.md) for command capture limits.
 
 ## Install and check
 
-For the Linux amd64 Debian package on Debian or Ubuntu, obtain the matching candidate from [GitHub Releases](https://github.com/Anuppaul/termsense/releases) when published. Verify the publisher signature and file checksums before installation. See the [release handoff](docs/release-completion-handoff.md). Do not treat the historical v0.1.0 assets as the diagnostic candidate.
+For the Linux amd64 Debian package on Debian or Ubuntu, obtain the matching candidate from [GitHub Releases](https://github.com/Anuppaul/termsense/releases) when published. Download from the official repository and verify all entries in `SHA256SUMS` before installation (`sha256sum -c --strict SHA256SUMS`). Detached publisher signatures are optional, not required for this candidate. Checksums detect changed files but do not independently authenticate a publisher. See the [release handoff](docs/release-completion-handoff.md). Do not treat the historical v0.1.0 assets as the diagnostic candidate.
 
 ```bash
 sudo apt install ./termsense_0.2.0-rc.1_amd64.deb

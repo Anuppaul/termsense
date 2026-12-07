@@ -4,20 +4,75 @@ on:
   push:
     tags:
       - "v*"
+  workflow_run:
+    workflows: ["Diagnostic CI"]
+    types: [completed]
+    branches: [main]
+
+# Serialize publication so a manual tag and the approved one-time request cannot race.
+concurrency:
+  group: termsense-release
+  cancel-in-progress: false
 
 permissions:
   contents: read
 
 jobs:
-  verify:
-    name: Verify and package tagged release
+  prepare:
+    name: Resolve approved source and release tag
+    if: >-
+      github.event_name == 'push' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_branch == 'main' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    outputs:
+      proceed: ${{ steps.target.outputs.proceed }}
+      source: ${{ steps.target.outputs.source }}
+      tag: ${{ steps.target.outputs.tag }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate source and explicit release request
+        id: target
+        shell: bash
+        run: |
+          set -euo pipefail
+          source=$(git rev-parse HEAD)
+          version=$(awk '/^\[package\]$/{p=1;next} /^\[/{p=0} p && $1=="version"{gsub(/"/,"",$3);print $3;exit}' Cargo.toml)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$ ]]
+          tag="v$version"
+          git merge-base --is-ancestor "$source" origin/main
+          if [[ "$GITHUB_EVENT_NAME" == workflow_run ]]; then
+            if [[ "$source" != "$(git rev-parse origin/main)" || "$tag" != v0.2.0-rc.1 ]] ||
+               [[ ! -f .github/release-request-rc1 ]] ||
+               [[ "$(cat .github/release-request-rc1)" != "$tag" ]] ||
+               git show-ref --verify --quiet "refs/tags/$tag"; then
+              echo 'proceed=false' >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          else
+            [[ "$GITHUB_REF_NAME" == "$tag" ]]
+            [[ "$(git rev-parse "refs/tags/$tag^{commit}")" == "$source" ]]
+          fi
+          printf 'proceed=true\nsource=%s\ntag=%s\n' "$source" "$tag" >> "$GITHUB_OUTPUT"
+
+  verify:
+    name: Verify and package release
+    needs: prepare
+    if: needs.prepare.outputs.proceed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
 
     steps:
-      - name: Checkout tag
+      - name: Checkout approved source
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          ref: ${{ needs.prepare.outputs.source }}
           fetch-depth: 0
           persist-credentials: false
 
@@ -29,27 +84,17 @@ jobs:
           rustc --version
           cargo --version
 
-      - name: Verify tag matches Cargo version
+      - name: Verify source identity
+        env:
+          SOURCE_COMMIT: ${{ needs.prepare.outputs.source }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
         shell: bash
         run: |
           set -euo pipefail
-          version="$(
-            awk '
-              /^\[package\]$/ { in_package = 1; next }
-              /^\[/ && $0 != "[package]" { in_package = 0 }
-              in_package && $1 == "version" {
-                gsub(/"/, "", $3)
-                print $3
-                exit
-              }
-            ' Cargo.toml
-          )"
-          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
-          expected_tag="v${version}"
-          if [[ "$GITHUB_REF_NAME" != "$expected_tag" ]]; then
-            printf 'tag/version mismatch: tag=%s Cargo.toml=%s\n' "$GITHUB_REF_NAME" "$version" >&2
-            exit 1
-          fi
+          [[ "$(git rev-parse HEAD)" == "$SOURCE_COMMIT" ]]
+          git merge-base --is-ancestor "$SOURCE_COMMIT" origin/main
+          version=$(awk '/^\[package\]$/{p=1;next} /^\[/{p=0} p && $1=="version"{gsub(/"/,"",$3);print $3;exit}' Cargo.toml)
+          [[ "$RELEASE_TAG" == "v$version" ]]
 
       - name: Run release readiness gate
         shell: bash
@@ -62,6 +107,8 @@ jobs:
           cargo audit --deny warnings
 
       - name: Build release artifacts
+        env:
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
         shell: bash
         run: |
           set -euo pipefail
@@ -71,7 +118,9 @@ jobs:
             -e CARGO_HOME=/tmp/cargo \
             -v "$PWD:/src:ro" -v "$portable:/out" -w /src rust:bookworm@sha256:49b7b30d7c9511319995d1d5f6ad7a1859588064d6d8cb67dac487c548d71d86 \
             bash -ec 'cargo build --release --locked --target-dir /out
-              cp "$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html" /out/'
+              cp "$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html" /out/
+              rustc -Vv > /out/rustc-version.txt
+              cargo -V > /out/cargo-version.txt'
           for image in ubuntu:24.04 debian:12 fedora:43 archlinux:base; do
             docker run --rm --network none \
               -v "$portable/release/termsense:/termsense:ro" \
@@ -81,7 +130,28 @@ jobs:
           TERMSENSE_RELEASE_BINARY="$portable/release/termsense" \
             TERMSENSE_RUST_LIBRARY_NOTICE="$portable/COPYRIGHT-library.html" \
             bash scripts/package-release.sh dist
-          (cd dist && sha256sum -c SHA256SUMS)
+          (cd dist && sha256sum -c --strict SHA256SUMS)
+          if [[ -f "RELEASE_NOTES_${RELEASE_TAG}.md" ]]; then
+            cp "RELEASE_NOTES_${RELEASE_TAG}.md" dist/RELEASE_NOTES.md
+          else
+            cp CHANGELOG.md dist/RELEASE_NOTES.md
+          fi
+          python3 - "$portable" "$RELEASE_TAG" <<'PY'
+          import hashlib, json, os, pathlib, subprocess, sys
+          build, tag = pathlib.Path(sys.argv[1]), sys.argv[2]
+          data = {
+              "tag": tag,
+              "source_commit": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
+              "cargo_lock_sha256": hashlib.sha256(pathlib.Path("Cargo.lock").read_bytes()).hexdigest(),
+              "build_image": "rust:bookworm@sha256:49b7b30d7c9511319995d1d5f6ad7a1859588064d6d8cb67dac487c548d71d86",
+              "rustc": (build / "rustc-version.txt").read_text().strip(),
+              "cargo": (build / "cargo-version.txt").read_text().strip(),
+              "workflow_run": os.environ["GITHUB_RUN_ID"],
+              "publisher_signature": "not provided"
+          }
+          pathlib.Path("dist/BUILD-PROVENANCE.json").write_text(json.dumps(data, indent=2) + "\n")
+          PY
+          (cd dist && sha256sum ./*.deb ./*.tar.gz RELEASE_NOTES.md BUILD-PROVENANCE.json > SHA256SUMS && sha256sum -c --strict SHA256SUMS)
 
       - name: Upload verified release artifacts
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -92,21 +162,17 @@ jobs:
             dist/*.deb
             dist/*.tar.gz
             dist/SHA256SUMS
+            dist/RELEASE_NOTES.md
+            dist/BUILD-PROVENANCE.json
 
   publish:
-    name: Publish tagged release
-    needs: verify
-    # This candidate is distributed from the owner-signed staging bundle.
-    if: github.ref_name != 'v0.2.0-rc.1'
+    name: Publish verified release
+    needs: [prepare, verify]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: write
     steps:
-      - name: Checkout release notes
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          persist-credentials: false
       - name: Download verified artifacts
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
@@ -115,21 +181,47 @@ jobs:
       - name: Check artifact checksums
         shell: bash
         working-directory: dist
-        run: sha256sum -c SHA256SUMS
-      - name: Publish GitHub Release
+        run: sha256sum -c --strict SHA256SUMS
+      - name: Create tag if explicitly requested and publish
         env:
           GH_TOKEN: ${{ github.token }}
+          SOURCE_COMMIT: ${{ needs.prepare.outputs.source }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
         shell: bash
         run: |
           set -euo pipefail
-          notes_file="RELEASE_NOTES_${GITHUB_REF_NAME}.md"
-          args=(--verify-tag --title "TermSense ${GITHUB_REF_NAME}")
-          if [[ $GITHUB_REF_NAME == *-* ]]; then
+          [[ "$SOURCE_COMMIT" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$ ]]
+          [[ "$(jq -r .source_commit dist/BUILD-PROVENANCE.json)" == "$SOURCE_COMMIT" ]]
+          [[ "$(jq -r .tag dist/BUILD-PROVENANCE.json)" == "$RELEASE_TAG" ]]
+          if [[ "$GITHUB_EVENT_NAME" == workflow_run ]]; then
+            [[ "$RELEASE_TAG" == v0.2.0-rc.1 ]]
+            [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" == "$SOURCE_COMMIT" ]]
+            # A failed publish can be retried, but an existing ref is never moved.
+            if ! gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG" >/dev/null 2>&1; then
+              object=$(gh api --method POST "repos/$GITHUB_REPOSITORY/git/tags" \
+                -f tag="$RELEASE_TAG" -f message="TermSense $RELEASE_TAG" \
+                -f object="$SOURCE_COMMIT" -f type=commit \
+                -f 'tagger[name]=github-actions[bot]' \
+                -f 'tagger[email]=41898282+github-actions[bot]@users.noreply.github.com' \
+                -f "tagger[date]=$(date -u +%Y-%m-%dT%H:%M:%SZ)" --jq .sha)
+              gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+                -f ref="refs/tags/$RELEASE_TAG" -f sha="$object"
+            fi
+          fi
+          ref=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG")
+          type=$(jq -r .object.type <<< "$ref")
+          target=$(jq -r .object.sha <<< "$ref")
+          if [[ "$type" == tag ]]; then
+            object=$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$target")
+            [[ "$(jq -r .object.type <<< "$object")" == commit ]]
+            target=$(jq -r .object.sha <<< "$object")
+          else
+            [[ "$type" == commit ]]
+          fi
+          [[ "$target" == "$SOURCE_COMMIT" ]]
+          args=(--repo "$GITHUB_REPOSITORY" --verify-tag --title "TermSense $RELEASE_TAG" --notes-file dist/RELEASE_NOTES.md)
+          if [[ "$RELEASE_TAG" == *-* ]]; then
             args+=(--prerelease)
           fi
-          if [[ -f "$notes_file" ]]; then
-            args+=(--notes-file "$notes_file")
-          else
-            args+=(--generate-notes)
-          fi
-          gh release create "$GITHUB_REF_NAME" dist/*.deb dist/*.tar.gz dist/SHA256SUMS "${args[@]}"
+          gh release create "$RELEASE_TAG" dist/*.deb dist/*.tar.gz dist/SHA256SUMS dist/BUILD-PROVENANCE.json dist/RELEASE_NOTES.md "${args[@]}"
