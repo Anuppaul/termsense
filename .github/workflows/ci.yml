@@ -86,7 +86,7 @@ jobs:
           docker build -t termsense-shell-lifecycle - <<EOF
           FROM $IMAGE
           RUN printf '%s\n' 'path-include=/usr/share/man/man1/*' 'path-include=/usr/share/doc/*/copyright' > /etc/dpkg/dpkg.cfg.d/zz-termsense-test-docs
-          RUN apt-get update && apt-get install -y --no-install-recommends bash-completion zsh fish git python3 command-not-found && apt-get install -y --no-install-recommends --reinstall sed tar xz-utils
+          RUN apt-get update && apt-get install -y --no-install-recommends bash-completion zsh fish git python3 command-not-found && apt-get install -y --no-install-recommends --reinstall sed tar xz-utils gzip
           EOF
           packages=(package/*.deb)
           test "${#packages[@]}" = 1

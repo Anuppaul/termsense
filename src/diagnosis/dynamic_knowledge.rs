@@ -21,7 +21,7 @@ const MAX_OPTIONS: usize = 1024;
 const MAX_SUBCOMMANDS: usize = 512;
 const MAX_CACHE_ENTRY: usize = 512 * 1024;
 const DISCOVERY_DEADLINE: Duration = Duration::from_millis(450);
-const CACHE_SCHEMA: u8 = 4;
+const CACHE_SCHEMA: u8 = 5;
 const PACKAGE_STATUS: &str = "/var/lib/dpkg/status";
 const PACKAGE_INFO: &str = "/var/lib/dpkg/info";
 const QUERY: &str = "/usr/bin/dpkg-query";
@@ -139,12 +139,31 @@ fn declaration(argument: &str) -> Option<(&str, ArgumentRequirement)> {
     Some((&argument[..end], requirement))
 }
 
+fn alias_declarations(tag: &str) -> impl Iterator<Item = &str> {
+    tag.split([',', '|']).flat_map(|part| {
+        let starts =
+            std::iter::once(0).chain(part.char_indices().filter_map(|(offset, separator)| {
+                if !separator.is_whitespace() {
+                    return None;
+                }
+                let next = offset + separator.len_utf8();
+                let name = part.get(next..)?.strip_prefix('-')?;
+                let initial = name.strip_prefix('-').unwrap_or(name).as_bytes().first()?;
+                (initial.is_ascii_alphabetic() && declaration(&part[next..]).is_some())
+                    .then_some(next)
+            }));
+        starts
+            .clone()
+            .zip(starts.skip(1).chain(std::iter::once(part.len())))
+            .map(move |(start, end)| &part[start..end])
+    })
+}
+
 fn record_option(manual: &mut Manual, tag: &str) -> Vec<String> {
     if !tag.trim_start().starts_with(['-', '[', '{']) {
         return Vec::new();
     }
-    let declarations = tag
-        .split([',', '|'])
+    let declarations = alias_declarations(tag)
         .filter_map(declaration)
         .take(16)
         .collect::<Vec<_>>();
@@ -1329,5 +1348,30 @@ Reload all items.
             manual.subcommand_descriptions["reload"],
             "Reload all items."
         );
+    }
+    #[test]
+    fn roff_option_aliases_can_be_separated_by_spaces() {
+        let input = r".SH OPTIONS
+.TP
+.B \-t \-\-test
+Check the input integrity.
+.TP
+.B \-s \-\-size SIZE
+Select the size.";
+        let parsed = parse_manual(input);
+        assert_eq!(
+            parsed.options.get("--test"),
+            Some(&ArgumentRequirement::None)
+        );
+        assert_eq!(parsed.options.get("-t"), Some(&ArgumentRequirement::None));
+        assert_eq!(
+            parsed.options.get("--size"),
+            Some(&ArgumentRequirement::Required)
+        );
+        assert_eq!(
+            parsed.options.get("-s"),
+            Some(&ArgumentRequirement::Required)
+        );
+        assert!(parsed.option_descriptions["--test"].contains("integrity"));
     }
 }

@@ -48,6 +48,22 @@ pub(super) struct ErrorContext {
     pub(super) missing_evidence: Vec<String>,
 }
 
+const MISSING_VERSION: &str = "Installed version";
+
+impl ErrorContext {
+    pub(super) fn record_installed_environment(
+        &mut self,
+        version: Option<String>,
+        environment: Option<String>,
+    ) {
+        self.version = version;
+        self.environment = environment;
+        if self.version.is_some() {
+            self.missing_evidence.retain(|fact| fact != MISSING_VERSION);
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(super) enum EvidenceKind {
@@ -655,7 +671,7 @@ pub(super) fn analyze(
             ErrorCategory::Success | ErrorCategory::ExpectedNonMatch
         )
     {
-        missing_evidence.push("Installed version".to_owned());
+        missing_evidence.push(MISSING_VERSION.to_owned());
     }
     match category {
         ErrorCategory::InvalidOption | ErrorCategory::InvalidSubcommand => {

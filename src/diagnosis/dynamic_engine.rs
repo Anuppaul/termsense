@@ -773,8 +773,7 @@ pub(super) fn render(
         "knowledge_discovery"
     };
     timing(timing_enabled, discovery_stage, discovery.elapsed());
-    context.version = knowledge.version.clone();
-    context.environment = installed_environment();
+    context.record_installed_environment(knowledge.version.clone(), installed_environment());
     report_identity(&knowledge, &context);
     let mut plan =
         super::repair_local::assess(&context, stderr, Some(&knowledge), observation_root);
