@@ -13,7 +13,7 @@ import tempfile
 import time
 
 
-def shell_output(shell, command, *, answer=None, **environment):
+def shell_output(shell, command, *, answer=None, offline=True, **environment):
     pid, terminal = pty.fork()
     if pid == 0:
         attributes = termios.tcgetattr(0)
@@ -23,7 +23,9 @@ def shell_output(shell, command, *, answer=None, **environment):
         env = {key: value for key, value in os.environ.items()
                if not key.startswith(("TERMSENSE_", "GIT_"))}
         env.update(LC_ALL="C", TERM="dumb", NO_COLOR="1", HISTFILE="/dev/null",
-                   PYTHONHASHSEED="0", TERMSENSE_RESEARCH_OFFLINE="1")
+                   PYTHONHASHSEED="0")
+        if offline:
+            env["TERMSENSE_RESEARCH_OFFLINE"] = "1"
         env.update(environment)
         os.execvpe(shell, [shell, "-i"], env)
     if shell == "fish":
@@ -150,15 +152,18 @@ def exercise_research_policy():
             ).stdout
 
         def captured(**options):
-            options.setdefault("TERMSENSE_RESEARCH_OFFLINE", "0")
-            status, output = shell_output("bash", command, **paths, **options)
+            status, output = shell_output("bash", command, offline=False, **paths, **options)
             assert status == 128 and output.count("TermSense:") == 1, output
             return output
 
-        first = captured(answer="no")
-        assert first.index("Git could not find") < first.index("Research consent:")
-        assert "GitHub Issues" in first and "Stack Overflow" in first and "Ask Ubuntu" in first
-        assert "Research consent:" not in captured()
+        assert "Automatic public-source research is on" in policy("status")
+        offline = captured(TERMSENSE_RESEARCH_OFFLINE="1")
+        assert "Research consent:" not in offline and "Searching the web" not in offline, offline
+        first = captured(TERMSENSE_RESEARCH_TIMINGS="1")
+        assert first.index("Git could not find") < first.index("Searching the web")
+        assert "Research consent:" not in first and "findings=unavailable" in first, first
+        status, fish = shell_output("fish", command, offline=False, **paths)
+        assert status == 128 and "Searching the web" in fish and "Research consent:" not in fish, fish
         policy("ask", "github")
         declined = captured(answer="no")
         assert declined.index("Git could not find") < declined.index("Research consent:")
@@ -183,21 +188,10 @@ def exercise_research_policy():
         status, success = shell_output("bash", "ls /etc/os-release", **paths,
                                        TERMSENSE_RESEARCH_TIMINGS="1")
         assert status == 0 and "TermSense:" not in success and "Research timing" not in success
-    # A clean profile can accept automatic routing without any policy command.
+    # An older policy stays inactive without opening a prompt.
     with tempfile.TemporaryDirectory() as root:
         paths = dict(XDG_CONFIG_HOME=os.path.join(root, "config"),
-                     XDG_CACHE_HOME=os.path.join(root, "cache"),
-                     TERMSENSE_RESEARCH_OFFLINE="0", TERMSENSE_RESEARCH_TIMINGS="1")
-        status, first = shell_output("bash", "git -C /tmp status", answer="yes", **paths)
-        assert status == 128 and "Research consent:" in first and "Searching the web" in first, first
-        status, again = shell_output("bash", "git -C /tmp status", **paths)
-        assert status == 128 and "Research consent:" not in again and "Searching the web" in again, again
-    # An older opted-in installation renews its scope inline. Installation
-    # never widens that grant, and a prior offline decision stays untouched.
-    with tempfile.TemporaryDirectory() as root:
-        paths = dict(XDG_CONFIG_HOME=os.path.join(root, "config"),
-                     XDG_CACHE_HOME=os.path.join(root, "cache"),
-                     TERMSENSE_RESEARCH_OFFLINE="0")
+                     XDG_CACHE_HOME=os.path.join(root, "cache"))
         subprocess.run(
             ["termsense", "research-policy", "persistent", "github"],
             env=dict(os.environ, **paths), capture_output=True, check=True,
@@ -208,11 +202,10 @@ def exercise_research_policy():
         old["scope"] -= 1
         with open(settings, "w", encoding="utf-8") as stream:
             json.dump(old, stream)
-        status, renewal = shell_output("bash", "git -C /tmp status", answer="yes", **paths)
-        assert status == 128 and "Research consent:" in renewal and "Searching the web" in renewal, renewal
-        status, later = shell_output("bash", "git -C /tmp status", **paths)
-        assert status == 128 and "Research consent:" not in later and "Searching the web" in later, later
-    print("Installed research policy: first-use consent, decline, interrupt, offline override, revocation, unavailable provider, success PASS")
+        status, output = shell_output("bash", "git -C /tmp status", offline=False, **paths)
+        assert status == 128 and "TermSense:" in output, output
+        assert "Research consent:" not in output and "Searching the web" not in output, output
+    print("Installed research policy: prompt-free default, explicit ask, interrupt, offline override, revocation, unavailable provider, success PASS")
 
 
 if __name__ == "__main__":

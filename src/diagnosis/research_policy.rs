@@ -14,7 +14,7 @@ const LOCK_FILE: &str = "research-policy.lock";
 const SESSION_ENV: &str = "TERMSENSE_RESEARCH_SESSION";
 const OFFLINE_ENV: &str = "TERMSENSE_RESEARCH_OFFLINE";
 const MAX_SETTINGS_BYTES: u64 = 1024;
-const SCOPE_DESCRIPTION: &str = "Only fixed public error categories from supported commands are sent, such as a Git error or a Python exception class. Raw terminal output, arguments, paths, usernames, URLs, credentials and environment values stay local, except the optional Brave Search API key sent only to Brave under expanded automatic consent.";
+const SCOPE_DESCRIPTION: &str = "Only fixed public error categories from supported commands are sent, such as a Git error or a Python exception class. Raw terminal output, arguments, paths, usernames, URLs, credentials and environment values stay local, except the optional Brave Search API key sent only to Brave when explicitly enabled with `research-policy auto`.";
 
 fn provider_label(provider: Provider) -> &'static str {
     match provider {
@@ -31,6 +31,7 @@ enum Mode {
     Ask(Provider),
     Persistent(Provider),
     Automatic,
+    PublicAutomatic,
 }
 
 #[derive(PartialEq, Eq, Serialize, Deserialize)]
@@ -101,6 +102,7 @@ impl Drop for PolicyLock {
 
 pub(super) struct Authorization {
     provider: Option<Provider>,
+    allow_general_search: bool,
     _lock: PolicyLock,
 }
 
@@ -112,6 +114,10 @@ impl Authorization {
 
     pub(super) fn is_automatic(&self) -> bool {
         self.provider.is_none()
+    }
+
+    pub(super) fn allows_general_search(&self) -> bool {
+        self.allow_general_search
     }
 
     pub(super) fn route(&self, query: &str) -> Vec<Provider> {
@@ -135,63 +141,19 @@ fn automatic_route(query: &str) -> Vec<Provider> {
     vec![Provider::Github, primary, alternate]
 }
 
-const AUTO_SCOPE: &str = "Allow automatic research across future terminal sessions until revoked? Only fixed public error categories may be sent to GitHub Issues and Stack Exchange (Stack Overflow and Ask Ubuntu). Relevant fixed official documentation URLs may be requested; if TERMSENSE_BRAVE_API_KEY is configured, fixed categories may also be sent to Brave Search, with its API key sent only to Brave. No raw terminal output, paths, arguments, module names or other credentials or environment values are sent.";
-
-pub(super) fn auto_scope() -> &'static str {
-    AUTO_SCOPE
-}
-
-// An older opt-in needs a fresh decision before the broader catalog can be
-// used. Declines, revocations, current grants and unknown newer policies stay
-// in place. Recheck the snapshot under the lock before saving any decision.
-fn ensure_automatic_consent(
-    path: &Path,
-    offer: impl FnOnce() -> Option<bool>,
-) -> Result<bool, String> {
-    let prior = read_settings(path)?;
-    if prior.as_ref().is_some_and(|settings| {
-        settings.mode == Mode::Offline
-            || settings.scope == 0
-            || settings.scope >= PUBLIC_SCOPE_VERSION
-    }) {
-        return Ok(true);
-    }
-    let Some(accepted) = offer() else {
-        return Ok(false);
-    };
-    let _lock = lock_for_update(path)?;
-    if read_settings(path)? != prior {
-        return Ok(false);
-    }
-    write_settings(
-        path,
-        &Settings {
-            scope: PUBLIC_SCOPE_VERSION,
-            key: fresh_key()?,
-            mode: if accepted {
-                Mode::Automatic
-            } else {
-                Mode::Offline
-            },
-        },
-    )?;
-    Ok(accepted)
-}
+const PUBLIC_SOURCES: &str =
+    "Searches GitHub Issues, Stack Exchange and the fixed official documentation catalog.";
 
 // Callers supply only a fixed concept produced by web_query. Keep the returned
 // guard until the bounded research attempt finishes so revoke cannot race a send.
 pub(super) fn authorize(
     query: &'static str,
     ask: impl FnOnce(Provider, &str) -> bool,
-    offer: impl FnOnce() -> Option<bool>,
 ) -> Option<Authorization> {
     if offline_override() {
         return None;
     }
     let path = policy_dir().ok()?;
-    if !ensure_automatic_consent(&path, offer).ok()? {
-        return None;
-    }
     authorize_in(
         &path,
         std::env::var(SESSION_ENV).ok().as_deref(),
@@ -206,28 +168,37 @@ fn authorize_in(
     query: &'static str,
     ask: impl FnOnce(Provider, &str) -> bool,
 ) -> Option<Authorization> {
-    let lock = take_lock(path, libc::LOCK_SH | libc::LOCK_NB, false).ok()?;
-    let settings = read_settings(path).ok().flatten()?;
-    if settings.scope != PUBLIC_SCOPE_VERSION {
-        return None;
-    }
-    if let Some(provider) = token.and_then(|token| session_provider(&settings, token)) {
-        return Some(Authorization {
-            provider: Some(provider),
-            _lock: lock,
-        });
-    }
-    let provider = match settings.mode {
+    let lock = match take_lock(path, libc::LOCK_SH | libc::LOCK_NB, false) {
+        Ok(lock) => lock,
+        Err(error) if error.kind() == ErrorKind::NotFound => {
+            create_policy_dir(path).ok()?;
+            take_lock(path, libc::LOCK_SH | libc::LOCK_NB, true).ok()?
+        }
+        Err(_) => return None,
+    };
+    let settings = read_settings(path).ok()?;
+    let (mode, session) = match settings.as_ref() {
+        Some(settings) if settings.scope == PUBLIC_SCOPE_VERSION => (
+            settings.mode,
+            token.and_then(|token| session_provider(settings, token)),
+        ),
+        Some(_) => return None,
+        None => (Mode::PublicAutomatic, None),
+    };
+    let mode = session.map_or(mode, Mode::Persistent);
+    let provider = match mode {
         Mode::Offline => return None,
-        Mode::Automatic => {
+        Mode::Automatic | Mode::PublicAutomatic => {
             return Some(Authorization {
                 provider: None,
+                allow_general_search: mode == Mode::Automatic,
                 _lock: lock,
             })
         }
         Mode::Persistent(provider) => {
             return Some(Authorization {
                 provider: Some(provider),
+                allow_general_search: false,
                 _lock: lock,
             })
         }
@@ -239,15 +210,12 @@ fn authorize_in(
         return None;
     }
     let lock = take_lock(path, libc::LOCK_SH | libc::LOCK_NB, false).ok()?;
-    let current = read_settings(path).ok().flatten()?;
-    if current.scope != settings.scope
-        || current.key != settings.key
-        || current.mode != settings.mode
-    {
+    if read_settings(path).ok()? != settings {
         return None;
     }
     Some(Authorization {
         provider: Some(provider),
+        allow_general_search: false,
         _lock: lock,
     })
 }
@@ -265,11 +233,11 @@ impl PolicyCommand {
                             println!("Session authorization for {}.", provider_label(provider))
                         }
                         (Mode::Offline, None) => println!("Automatic research is offline."),
+                        (Mode::PublicAutomatic, None) => {
+                            println!("Automatic public-source research is on. {PUBLIC_SOURCES}")
+                        }
                         (Mode::Automatic, None) => println!(
-                            "Automatic research is authorized. {}",
-                            AUTO_SCOPE
-                                .split_once("? ")
-                                .map_or(AUTO_SCOPE, |(_, scope)| scope)
+                            "Automatic research is authorized. {PUBLIC_SOURCES} Uses Brave Search when configured."
                         ),
                         (Mode::Ask(provider), None) => println!(
                             "Ask before sending each exact query to {}.",
@@ -287,10 +255,7 @@ impl PolicyCommand {
             Self::Auto => {
                 replace_mode(&path, Mode::Automatic)?;
                 println!(
-                    "Automatic research is authorized. {}",
-                    AUTO_SCOPE
-                        .split_once("? ")
-                        .map_or(AUTO_SCOPE, |(_, scope)| scope)
+                    "Automatic research is authorized. {PUBLIC_SOURCES} Uses Brave Search when configured."
                 );
                 println!("Revoke grants with `termsense research-policy revoke`.");
             }
@@ -334,12 +299,12 @@ fn offline_override() -> bool {
 
 fn current_mode(path: &Path) -> Result<(Mode, Option<Provider>), String> {
     let _lock = match take_lock(path, libc::LOCK_SH, false) {
-        Ok(lock) => lock,
-        Err(error) if error.kind() == ErrorKind::NotFound => return Ok((Mode::Offline, None)),
+        Ok(lock) => Some(lock),
+        Err(error) if error.kind() == ErrorKind::NotFound => None,
         Err(error) => return Err(format!("Cannot open research policy: {error}")),
     };
     let Some(settings) = read_settings(path)? else {
-        return Ok((Mode::Offline, None));
+        return Ok((Mode::PublicAutomatic, None));
     };
     if settings.scope != PUBLIC_SCOPE_VERSION {
         return Ok((Mode::Offline, None));
@@ -452,12 +417,16 @@ fn write_settings(path: &Path, settings: &Settings) -> Result<(), String> {
     result.map_err(|error| format!("Cannot save research policy: {error}"))
 }
 
-fn lock_for_update(path: &Path) -> Result<PolicyLock, String> {
+fn create_policy_dir(path: &Path) -> Result<(), String> {
     DirBuilder::new()
         .recursive(true)
         .mode(0o700)
         .create(path)
-        .map_err(|error| format!("Cannot create research policy directory: {error}"))?;
+        .map_err(|error| format!("Cannot create research policy directory: {error}"))
+}
+
+fn lock_for_update(path: &Path) -> Result<PolicyLock, String> {
+    create_policy_dir(path)?;
     take_lock(path, libc::LOCK_EX, true)
         .map_err(|error| format!("Cannot lock research policy: {error}"))
 }
@@ -551,10 +520,15 @@ mod tests {
     }
 
     #[test]
-    fn default_is_offline_and_ask_is_exact_and_revocable() {
+    fn default_is_automatic_and_explicit_ask_is_exact_and_revocable() {
         let directory = TestDirectory::new();
         let path = &directory.0;
-        assert!(authorize_in(path, None, QUERY, |_, _| panic!("default prompted")).is_none());
+        let grant = authorize_in(path, None, QUERY, |_, _| panic!("default prompted"))
+            .expect("automatic default on a clean profile");
+        assert!(grant.is_automatic());
+        assert!(!grant.allows_general_search());
+        drop(grant);
+        assert!(read_settings(path).unwrap().is_none());
 
         replace_mode(path, Mode::Ask(Provider::Github)).unwrap();
         assert!(authorize_in(path, None, QUERY, |provider, query| {
@@ -616,12 +590,11 @@ mod tests {
     }
 
     #[test]
-    fn automatic_consent_routes_without_widening_legacy_grants() {
+    fn default_routes_public_sources_and_explicit_modes_control_expansion() {
         let directory = TestDirectory::new();
         let path = &directory.0;
-        ensure_automatic_consent(path, || Some(true)).unwrap();
         let grant = authorize_in(path, None, QUERY, |_, _| panic!("unexpected prompt"))
-            .expect("automatic consent");
+            .expect("automatic public routing");
         assert_eq!(
             grant.route("Python ModuleNotFoundError"),
             [
@@ -640,17 +613,21 @@ mod tests {
         );
         drop(grant);
         replace_mode(path, Mode::Persistent(Provider::Github)).unwrap();
-        ensure_automatic_consent(path, || panic!("existing grant must not be widened")).unwrap();
         let grant = authorize_in(path, None, QUERY, |_, _| panic!("unexpected prompt")).unwrap();
         assert_eq!(grant.route(QUERY), [Provider::Github]);
         drop(grant);
+        replace_mode(path, Mode::Automatic).unwrap();
+        assert!(
+            authorize_in(path, None, QUERY, |_, _| panic!("unexpected prompt"))
+                .unwrap()
+                .allows_general_search()
+        );
         replace_mode(path, Mode::Offline).unwrap();
-        ensure_automatic_consent(path, || panic!("revoked grant prompted")).unwrap();
         assert!(authorize_in(path, None, QUERY, |_, _| panic!("unexpected prompt")).is_none());
     }
 
     #[test]
-    fn stale_authorization_can_be_renewed_inside_the_next_failure() {
+    fn obsolete_policies_do_not_revert_to_the_default() {
         let directory = TestDirectory::new();
         let path = &directory.0;
         for mode in [Mode::Persistent(Provider::Github), Mode::Offline] {
@@ -658,47 +635,16 @@ mod tests {
             let mut prior = read_settings(path).unwrap().unwrap();
             prior.scope -= 1;
             write_settings(path, &prior).unwrap();
-            let offered = std::cell::Cell::new(false);
-            ensure_automatic_consent(path, || {
-                offered.set(true);
-                Some(true)
-            })
-            .unwrap();
-            assert_eq!(offered.get(), mode != Mode::Offline);
-            let grant = authorize_in(path, None, QUERY, |_, _| panic!("no per-query prompt"));
-            assert_eq!(
-                grant.is_some_and(|grant| grant.is_automatic()),
-                mode != Mode::Offline
-            );
+            assert!(authorize_in(path, None, QUERY, |_, _| panic!("unexpected prompt")).is_none());
         }
-    }
-
-    #[test]
-    fn first_use_decline_and_concurrent_revocation_stay_offline() {
-        let directory = TestDirectory::new();
-        let path = &directory.0;
-        ensure_automatic_consent(path, || Some(false)).unwrap();
-        ensure_automatic_consent(path, || panic!("declined policy prompted")).unwrap();
-        assert!(authorize_in(path, None, QUERY, |_, _| panic!("unexpected prompt")).is_none());
-
-        let directory = TestDirectory::new();
-        let path = &directory.0;
-        ensure_automatic_consent(path, || {
-            replace_mode(path, Mode::Offline).unwrap();
-            Some(true)
-        })
-        .unwrap();
-        assert!(authorize_in(path, None, QUERY, |_, _| panic!("unexpected prompt")).is_none());
     }
 
     #[test]
     fn an_online_authorization_holds_the_revocation_lock() {
         let directory = TestDirectory::new();
         let path = &directory.0;
-        replace_mode(path, Mode::Persistent(Provider::AskUbuntu)).unwrap();
-
         let authorization = authorize_in(path, None, QUERY, |_, _| panic!("unexpected prompt"))
-            .expect("persistent authorization");
+            .expect("automatic authorization");
         assert!(take_lock(path, libc::LOCK_EX | libc::LOCK_NB, false).is_err());
         drop(authorization);
         assert!(take_lock(path, libc::LOCK_EX | libc::LOCK_NB, false).is_ok());

@@ -244,11 +244,9 @@ pub(super) fn run_query(
     let Some(_interrupt) = InterruptGuard::install() else {
         return;
     };
-    let Some(grant) = research_policy::authorize(
-        query,
-        |provider, query| prompt(provider, query, width),
-        || read_consent(research_policy::auto_scope(), width),
-    ) else {
+    let Some(grant) =
+        research_policy::authorize(query, |provider, query| prompt(provider, query, width))
+    else {
         return;
     };
     if INTERRUPTED.load(Ordering::Relaxed) {
@@ -273,7 +271,7 @@ pub(super) fn run_query(
         } else {
             None
         };
-        let general = if expanded {
+        let general = if grant.allows_general_search() {
             std::thread::Builder::new()
                 .name("termsense-general-web".into())
                 .spawn_scoped(scope, || {
