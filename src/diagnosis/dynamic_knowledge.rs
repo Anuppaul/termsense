@@ -379,7 +379,7 @@ fn valid_name(name: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'+' | b'.' | b'@'))
 }
 
-fn executable(path: &Path) -> bool {
+pub(super) fn executable(path: &Path) -> bool {
     if !fs::metadata(path).is_ok_and(|metadata| metadata.is_file() && metadata.mode() & 0o111 != 0)
     {
         return false;
@@ -531,6 +531,24 @@ fn query(args: &[&str], limit: usize, deadline: Instant) -> Option<String> {
     let mut trusted_args = vec!["--admindir=/var/lib/dpkg"];
     trusted_args.extend(args);
     run_metadata_tool(QUERY, &trusted_args, Stdio::null(), limit, deadline)
+}
+
+pub(super) fn termsense_debian_version() -> Option<String> {
+    let report = query(
+        &[
+            "--show",
+            "--showformat=${db:Status-Status} ${Version}",
+            "termsense",
+        ],
+        1024,
+        Instant::now() + Duration::from_millis(500),
+    )?;
+    let version = report.trim().strip_prefix("installed ")?;
+    (!version.is_empty()
+        && version
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b".+:~-".contains(&byte)))
+    .then(|| version.to_owned())
 }
 
 fn package_name(name: &str) -> bool {

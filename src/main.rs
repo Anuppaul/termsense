@@ -1110,6 +1110,7 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             println!("TermSense doctor");
             println!("  Linux: ok");
             println!("  Manual diagnostic CLI: available");
+            diagnosis::doctor::report_installations();
         }
     }
     Ok(ExitCode::SUCCESS)

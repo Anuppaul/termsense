@@ -335,6 +335,10 @@ fn local_actions(program: &str, issue: &str, args: &[String], text: &str) -> Vec
             actions.push("Activate the intended virtual environment and install the verified project dependency there if it is missing. An import name is not necessarily a pip package name; do not guess.".into());
         }
         "filesystem.path_missing" if program == "ls" => {
+            let args = match args {
+                [flag, rest @ ..] if flag == "--color=auto" => rest,
+                _ => args,
+            };
             let operand = match args {
                 [path] if !path.starts_with('-') => Some(path.as_str()),
                 [flag, path] if flag == "--" => Some(path.as_str()),

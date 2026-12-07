@@ -8,6 +8,7 @@ mod command_syntax;
 mod command_typo;
 pub mod context;
 mod diagnostic_formats;
+pub mod doctor;
 pub mod draft_knowledge;
 pub mod dynamic_engine;
 pub mod dynamic_fetch;

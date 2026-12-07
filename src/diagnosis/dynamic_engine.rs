@@ -792,8 +792,11 @@ fn render_repair_plan(
     plan: &super::repair_local::RepairReport,
     web: &super::repair_web::Assessment,
     has_active_action: bool,
+    has_conditional_solution: bool,
 ) {
-    use super::repair_local::{ConfirmedFact, ManualRepair, RepairSourceKind};
+    use super::repair_local::{
+        ConfirmedFact, ManualRepair, RepairSourceKind, GENERIC_NATIVE_CHECK,
+    };
     let display = |value: &str| super::evidence_text::clean(value, 512, false);
     for fact in &plan.confirmed_facts {
         let summary = match fact {
@@ -809,9 +812,15 @@ fn render_repair_plan(
         terminal_capture::line(&format!("  Observed after failure: {summary}"));
     }
     for check in &plan.required_diagnostic_checks {
+        if has_conditional_solution && check.instruction == GENERIC_NATIVE_CHECK {
+            continue;
+        }
         terminal_capture::line(&format!("  Diagnostic check: {}", check.instruction));
     }
     for missing in &plan.missing_evidence {
+        if has_conditional_solution && missing == dynamic_reason::MISSING_SIGNATURE {
+            continue;
+        }
         terminal_capture::line(&format!("  Missing evidence: {}", display(missing)));
     }
     if let Some(ManualRepair::UseExistingInput {
@@ -909,7 +918,7 @@ fn render_repair_plan(
             ));
         }
     }
-    if plan.manual_repair.is_none() && !has_active_action {
+    if plan.manual_repair.is_none() && !has_active_action && !has_conditional_solution {
         terminal_capture::line("  Insufficient compatible evidence for a manual repair.");
     }
 }
@@ -1244,7 +1253,7 @@ pub(super) fn render(
                         render_active_action(action);
                     }
                 }
-                render_repair_plan(plan, &web_repair, active.action.is_some() || conditional);
+                render_repair_plan(plan, &web_repair, active.action.is_some(), conditional);
             } else if !conditional {
                 terminal_capture::line("  Insufficient compatible evidence for a manual repair.");
             }

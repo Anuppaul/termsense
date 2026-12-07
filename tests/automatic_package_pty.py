@@ -6,6 +6,7 @@ import os
 import pty
 import re
 import select
+import shutil
 import signal
 import subprocess
 import termios
@@ -112,6 +113,13 @@ def exercise(shell, purge, ubuntu):
     checked(shell, "TERMSENSE_BYPASS=1 git -C /tmp status", 128, "not a git repository")
     checked(shell, "git -C /tmp status | cat /dev/stdin", 0, "not a git repository")
     if not purge:
+        if ubuntu and shell == "bash":
+            output = checked(
+                shell, "alias ls='ls --color=auto'\nls -- '/tmp/termsense absent entry'",
+                2, "No such file or directory", diagnoses=1,
+            )
+            assert "ls -ld -- '/tmp/termsense absent entry'" in output, output
+            assert "ls -la -- '/tmp'" in output and "Next: pwd" not in output, output
         checked(shell, "termsense_disable; git -C /tmp status", 128, "not a git repository")
         checked(shell, "git -C /tmp status\ngit -C /tmp status", 128,
                 "not a git repository", diagnoses=2)
@@ -208,6 +216,37 @@ def exercise_contextual_syntax(shell):
     print(f"{shell}: Git directory and Python interpreter guidance PASS")
 
 
+def exercise_doctor():
+    installed = "/usr/bin/termsense"
+    with tempfile.TemporaryDirectory() as root:
+        alternate = os.path.join(root, "termsense")
+        env = dict(os.environ, PATH=f"{root}:/bin:/usr/bin")
+
+        def report(executable):
+            return subprocess.run(
+                [executable, "doctor"], env=env, text=True, capture_output=True, check=True,
+            ).stdout
+
+        os.symlink(installed, alternate)
+        output = report("termsense")
+        assert f'Active binary: "{installed}"' in output, output
+        assert f'Debian-installed binary: "{installed}"' in output, output
+        assert f'PATH first match: "{alternate}"' in output, output
+        assert "Duplicate installations" not in output and "PATH shadowing" not in output, output
+
+        os.unlink(alternate)
+        shutil.copy2(installed, alternate)
+        output = report("termsense")
+        assert f'Active binary: "{alternate}"' in output, output
+        assert f'Debian-installed binary: "{installed}"' in output, output
+        assert "Duplicate installations" in output and "PATH shadowing" in output, output
+        explicit = report(installed)
+        assert f'Active binary: "{installed}"' in explicit, explicit
+        assert f'PATH first match: "{alternate}"' in explicit, explicit
+        assert os.path.isfile(alternate) and os.path.isfile(installed)
+    print("Installed doctor: Debian binary, PATH shadowing and symlink deduplication PASS")
+
+
 def exercise_research_policy():
     """Exercise real installed command capture in an offline disposable image."""
     with tempfile.TemporaryDirectory() as root:
@@ -292,4 +331,5 @@ if __name__ == "__main__":
             exercise_typo(shell)
             exercise_contextual_syntax(shell)
     if "bash" in arguments.shells and not arguments.purged:
+        exercise_doctor()
         exercise_research_policy()

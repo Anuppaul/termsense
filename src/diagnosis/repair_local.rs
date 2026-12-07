@@ -11,6 +11,9 @@ use filesystem::{ObservationError, ScopedPath};
 use serde::Serialize;
 use std::path::Path;
 
+pub(super) const GENERIC_NATIVE_CHECK: &str =
+    "Collect the first complete native failure message and the installed version for the exact operation.";
+
 #[derive(Serialize)]
 pub(super) struct RepairReport {
     pub(super) category: ErrorCategory,
@@ -187,10 +190,7 @@ fn diagnostic(category: ErrorCategory) -> (CheckKind, &'static str) {
             Check::FilesystemCapacity,
             "Check available blocks, inodes, quotas or process limits for the resource the operation actually used.",
         ),
-        _ => (
-            Check::NativeDiagnostic,
-            "Collect the first complete native failure message and the installed version for the exact operation.",
-        ),
+        _ => (Check::NativeDiagnostic, GENERIC_NATIVE_CHECK),
     }
 }
 

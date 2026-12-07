@@ -142,6 +142,7 @@ pub(super) struct ErrorContext {
 }
 
 const MISSING_VERSION: &str = "Installed version";
+pub(super) const MISSING_SIGNATURE: &str = "A corroborated failure signature";
 
 impl ErrorContext {
     pub(super) fn record_installed_environment(
@@ -1069,9 +1070,7 @@ pub(super) fn analyze(
         ErrorCategory::InvalidOption | ErrorCategory::InvalidSubcommand => {
             missing_evidence.push("A unique, compatible documented replacement".to_owned());
         }
-        ErrorCategory::Unknown => {
-            missing_evidence.push("A corroborated failure signature".to_owned())
-        }
+        ErrorCategory::Unknown => missing_evidence.push(MISSING_SIGNATURE.to_owned()),
         _ => {}
     }
     ErrorContext {
