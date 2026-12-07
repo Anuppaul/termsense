@@ -88,6 +88,27 @@ _termsense_zsh_eligible() {
             fi
             [[ $# == 1 && -n $1 && $1 != -* ]]
             ;;
+        *) return 1 ;;
+    esac
+}
+
+# Rust validates the full shape before capturing stderr. Keep unrelated and
+# potentially interactive forms on the direct shell path.
+_termsense_zsh_syntax_shape() {
+    local name=$1
+    shift
+    local first=${1-}
+    if [[ $name == ls && $first == --color=auto ]]; then shift; first=${1-}; fi
+    if [[ $first == --?* && $first != --help && $first != --version &&
+          $first != --list && $first != *=* && $# == 1 ]]; then
+        return 0
+    fi
+    case "$name" in
+        git) [[ ( $# == 1 && $first == [a-z][a-z]* ) ||
+                 ( $# == 3 && $first == -C && $3 == [a-z][a-z]* ) ]] ;;
+        cargo|systemctl) [[ $# == 1 && $first == [a-z][a-z]* ]] ;;
+        docker) [[ $# == 2 && $first == [a-z][a-z]* && $2 == ls ]] ;;
+        *) return 1 ;;
     esac
 }
 
@@ -98,6 +119,10 @@ _termsense_zsh_command() {
     if _termsense_zsh_ready && _termsense_zsh_eligible "$name" "$@" &&
        executable=$(whence -p -- "$name") && [[ $executable == /* ]]; then
         TERMSENSE_AUTO_DIAGNOSIS=1 "$_termsense_zsh_binary" run -- "$executable" "$@"
+    elif [[ $name != cat && $name != stat && $name != head && $name != tail ]] &&
+         _termsense_zsh_ready && _termsense_zsh_syntax_shape "$name" "$@" &&
+         executable=$(whence -p -- "$name") && [[ $executable == /* ]]; then
+        "$_termsense_zsh_binary" run --automatic-syntax -- "$executable" "$@"
     else
         command "$name" "$@"
     fi
@@ -111,7 +136,7 @@ termsense_auto_start() {
     termsense_enable "$1"
     typeset -gA _termsense_zsh_wrappers=()
     local name
-    for name in git python python3 ls cat stat head tail cd command_not_found_handler; do
+    for name in git python python3 ls cat stat head tail cargo docker systemctl cd command_not_found_handler; do
         if alias "$name" >/dev/null 2>&1 || functions "$name" >/dev/null 2>&1; then
             continue
         fi
@@ -150,6 +175,9 @@ termsense_auto_start() {
                     stat) function stat { _termsense_zsh_command stat "$@"; } ;;
                     head) function head { _termsense_zsh_command head "$@"; } ;;
                     tail) function tail { _termsense_zsh_command tail "$@"; } ;;
+                    cargo) function cargo { _termsense_zsh_command cargo "$@"; } ;;
+                    docker) function docker { _termsense_zsh_command docker "$@"; } ;;
+                    systemctl) function systemctl { _termsense_zsh_command systemctl "$@"; } ;;
                 esac
                 ;;
         esac

@@ -9,7 +9,7 @@ const MAX_PATH_DIRS: usize = 64;
 const MAX_PATH_ENTRIES: usize = 16_384;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum Edit {
+pub(super) enum Edit {
     Other,
     Transposition,
 }
@@ -30,7 +30,7 @@ fn command_name(name: &str) -> bool {
 
 // Damerau–Levenshtein distance specialized to radius one. A second edit
 // always exceeds the confidence threshold, so there is no matrix to build.
-fn single_edit(left: &[u8], right: &[u8]) -> Option<Edit> {
+pub(super) fn single_edit(left: &[u8], right: &[u8]) -> Option<Edit> {
     let prefix = left.iter().zip(right).take_while(|(a, b)| a == b).count();
     let (left, right) = (&left[prefix..], &right[prefix..]);
     match (left, right) {

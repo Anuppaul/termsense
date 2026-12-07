@@ -137,11 +137,9 @@ if [[ -n $previous ]]; then
   apt_install "$previous"
   # The preceding candidate already activates the supported interactive shells.
   check_startup activated activated
-  if /usr/bin/termsense research-policy status >/dev/null 2>&1; then
-    printf 'Previous candidate unexpectedly has the replacement research policy.\n' >&2
-    exit 1
-  fi
+  [[ $(dpkg-query -W -f='${Version}' termsense) == "$(dpkg-deb -f "$previous" Version)" ]]
   apt_install "$package"
+  [[ $(dpkg-query -W -f='${Version}' termsense) == "$(dpkg-deb -f "$package" Version)" ]]
   check_startup activated activated
   run_acceptance
 else

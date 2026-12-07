@@ -162,6 +162,26 @@ pub(super) fn query_for_unknown(program: &str, stderr: &str) -> Option<&'static 
         .then_some(query)
 }
 
+// Templates use supported tool identity and the native parser's rejection
+// category. No token from the command or error is copied to the query.
+pub(super) fn query_for_syntax(
+    program: &str,
+    kind: super::command_syntax::RejectionKind,
+) -> &'static str {
+    use super::command_syntax::RejectionKind::{Option, Subcommand};
+    match (program, kind) {
+        ("git", Option) => "git unknown command line option",
+        ("git", Subcommand) => "git unknown subcommand",
+        ("cargo", Option) => "Cargo unexpected command line argument",
+        ("cargo", Subcommand) => "Cargo no such subcommand",
+        ("docker", _) => "Docker CLI unknown command or option",
+        ("systemctl", _) => "systemctl unknown command verb or option",
+        ("python" | "python3", Option) => "Python interpreter unknown command line option",
+        ("ls", Option) => "GNU ls unrecognized or ambiguous option",
+        _ => "Linux command line unrecognized option or subcommand",
+    }
+}
+
 // A second fixed query can be used only under broad automatic consent.
 // Exact-query and single-provider grants never silently authorize it.
 pub(super) fn refined_query(query: &str) -> Option<&'static str> {

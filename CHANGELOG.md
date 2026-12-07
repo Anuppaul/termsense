@@ -1,5 +1,11 @@
 # Changelog
 
+## Debian 0.2.0~rc.1-7
+
+- Correct common subcommand and long-option typos when the native parser confirms the rejected token. Keep original arguments and exit status.
+- Search public sources for unresolved syntax errors and distinguish source-backed manual diagnostics, proposed repairs and post-repair checks.
+- Preserve native dispatch for detected aliases, external extensions, pipelines and redirections.
+
 ## 0.2.0-rc.1
 
 - Add optional Brave web discovery, fixed first-party documentation lookup, consent scope version 2, bounded query refinement, and automatic retrieval of linked accepted Stack Exchange answers. Only locally validated manual checks may be suggested. General search results remain unverified leads. This change requires local release validation before promotion.

@@ -22,6 +22,9 @@ enum Command {
         /// Keep terminal descriptors intact and execute the application directly.
         #[arg(long)]
         passthrough: bool,
+        /// Internal entry point for shell adapters' bounded syntax candidates.
+        #[arg(long, hide = true, conflicts_with = "passthrough")]
+        automatic_syntax: bool,
         #[arg(required = true, num_args = 1.., trailing_var_arg = true, allow_hyphen_values = true)]
         command: Vec<std::ffi::OsString>,
     },
@@ -455,6 +458,7 @@ fn try_parse_run(args: impl IntoIterator<Item = OsString>) -> Option<Cli> {
         command: Command::Run {
             command,
             passthrough: false,
+            automatic_syntax: false,
         },
     })
 }
@@ -496,10 +500,13 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
         Command::Run {
             command,
             passthrough,
+            automatic_syntax,
         } => {
             let status =
                 if passthrough || std::env::var("TERMSENSE_OUTPUT").as_deref() == Ok("quiet") {
                     diagnosis::terminal_capture::run_passthrough(&command)
+                } else if automatic_syntax {
+                    diagnosis::terminal_capture::run_automatic_syntax(&command)
                 } else {
                     diagnosis::terminal_capture::run(&command)
                 };

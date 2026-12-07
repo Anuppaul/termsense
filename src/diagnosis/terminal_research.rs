@@ -225,11 +225,18 @@ pub(super) fn run(
     local: &interpretation::Report,
     width: usize,
     local_time: Option<Duration>,
+    local_verification: Option<&str>,
 ) {
     let Some(query) = web_query::query_for_automatic(program, text, local) else {
         return;
     };
-    run_query(query, local.diagnostic.as_deref(), width, local_time);
+    run_query_with_context(
+        query,
+        local.diagnostic.as_deref(),
+        width,
+        local_time,
+        local_verification,
+    );
 }
 
 pub(super) fn run_query(
@@ -237,6 +244,16 @@ pub(super) fn run_query(
     issue: Option<&str>,
     width: usize,
     local_time: Option<Duration>,
+) {
+    run_query_with_context(query, issue, width, local_time, None);
+}
+
+fn run_query_with_context(
+    query: &'static str,
+    issue: Option<&str>,
+    width: usize,
+    local_time: Option<Duration>,
+    local_verification: Option<&str>,
 ) {
     if !is_foreground_terminal() {
         return;
@@ -260,11 +277,16 @@ pub(super) fn run_query(
     let facts = research_assessment::LocalEvidence::collect(issue, memory.as_deref());
     let mut progress = Progress::start(width);
     let (results, official, general) = std::thread::scope(|scope| {
+        // The final worker dropping its sender wakes the renderer immediately,
+        // including when every provider returns from cache before the first frame.
+        let (working, finished) = std::sync::mpsc::channel::<()>();
         let expanded = grant.is_automatic();
         let official = if expanded {
+            let working = working.clone();
             std::thread::Builder::new()
                 .name("termsense-official-docs".into())
-                .spawn_scoped(scope, || {
+                .spawn_scoped(scope, move || {
+                    let _working = working;
                     super::web_discovery::official(issue, query, deadline)
                 })
                 .ok()
@@ -272,10 +294,13 @@ pub(super) fn run_query(
             None
         };
         let general = if grant.allows_general_search() {
+            let working = working.clone();
+            let facts = &facts;
             std::thread::Builder::new()
                 .name("termsense-general-web".into())
-                .spawn_scoped(scope, || {
-                    super::web_discovery::general(query, issue, &facts, deadline)
+                .spawn_scoped(scope, move || {
+                    let _working = working;
+                    super::web_discovery::general(query, issue, facts, deadline)
                 })
                 .ok()
         } else {
@@ -291,28 +316,22 @@ pub(super) fn run_query(
         let mut workers = Vec::new();
         for chain in chains {
             let facts = &facts;
+            let working = working.clone();
             if let Ok(worker) = std::thread::Builder::new()
                 .name("termsense-research".into())
                 .spawn_scoped(scope, move || {
+                    let _working = working;
                     research_chain(chain, query, deadline, issue, facts, expanded)
                 })
             {
                 workers.push(worker);
             }
         }
-        let mut next_frame = Instant::now() + Duration::from_millis(80);
-        while workers.iter().any(|worker| !worker.is_finished())
-            || official
-                .as_ref()
-                .is_some_and(|worker| !worker.is_finished())
-            || general.as_ref().is_some_and(|worker| !worker.is_finished())
+        drop(working);
+        while finished.recv_timeout(Duration::from_millis(80))
+            == Err(std::sync::mpsc::RecvTimeoutError::Timeout)
         {
-            std::thread::sleep(Duration::from_millis(10));
-            let now = Instant::now();
-            if now >= next_frame {
-                progress.tick();
-                next_frame = now + Duration::from_millis(80);
-            }
+            progress.tick();
         }
         let results = workers
             .into_iter()
@@ -391,6 +410,7 @@ pub(super) fn run_query(
             &finding,
             results.iter().all(|(_, _, result)| result.cached),
             width,
+            local_verification,
         );
     } else if official.is_none() && general.is_empty() {
         terminal_capture::line(
@@ -433,7 +453,12 @@ fn phase(value: Option<Duration>) -> String {
     )
 }
 
-fn render(finding: &research_assessment::Finding<'_>, cached: bool, width: usize) {
+fn render(
+    finding: &research_assessment::Finding<'_>,
+    cached: bool,
+    width: usize,
+    local_verification: Option<&str>,
+) {
     use research_assessment::FindingKind;
     let heading = match finding.kind {
         FindingKind::Corroborating => {
@@ -445,11 +470,24 @@ fn render(finding: &research_assessment::Finding<'_>, cached: bool, width: usize
         }
     };
     terminal_capture::human_line("  Research:", heading, width);
+    if let Some(cause) = finding.probable_cause {
+        terminal_capture::human_line("  Possible cause:", cause, width);
+    }
     if let Some(step) = finding.next_step {
         terminal_capture::human_line("  Next step:", step, width);
     }
     if let Some(check) = finding.verification {
-        terminal_capture::human_line("  Verify:", check, width);
+        if let Some(check) = local_verification {
+            terminal_capture::line(&format!("  Diagnostic command: {check}"));
+        } else {
+            terminal_capture::human_line("  Diagnostic command:", check, width);
+        }
+    }
+    if let Some(repair) = finding.manual_repair {
+        terminal_capture::human_line("  Proposed repair:", repair, width);
+    }
+    if let Some(check) = finding.post_repair {
+        terminal_capture::human_line("  After repair:", check, width);
     }
     if finding.reviewed_local {
         terminal_capture::human_line(
