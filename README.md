@@ -22,7 +22,7 @@
   <a href="#how-it-works">Architecture</a> ·
   <a href="#add-live-evidence-to-automatic-diagnosis">Research &amp; privacy</a> ·
   <a href="#validation-and-limitations">Validation</a> ·
-  <a href="#project-references">Contribute</a>
+  <a href="#contribute">Contribute</a>
 </p>
 
 # TermSense
@@ -220,6 +220,12 @@ See [security](SECURITY.md) and [release process](docs/RELEASE_PROCESS.md). All 
 ## Uninstall
 
 For a Debian install, run `sudo apt purge termsense`. New shells then start without TermSense. Existing wrappers fall back to native commands when the executable is removed. Remove any startup lines that you or an administrator added if you no longer need them. Package purge preserves user data and reviewed memory. For a portable install, remove the copied executable and the extracted bundle. For a source install, run `bash scripts/uninstall.sh` with the original `--prefix` if customized. The source uninstaller's optional `--purge` removes local TermSense cache, state, and configuration.
+
+## Contribute
+
+**Open-source contributors wanted.** Help improve real Linux terminal diagnostics, Rust parsers, shell integration, compatibility, privacy and source-backed guidance. Beginners and experienced developers are welcome; no paid API or model is needed.
+
+[Join the contributor invitation](https://github.com/Anuppaul/termsense/issues/31) · [Good first issues](https://github.com/Anuppaul/termsense/labels/good%20first%20issue) · [Help wanted](https://github.com/Anuppaul/termsense/labels/help%20wanted) · [Contribution guide](CONTRIBUTING.md)
 
 ## Project references
 
