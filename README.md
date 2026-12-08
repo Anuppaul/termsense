@@ -1,4 +1,8 @@
 <p align="center">
+  <img src="assets/termsense-logo.svg" alt="TermSense logo" width="112" height="112">
+</p>
+
+<p align="center">
   <img src="assets/termsense-banner.svg" alt="TermSense — native, offline-first terminal error assistant for Linux" width="100%">
 </p>
 
