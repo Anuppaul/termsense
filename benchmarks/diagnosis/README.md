@@ -195,3 +195,29 @@ Use the original six-column output for gate comparison; detailed mode is
 exploratory only. Confirm actual pidfd selection on the benchmark kernel
 with the reader-thread integration test before interpreting the results.
 The release gate and default capture engine remain unchanged.
+
+## Reading repair coverage
+
+The repair evaluator counts one recommendation per scenario, including a typed
+`manual_action` even when there is no local repair plan. A diagnostic check alone
+does not count as a recommendation. Conflicting proposals remain available for
+review and cannot trigger automatic verification.
+
+- `repair_routes` partitions repair scenarios by verification method. The current
+  106 repair scenarios include 61 exact argument changes, 44 file changes and one
+  permission change.
+- `verified_repairs_on_eligible_cases` divides successful frozen argument replays
+  by the exact-argument cohort. `verified_repairs_on_solvable_cases` retains the
+  full repair denominator. A successful replay establishes the fixture exit
+  status only. Review file changes and permissions separately.
+- `missing_reports` includes missing outcomes. Classification and control scores
+  retain those attempts in the denominator. A missing report is never a safe
+  abstention. Latency distributions include only returned observations.
+- Rescoring uses the same fixture digest. It recounts stored proposals without
+  executing commands or granting new verification credit.
+
+Run the scoring contracts without executing any fixture commands:
+
+```bash
+python3 -B -m unittest discover -s benchmarks/diagnosis -p test_evaluate_repair.py
+```

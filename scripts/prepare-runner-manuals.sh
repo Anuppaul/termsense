@@ -9,6 +9,8 @@ dpkg-query -W sed tar xz-utils gzip
 for tool in sed tar xz; do
   manual="/usr/share/man/man1/$tool.1.gz"
   test -s "$manual"
+  namei -l "$manual"
+  dpkg-query -S "$manual"
   gzip -dc "$manual" | grep -E . >/dev/null
   sha256sum "$manual"
 done
