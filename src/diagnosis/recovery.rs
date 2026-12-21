@@ -245,3 +245,69 @@ pub(super) fn apply(
     }
     report.recovery = Some(finding);
 }
+
+// curl redraws its numeric progress line with carriage returns. Accept only
+// the complete meter followed by one error line, never arbitrary CR output.
+pub(super) fn curl_diagnostic(text: &str) -> Option<&str> {
+    let text = text.strip_suffix('\n').unwrap_or(text);
+    if text.len() > 8192 || !text.is_ascii() {
+        return None;
+    }
+    let mut lines = text.split('\n');
+    let first = lines.next()?;
+    if first.starts_with("curl: ") {
+        return (lines.next().is_none() && !first.contains('\r')).then_some(first);
+    }
+    let columns = "% Total % Received % Xferd Average Speed Time Time Time Current";
+    let labels = "Dload Upload Total Spent Left Speed";
+    let second = lines.next()?;
+    if !first.split_ascii_whitespace().eq(columns.split(' '))
+        || !second.split_ascii_whitespace().eq(labels.split(' '))
+        || second.contains('\r')
+        || first.contains('\r')
+        || text
+            .bytes()
+            .any(|b| b.is_ascii_control() && !matches!(b, b'\r' | b'\n'))
+    {
+        return None;
+    }
+    let meter = lines.next()?.strip_prefix('\r')?;
+    for row in meter.split('\r') {
+        if row.split_ascii_whitespace().count() != 12
+            || !row
+                .bytes()
+                .all(|b| b.is_ascii_digit() || b" :.-".contains(&b))
+        {
+            return None;
+        }
+    }
+    let message = lines.next()?;
+    (lines.next().is_none() && message.starts_with("curl: ") && !message.contains('\r'))
+        .then_some(message)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::curl_diagnostic;
+
+    #[test]
+    fn only_strip_the_native_progress_meter() {
+        let header = "% Total % Received % Xferd Average Speed Time Time Time Current";
+        let labels = "Dload Upload Total Spent Left Speed";
+        let row = " 0 0 0 0 0 0 0 0 --:--:-- --:--:-- --:--:-- 0";
+        let error = "curl: (22) The requested URL returned error: 404";
+        let full = format!("{header}\n{labels}\n\r{row}\r{row}\n{error}\n");
+        assert_eq!(curl_diagnostic(&full), Some(error));
+        assert_eq!(curl_diagnostic(error), Some(error));
+        for bad in [
+            full.replace(row, "ignored"),
+            full.replace(row, "1 2"),
+            full.replace(row, "\x1b[2J"),
+            full.replace(labels, "other warning"),
+            full.replace(error, "curl: (7) problem\rhidden"),
+            format!("{full}second error"),
+        ] {
+            assert!(curl_diagnostic(&bad).is_none());
+        }
+    }
+}

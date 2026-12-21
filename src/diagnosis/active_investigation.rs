@@ -60,7 +60,9 @@ impl InvestigationReport {
             return None;
         }
         match self.unique_cause()? {
-            Cause::MissingParent | Cause::NonDirectoryComponent => return Some("missing_directory"),
+            Cause::MissingParent | Cause::NonDirectoryComponent => {
+                return Some("missing_directory")
+            }
             Cause::MissingEntry => {}
             _ => return None,
         }

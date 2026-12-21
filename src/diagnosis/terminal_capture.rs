@@ -597,6 +597,11 @@ fn render(
         line("TermSense: stderr is not valid UTF-8; diagnosis withheld.");
         return;
     };
+    let text = if program == "curl" && matches!(status, 3 | 7 | 22) {
+        super::recovery::curl_diagnostic(text).unwrap_or(text)
+    } else {
+        text
+    };
     let Some(visible) = diagnostic_text(text) else {
         line("TermSense: unsupported terminal controls; diagnosis withheld.");
         return;

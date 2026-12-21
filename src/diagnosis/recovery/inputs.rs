@@ -45,18 +45,7 @@ fn curl(args: &[String], code: i32, text: &str) -> Option<Recovery> {
     if urls.next().is_some() || authority.contains('@') {
         return None;
     }
-    let mut lines = text.lines().rev();
-    let last = lines.next()?;
-    if !lines.all(|line| {
-        let line = line.trim();
-        line.starts_with("% Total    % Received % Xferd")
-            || line.starts_with("Dload  Upload   Total")
-            || line
-                .bytes()
-                .all(|b| b.is_ascii_digit() || b" :.-\r".contains(&b))
-    }) {
-        return None;
-    }
+    let last = super::curl_diagnostic(text)?;
     match code {
         3 if last == "curl: (3) URL rejected: Port number was not a decimal number between 0 and 65535"
             && authority.rsplit_once(':')?.1.parse::<u16>().is_err() =>
