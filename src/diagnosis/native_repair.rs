@@ -2,8 +2,8 @@
 //! a grammar. Only the original argv supplies values for the new invocation.
 use super::dynamic_knowledge::CommandKnowledge;
 use super::dynamic_reason::{
-    Abstention, Compatibility, ErrorCategory, ErrorContext, EvidenceKind, EvidenceRef, ManualRepair,
-    SolutionDecision,
+    Abstention, Compatibility, ErrorCategory, ErrorContext, EvidenceKind, EvidenceRef,
+    ManualRepair, SolutionDecision,
 };
 use super::repair_local::{
     self, filesystem::ScopedPath, FileFormat, RepairAbstention, RepairReport, RepairSourceKind,
