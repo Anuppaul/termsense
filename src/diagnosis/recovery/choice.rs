@@ -1,4 +1,4 @@
-//! Bind non-secret, operator-provided choices to known read-only invocations.
+//! Bind non-secret, operator-provided choices to recognized invocations.
 //! Never append arbitrary arguments or evaluate input as shell syntax.
 use super::{operand, simple, Edit, ErrorContext, Recovery};
 
@@ -24,7 +24,7 @@ pub(super) fn keys(plan: &Recovery, args: &[String]) -> &'static [&'static str] 
         ("xz.memory_limit", [limit, _, _]) if mib(limit).is_some() => &["memory-mib"],
         ("jq.variable", [filter, file]) if operand(file) && variable(filter) => &["string"],
         ("openssl.certificate", _) => &["certificate"],
-        _ => &[],
+        _ => super::review::keys(plan.issue, args),
     }
 }
 
@@ -71,7 +71,7 @@ fn calendar(value: &str) -> bool {
     year > 0 && (1..=last).contains(&day)
 }
 
-fn build(plan: &Recovery, original: &[String], values: &[&str]) -> Option<Edit> {
+fn build(plan: &Recovery, original: &[String], values: &[&str], root: Option<&std::path::Path>) -> Option<Edit> {
     let mut argv = original.to_vec();
     let value = *values.first()?;
     let effect = match plan.issue {
@@ -128,7 +128,7 @@ fn build(plan: &Recovery, original: &[String], values: &[&str]) -> Option<Edit> 
             argv[2] = value.into();
             "Parse the selected public certificate without changing the trust store."
         }
-        _ => return None,
+        _ => super::review::edit(plan, &mut argv, values, root)?,
     };
     if argv == original {
         return None;
@@ -146,6 +146,7 @@ pub(in crate::diagnosis) fn supply(
     context: &ErrorContext,
     recovery: Option<&mut Recovery>,
     inputs: &[String],
+    root: Option<&std::path::Path>,
 ) -> Result<(), String> {
     if inputs.is_empty() {
         return Ok(());
@@ -165,7 +166,7 @@ pub(in crate::diagnosis) fn supply(
             .ok_or("Missing, duplicate or invalid --repair-input field")?;
         values.push(value);
     }
-    let edit = build(plan, &context.argv, &values)
+    let edit = build(plan, &context.argv, &values, root)
         .ok_or("Invalid or unchanged --repair-input value for this operation")?;
     plan.edit = Some(edit);
     plan.operator_supplied = true;

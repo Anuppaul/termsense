@@ -625,7 +625,7 @@ pub fn inspect_failure(
     );
     let mut recovery =
         super::recovery::recognize(&mut context, &stderr, knowledge.as_ref(), observation_root);
-    super::recovery::supply(&context, recovery.as_mut(), repair_input)?;
+    super::recovery::supply(&context, recovery.as_mut(), repair_input, observation_root)?;
     let web = if official
         && !matches!(
             context.category,

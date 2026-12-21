@@ -4,6 +4,7 @@ mod archives;
 mod choice;
 mod commands;
 mod inputs;
+mod review;
 mod tar;
 
 pub(super) use choice::supply;
