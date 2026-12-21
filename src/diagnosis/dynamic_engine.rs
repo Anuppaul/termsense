@@ -860,8 +860,9 @@ fn render_repair_plan(
         terminal_capture::line(&format!("  Confirm first: {}", recovery.required_input));
         if !recovery.repair_input_keys.is_empty() {
             let fields = recovery.repair_input_keys.join(", ");
+            let scope = if recovery.repair_input_requires_scope { " --observe-root DIR" } else { "" };
             terminal_capture::line(&format!(
-                "  For saved stderr, use dynamic-diagnose with --repair-input KEY=VALUE for {fields}."
+                "  For saved stderr, use dynamic-diagnose{scope} with --repair-input KEY=VALUE for {fields}."
             ));
         }
     }
@@ -1125,7 +1126,7 @@ pub(super) fn render(
         context.category,
         ErrorCategory::Success | ErrorCategory::ExpectedNonMatch
     ) || (context.category == ErrorCategory::Unknown
-        && ((stderr.is_empty() && executable != "unzip") || status >= 128))
+        && ((stderr.is_empty() && !matches!(executable, "unzip" | "patch")) || (status >= 128 && !(status == 255 && executable == "perl"))))
     {
         return false;
     }
@@ -1142,6 +1143,7 @@ pub(super) fn render(
     }
     let public_query = super::web_query::repair_route(&context, Some(&knowledge), stderr);
     if context.category == ErrorCategory::Unknown
+        && !recognized
         && public_query.is_none()
         && (observation_root.is_none() || context.resource.is_none())
     {

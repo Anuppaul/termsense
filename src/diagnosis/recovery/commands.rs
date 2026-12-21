@@ -17,7 +17,7 @@ fn awk(script: &str, status: i32, text: &str) -> Option<Recovery> {
         .strip_prefix("awk: run time error: negative field index $-")
         .and_then(|s| s.strip_suffix("\n\tFILENAME=\"\" FNR=0 NR=0"))
     {
-        if positive(index) && script.contains(&format!("-{index}")) && script.contains('$') {
+        if positive(index) && script.contains(&format!("-{index};")) && script.contains('$') {
             return Some(Recovery::new(
                 "awk.negative_index", InvalidInput, "Intended field and counting direction",
                 "Use a positive field number for a column from the left. For a column counted from the right, check NF first and use $(NF - offset).",
@@ -27,7 +27,7 @@ fn awk(script: &str, status: i32, text: &str) -> Option<Recovery> {
     }
     let (line, rest) = text.strip_prefix("awk: line ")?.split_once(": function ")?;
     let name = rest.strip_suffix(" never defined")?;
-    (positive(line) && simple(name) && script.contains(&format!("{name}("))).then(|| {
+    (positive(line) && simple(name) && script.contains(&format!(" {name}("))).then(|| {
         Recovery::new(
             "awk.undefined_function", InvalidInput, "Definition and contract of the missing function",
             "Check the function spelling and load the AWK source that defines it with -f alongside the main program.",

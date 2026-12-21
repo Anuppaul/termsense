@@ -323,6 +323,11 @@ pub(super) fn refine(
             check.instruction = verify;
         }
     }
+    match change.id {
+        "stat.trailing_slash" => report.category = super::repair_local::ReportCategory::Detail("invalid_input"),
+        "xz.format" => report.category = super::repair_local::ReportCategory::Detail("invalid_format"),
+        _ => {}
+    }
     report.expected_outcome = Some(expected);
     report.post_repair_verification = Some(verify);
     report.abstention = None;

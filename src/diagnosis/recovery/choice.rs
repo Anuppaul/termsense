@@ -161,6 +161,9 @@ pub(in crate::diagnosis) fn supply(
     if keys.is_empty() || keys.len() != inputs.len() {
         return Err("Unsupported or incomplete --repair-input fields for this failure".into());
     }
+    if plan.repair_input_requires_scope && root.is_none() {
+        return Err("Use --observe-root with an absolute directory to check the selected paths".into());
+    }
     let mut values = Vec::new();
     for key in keys {
         let value = inputs

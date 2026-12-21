@@ -966,7 +966,8 @@ pub(super) fn assess(
     observation_root: Option<&Path>,
 ) -> Option<RepairReport> {
     if (!(1..128).contains(&context.status)
-        && !(context.status == 128 && context.native_finding.is_some()))
+        && !(context.status == 128 && context.native_finding.is_some())
+        && !(context.status == 255 && context.executable == "perl" && matches!(context.category, ErrorCategory::InvalidInput | ErrorCategory::VersionIncompatible)))
         || matches!(
             context.category,
             ErrorCategory::Success
