@@ -36,7 +36,7 @@ fn timestamp_records(mut bytes: &[u8]) -> Option<()> {
 }
 
 fn only_member(mut bytes: &[u8]) -> Option<&str> {
-    if !bytes.chunks_exact(BLOCK).remainder().is_empty() {
+    if !bytes.len().is_multiple_of(BLOCK) {
         return None;
     }
     let mut extended = false;

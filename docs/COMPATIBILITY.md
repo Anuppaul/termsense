@@ -127,7 +127,7 @@ In this example the operator confirmed September 15. The report marks `operator_
 | Missing stat format and path | `field=size` and `file=records.csv` | Choose size, name, mode or type. Supply both keys separately. |
 | Invalid calendar date | `date=2028-02-29` | Valid YYYY-MM-DD including leap-year checks |
 | Unmatched TAR or ZIP member | `member=docs/notes.txt` | Read-only listing or test, with no automatic member choice already present |
-| XZ decoder ceiling | `memory-mib=32` | Explicitly higher than the original MiB limit. Check available memory before use. |
+| XZ decoder ceiling | `memory-mib=32` | Higher than the original MiB limit and at least the reported requirement. Check available memory before use. |
 | Unbound jq string variable | `string=demo` | Single variable filter and a public value consisting of letters, digits or underscores |
 | Unreadable X.509 input | `certificate=public.pem` | Parsing only. Trust configuration and CA verification cannot be changed. |
 

@@ -26,6 +26,8 @@ pub(super) struct Recovery {
     pub(super) required_input: &'static str,
     pub(super) repair_input_keys: &'static [&'static str],
     operator_supplied: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    required_mib: Option<u32>,
     instruction: &'static str,
     verification: &'static str,
     #[serde(skip)]
@@ -57,6 +59,7 @@ impl Recovery {
             required_input,
             repair_input_keys: &[],
             operator_supplied: false,
+            required_mib: None,
             instruction,
             verification,
             detail: None,

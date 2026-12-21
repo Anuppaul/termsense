@@ -99,7 +99,7 @@ class RepairInputTests(unittest.TestCase):
     def test_bound_budget_and_certificate_path(self):
         args = ["xz", "--memlimit-decompress=2MiB", "-t", "stream.xz"]
         text = "xz: stream.xz: Memory usage limit reached\nxz: 7 MiB of memory is required. The limit is 2 MiB."
-        for field in ("memory-mib=2", "memory-mib=0", "memory-mib=unlimited"):
+        for field in ("memory-mib=2", "memory-mib=6", "memory-mib=0", "memory-mib=unlimited"):
             self.diagnose(args, 1, text, [field], reject=True)
         report = self.diagnose(args, 1, text, ["memory-mib=12"])
         self.assertEqual(report["manual_action"]["argv"][1], "--memlimit-decompress=12MiB")

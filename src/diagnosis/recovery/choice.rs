@@ -41,7 +41,7 @@ fn decimal(value: &str) -> Option<u32> {
     value.parse().ok()
 }
 
-fn mib(flag: &str) -> Option<u32> {
+pub(super) fn mib(flag: &str) -> Option<u32> {
     decimal(
         flag.strip_prefix("--memlimit-decompress=")?
             .strip_suffix("MiB")?,
@@ -113,6 +113,9 @@ fn build(plan: &Recovery, original: &[String], values: &[&str]) -> Option<Edit> 
             "List or test the specified archive member without extracting data."
         }
         "xz.memory_limit" if decimal(value)? > mib(&argv[0])? => {
+            if decimal(value)? < plan.required_mib? {
+                return None;
+            }
             argv[0] = format!("--memlimit-decompress={value}MiB");
             "Test the same stream with the explicitly increased memory ceiling."
         }

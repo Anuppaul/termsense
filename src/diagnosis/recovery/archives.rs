@@ -203,19 +203,15 @@ fn bzip_failure(text: &str, file: &str) -> Option<bool> {
     }
 }
 
-fn memory_limit(text: &str, name: &str) -> bool {
-    let Some(line) = text.strip_prefix(&format!("xz: {name}: Memory usage limit reached\nxz: "))
-    else {
-        return false;
-    };
-    let Some((required, limit)) = line.split_once(" MiB of memory is required. The limit is ")
-    else {
-        return false;
-    };
-    required.parse::<u32>().is_ok()
-        && limit
-            .strip_suffix(" MiB.")
-            .is_some_and(|s| s.parse::<u32>().is_ok())
+fn memory_limit(text: &str, name: &str, flag: &str) -> Option<u32> {
+    let prefix = format!("xz: {name}: Memory usage limit reached\nxz: ");
+    let line = text.strip_prefix(&prefix)?;
+    let (required, limit) = line.split_once(" MiB of memory is required. The limit is ")?;
+    let limit = limit.strip_suffix(" MiB.")?.parse::<u32>().ok()?;
+    if super::choice::mib(flag).is_some_and(|value| value != limit) {
+        return None;
+    }
+    required.parse().ok()
 }
 
 pub(super) fn recognize(ctx: &ErrorContext, text: &str, root: Option<&Path>) -> Option<Recovery> {
@@ -296,13 +292,16 @@ pub(super) fn recognize(ctx: &ErrorContext, text: &str, root: Option<&Path>) -> 
             ))
         }
         ("xz", 1, [limit, mode, name]) if limit.starts_with("--memlimit-decompress=")
-            && mode == "-t" && operand(name) && memory_limit(text, name) =>
+            && mode == "-t" && operand(name) =>
         {
-            Some(Recovery::new(
+            let required = memory_limit(text, name, limit)?;
+            let mut plan = Recovery::new(
                 "xz.memory_limit", ResourceExhausted, "Available memory budget for the decoder",
                 "Inspect the stream's decoder requirement with xz --list --verbose. Choose an explicit limit within the available budget and allow for rounding.",
                 "Repeat the integrity test under the approved limit and check that decoding completes without a memory error.",
-            ))
+            );
+            plan.required_mib = Some(required);
+            Some(plan)
         }
         _ => None,
     }
