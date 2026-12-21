@@ -996,8 +996,10 @@ pub(super) fn assess(
     let resource = resource.or(format_resource).or(unnamed);
     let (kind, default_instruction) = diagnostic(category);
     let instruction = context
-        .native_finding
-        .map_or(default_instruction, |finding| finding.next_check());
+        .native_guidance
+        .map(|guide| guide.check)
+        .or_else(|| context.native_finding.map(|finding| finding.next_check()))
+        .unwrap_or(default_instruction);
     let mut report = RepairReport {
         category,
         observed_failure: ObservedFailure {

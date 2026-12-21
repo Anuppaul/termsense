@@ -142,6 +142,8 @@ pub(super) struct ErrorContext {
     pub(super) missing_evidence: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) native_finding: Option<NativeFinding>,
+    #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
+    pub(super) native_guidance: Option<super::native_diagnostic::Guidance>,
 }
 
 const MISSING_VERSION: &str = "Installed version";
@@ -976,6 +978,17 @@ pub(super) fn analyze(
     } else {
         None
     };
+    // Keep parser and argument-bound evidence authoritative. A new signature
+    // must also survive the same competing-evidence checks as plain analyze.
+    let native_guidance = if native_finding.is_none()
+        && report.is_none()
+        && first_problem.is_none()
+        && super::native_diagnostic::detect(basename, status, stderr).is_some()
+    {
+        super::reasoning::evidence_report(basename, status, stderr, true, false).native_guidance
+    } else {
+        None
+    };
     let (category, hypothesis) = if status == 0 {
         (ErrorCategory::Success, None)
     } else if status >= 128 && native_finding.is_none() {
@@ -1006,6 +1019,8 @@ pub(super) fn analyze(
         )
     } else if let Some(finding) = native_finding {
         (finding.category(), Some(finding.description()))
+    } else if let Some(guide) = native_guidance {
+        (guide.category, Some(guide.symptom))
     } else if let Some(category) = problem {
         let hypothesis = match category {
             ErrorCategory::MissingResource => "The executable reported a missing resource.",
@@ -1104,6 +1119,7 @@ pub(super) fn analyze(
         hypothesis: hypothesis.map(str::to_owned),
         missing_evidence,
         native_finding,
+        native_guidance,
     }
 }
 

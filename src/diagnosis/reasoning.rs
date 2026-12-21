@@ -47,6 +47,8 @@ pub struct Report {
     pub status: i32,
     pub hypotheses: Vec<Hypothesis>,
     pub selected_issue: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) native_guidance: Option<super::native_diagnostic::Guidance>,
     pub confirmed_cause: bool,
     pub confidence: &'static str,
     pub observations: Vec<&'static str>,
@@ -69,6 +71,7 @@ impl Report {
             status,
             hypotheses: Vec::new(),
             selected_issue: None,
+            native_guidance: None,
             confirmed_cause: false,
             confidence: "insufficient",
             observations: Vec::new(),
@@ -116,7 +119,10 @@ pub fn analyze(
     report.prerequisites.push(
         "Review diagnostic commands before executing them; no command is automatically authorized.",
     );
-    report.conditional_advice = investigation.advice;
+    report.conditional_advice = report
+        .native_guidance
+        .map(|guide| guide.check)
+        .or(investigation.advice);
     report.risk = investigation.risk;
     report
 }
@@ -188,6 +194,15 @@ pub(super) fn evidence_report(
             evidence.scope = evidence.scope.max(EvidenceScope::ProgramScopedPattern);
         }
         evidence.phrase_tokens = candidate.lexical_score;
+    }
+    if candidates.is_empty() && diagnosis.kind == Kind::Unknown {
+        if let Some(guide) = super::native_diagnostic::detect(program, status, text) {
+            let evidence = candidates.entry(guide.id.into()).or_default();
+            evidence.sources.push("terminal_signature");
+            evidence.scope = EvidenceScope::TerminalSignature;
+            evidence.lines.insert(1);
+            report.native_guidance = Some(guide);
+        }
     }
     report.hypotheses = candidates
         .into_iter()

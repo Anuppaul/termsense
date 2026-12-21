@@ -714,7 +714,11 @@ fn label(context: &ErrorContext) -> &'static str {
 }
 
 fn report_identity(knowledge: &CommandKnowledge, context: &ErrorContext) {
-    terminal_capture::line(&format!("TermSense: {}.", label(context)));
+    if let Some(guide) = context.native_guidance {
+        terminal_capture::line(&format!("TermSense: {}", guide.symptom));
+    } else {
+        terminal_capture::line(&format!("TermSense: {}.", label(context)));
+    }
     if let (Some(package), Some(version)) = (&knowledge.package, &knowledge.version) {
         let path = local_source(&knowledge.executable);
         terminal_capture::line(&format!(

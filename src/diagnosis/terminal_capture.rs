@@ -701,7 +701,14 @@ fn render(
             };
             line(&format!("TermSense: possible issue: {id} (not confirmed)."));
             let compact = std::env::var("TERMSENSE_OUTPUT").as_deref() == Ok("compact");
-            line(&format!("  {}", next_check(id)));
+            if let Some(guide) = report.native_guidance {
+                line(&format!("  {}", guide.symptom));
+                if compact {
+                    line(&format!("  Check: {}", guide.check));
+                }
+            } else {
+                line(&format!("  {}", next_check(id)));
+            }
             if !compact {
                 for observation in &report.observations {
                     line(&format!("  Local check (current state): {observation}"));
