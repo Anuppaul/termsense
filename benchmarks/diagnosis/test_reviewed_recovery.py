@@ -1,0 +1,110 @@
+"""Explicit operator choices are never execution authority."""
+import os
+import shutil
+import unittest
+
+import test_repair_input as support
+
+
+@unittest.skipUnless(support.BINARY.is_file(), "requires a built TermSense binary")
+class ReviewedRecovery(unittest.TestCase):
+    setUp = support.RepairInputTests.setUp
+    invoke = support.RepairInputTests.invoke
+    diagnose = support.RepairInputTests.diagnose
+    def test_no_implicit_writes(self):
+        (self.root / "src").write_bytes(b"contents")
+        (self.root / "old").write_bytes(b"preserve")
+        (self.root / "checked").write_bytes(b"approved")
+        (self.root / "alias").symlink_to("src")
+        samples = [
+            (["dd", "if=src", "of=old", "conv=excl"], 1, "dd: failed to open 'old': File exists",
+             ["new-output=copy"], ["dd", "if=src", "of=copy", "conv=excl"]),
+            (["dd", "if=src", "of=old", "bs=bad", "status=none"], 1, "dd: invalid number: 'bad'",
+             ["new-output=copy", "bytes=1024"], ["dd", "if=src", "of=copy", "bs=1024", "conv=excl", "status=none"]),
+            (["ln", "src", "old"], 1, "ln: failed to create hard link 'old': File exists",
+             ["new-link=copy"], ["ln", "-T", "src", "copy"]),
+            (["unzip", "src", "-d", "old"], 2, "checkdir:  cannot create extraction directory: old\n           File exists",
+             ["new-directory=copy"], ["unzip", "-n", "src", "-d", "copy"]),
+            (["sha256sum", "-c", "--strict", "old"], 1, "sha256sum: old: no properly formatted checksum lines found",
+             ["trusted-manifest=checked"], ["sha256sum", "-c", "--strict", "checked"]),
+            (["openssl", "verify", "-CAfile", "old", "src"], 1,
+             "Error loading file old\nAA22:error:01:x509 certificate routines:read:no certificate found:source:3:",
+             ["approved-ca=checked"], ["openssl", "verify", "-CAfile", "checked", "src"]),
+        ]
+        for text in ["patch: **** Only garbage was found in the patch input.",
+                     "patch: **** Can't open patch file old : No such file or directory"]:
+            samples.append((["patch", "--batch", "src", "old"], 2, text,
+                            ["reviewed-patch=checked"], ["patch", "--batch", "--dry-run", "src", "checked"]))
+        for argv, status, message, fields, expected in samples:
+            with self.subTest(argv=argv, msg=message):
+                if not shutil.which(argv[0], path=self.env["PATH"]):
+                    continue
+                self.assertIsNone(self.diagnose(argv, status, message, scoped=True)["manual_action"])
+                self.diagnose(argv, status, message, fields, reject=True)
+                report = self.diagnose(argv, status, message, fields, scoped=True)
+                self.assertEqual(report["manual_action"]["argv"], expected)
+                for bad in ("../outside", "alias", "old", "--force"):
+                    invalid = [fields[0].split("=")[0] + "=" + bad, *fields[1:]]
+                    self.diagnose(argv, status, message, invalid, scoped=True, reject=True)
+        self.assertFalse((self.root / "copy").exists())
+        self.assertEqual((self.root / "old").read_bytes(), b"preserve")
+        self.assertEqual((self.root / "src").read_bytes(), b"contents")
+
+    def test_restricted_review(self):
+        for argv, status, msg, field, expected in [
+            (["awk", "BEGIN { col=-2; print $col }"], 2,
+             'awk: run time error: negative field index $-2\n\tFILENAME="" FNR=0 NR=0',
+             "field=3", ["awk", "BEGIN { col=3; print $col }"]),
+            (["awk", "BEGIN { print mystery(81) }"], 2, "awk: line 2: function mystery never defined",
+             "builtin=sqrt", ["awk", "BEGIN { print sqrt(81) }"]),
+            (["make", "unknown"], 2, "make: *** No rule to make target 'unknown'.  Stop.",
+             "reviewed-target=docs", ["make", "docs"]),
+            (["gzip", "-k", "src"], 2, "gzip: src.gz already exists;\tnot overwritten",
+             "stream=stdout", ["gzip", "-c", "src"]),
+            (["bzip2", "-k", "src"], 1, "bzip2: Output file src.bz2 already exists.",
+             "stream=stdout", ["bzip2", "-c", "src"]),
+        ]:
+            with self.subTest(argv=argv):
+                if not shutil.which(argv[0], path=self.env["PATH"]):
+                    continue
+                self.assertIsNone(self.diagnose(argv, status, msg)["manual_action"])
+                report = self.diagnose(argv, status, msg, [field])
+                self.assertEqual(report["manual_action"]["argv"], expected)
+                for bad in ("system", "-f", ";id", "0" if argv[0] == "awk" else "--force"):
+                    if bad == "system" and argv[0] == "make":
+                        continue
+                    self.diagnose(argv, status, msg, [field.split("=")[0] + "=" + bad], reject=True)
+
+    @unittest.skipUnless(shutil.which("curl", path=os.defpath), "requires system curl")
+    def test_local_routes_preserve_host_and_flags(self):
+        base = ["curl", "--noproxy", "*"]
+        origin = "http://127.0.0.1:"
+        for flags, suffix, code, msg, choice, fixed in [
+            ([], "99999", 3, "curl: (3) URL rejected: Port number was not a decimal number between 0 and 65535",
+             "port=4000", "4000"),
+            (["--connect-timeout", "2"], "1234/name", 7,
+             "curl: (7) Failed to connect to 127.0.0.1 port 1234 after 1 ms: Could not connect to server",
+             "port=8080", "8080/name"),
+            (["--fail"], "4321/old", 22, "curl: (22) The requested URL returned error: 404",
+             "route=/public/page", "4321/public/page"),
+        ]:
+            argv = [*base, *flags, origin + suffix]
+            report = self.diagnose(argv, code, msg, [choice])
+            self.assertEqual(report["manual_action"]["argv"], [*base, *flags, origin + fixed])
+            for field in ["port=0", "port=65536", "route=//other", "route=/../secret", "route=/a?key=x"]:
+                self.diagnose(argv, code, msg, [field], reject=True)
+            self.diagnose([*base, "-L", *flags, origin + suffix], code, msg, [choice], reject=True)
+
+    def test_reject_unsafe_shapes(self):
+        cases = [
+            (["dd", "if=src", "of=old", "bs=bad", "conv=notrunc"], 1, "dd: invalid number: 'bad'",
+             ["new-output=ok", "bytes=2"]),
+            (["awk", "BEGIN { print missing(8); system(cmd) }"], 2,
+             "awk: line 2: function missing never defined", ["builtin=int"]),
+            (["openssl", "verify", "-CAfile", "ca", "leaf"], 1,
+             "Error loading file ca\nAA22:error:01:x509 certificate routines:read:no certificate found:source:3:",
+             ["approved-ca=leaf"]),
+        ]
+        (self.root / "leaf").write_bytes(b"cert")
+        for argv, status, text, choices in cases:
+            self.diagnose(argv, status, text, choices, scoped=True, reject=True)

@@ -71,7 +71,12 @@ fn calendar(value: &str) -> bool {
     year > 0 && (1..=last).contains(&day)
 }
 
-fn build(plan: &Recovery, original: &[String], values: &[&str], root: Option<&std::path::Path>) -> Option<Edit> {
+fn build(
+    plan: &Recovery,
+    original: &[String],
+    values: &[&str],
+    root: Option<&std::path::Path>,
+) -> Option<Edit> {
     let mut argv = original.to_vec();
     let value = *values.first()?;
     let effect = match plan.issue {
