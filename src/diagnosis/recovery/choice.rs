@@ -42,7 +42,10 @@ fn decimal(value: &str) -> Option<u32> {
 }
 
 fn mib(flag: &str) -> Option<u32> {
-    decimal(flag.strip_prefix("--memlimit-decompress=")?.strip_suffix("MiB")?)
+    decimal(
+        flag.strip_prefix("--memlimit-decompress=")?
+            .strip_suffix("MiB")?,
+    )
 }
 
 fn calendar(value: &str) -> bool {

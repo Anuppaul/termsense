@@ -179,6 +179,8 @@ For a failed input path, `termsense run --observe-root /absolute/project -- PROG
 
 The structured report includes an `investigation` graph when a deeper diagnosis is needed and a `manual_action` when the evidence supports one. Local checks stop when the observation budget or deadline is reached. Network and service checks outside the filesystem grant are listed for manual verification.
 
+When a correction needs your input, look for `repair_reasoning.recovery.repair_input_keys`. For example, if the intended search depth is two, repeat the same saved diagnosis with `--repair-input depth=2`. Use only non-secret values. [Supported choices and examples](docs/COMPATIBILITY.md#supplying-a-missing-choice)
+
 For explicit public documentation research, export the token from `termsense research-policy webpage-session https://HOST` as `TERMSENSE_RESEARCH_WEBPAGE_SESSION`, then use `termsense command-knowledge PROGRAM --official` or `termsense dynamic-diagnose --official --status CODE -- PROGRAM ARGS` with the captured stderr on stdin. Use the verified documentation origin in the local knowledge report. The grant covers only that HTTPS origin. The usual offline switch and policy revocation also cover these requests. Official discovery defaults to a two-second budget. Set `TERMSENSE_WEBPAGE_TIMEOUT_MS` from 250 to 5000 to change that budget.
 
 ## Add live evidence to automatic diagnosis

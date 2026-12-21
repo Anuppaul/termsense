@@ -24,7 +24,9 @@ fn timestamp_records(mut bytes: &[u8]) -> Option<()> {
         let (key, value) = std::str::from_utf8(record).ok()?.split_once('=')?;
         if !matches!(key, "mtime" | "atime" | "ctime")
             || value.is_empty()
-            || !value.bytes().all(|b| b.is_ascii_digit() || b".-".contains(&b))
+            || !value
+                .bytes()
+                .all(|b| b.is_ascii_digit() || b".-".contains(&b))
         {
             return None;
         }
@@ -46,7 +48,13 @@ fn only_member(mut bytes: &[u8]) -> Option<&str> {
         let sum: usize = header
             .iter()
             .enumerate()
-            .map(|(i, &b)| if (148..156).contains(&i) { 32 } else { b as usize })
+            .map(|(i, &b)| {
+                if (148..156).contains(&i) {
+                    32
+                } else {
+                    b as usize
+                }
+            })
             .sum();
         if octal(&header[148..156])? != sum {
             return None;

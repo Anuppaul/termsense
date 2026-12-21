@@ -107,3 +107,30 @@ A plan can accompany an abstention. Only `decision.recommend.argv` and a matchin
 | Certificate, manifest and endpoint failures | Obtain trust material and service addresses from their configured sources. TermSense does not select a trust anchor or probe hosts. |
 
 Scoped checks use relative operands within the authorized root and reject symlink traversal. Archive checks inspect bounded headers without extracting content. For two compressed siblings smaller than 512 bytes, the longer stream may be offered for an integrity test only when it starts with every byte of the shorter stream. A shared extension, similar name or identical header alone is insufficient. Single-member suggestions for ZIP are limited to a small, simple directory layout. Info-ZIP status 9 can accompany empty stderr, so the report leaves the cause open unless a local observation distinguishes a missing file from an invalid archive. The original exit status and standard output remain unchanged.
+
+### Supplying a missing choice
+
+When a diagnosis depends on your intent, check `repair_reasoning.recovery.repair_input_keys`. For a supported failure, repeat the saved diagnosis with one `--repair-input KEY=VALUE` per listed key. Keep the original command, status and stderr unchanged.
+
+```sh
+printf '%s\n' "date: invalid date '2030-15-09'" |
+  termsense dynamic-diagnose --status 1 --repair-input date=2030-09-15 -- date -d 2030-15-09
+```
+
+In this example the operator confirmed September 15. The report marks `operator_supplied` as true and proposes `date -d 2030-09-15` for manual review. Omitting the choice leaves the date unresolved. The command does not run. An unsupported key, a duplicate, a missing field or a value that fails validation returns an error. These fields are offline only and cannot be combined with `--official`.
+
+| Recognized situation | Input | Constraints |
+| --- | --- | --- |
+| Invalid find depth or type | `depth=2` or `type=f` | Nonnegative decimal depth or one of `b c d f l p s` |
+| Invalid diff context | `context=3` | Nonnegative number of lines |
+| Empty tr replacement | `replacement=XY` | Same length as the simple source set |
+| Missing stat format and path | `field=size` and `file=records.csv` | Choose size, name, mode or type. Supply both keys separately. |
+| Invalid calendar date | `date=2028-02-29` | Valid YYYY-MM-DD including leap-year checks |
+| Unmatched TAR or ZIP member | `member=docs/notes.txt` | Read-only listing or test, with no automatic member choice already present |
+| XZ decoder ceiling | `memory-mib=32` | Explicitly higher than the original MiB limit. Check available memory before use. |
+| Unbound jq string variable | `string=demo` | Single variable filter and a public value consisting of letters, digits or underscores |
+| Unreadable X.509 input | `certificate=public.pem` | Parsing only. Trust configuration and CA verification cannot be changed. |
+
+Each value is limited to 128 ASCII bytes. Supply simple relative paths with no hidden or traversal components. Never put secrets in a field. They appear in command history and can be included in the report. Supplied paths are choices for review and do not grant permission to read files.
+
+With an explicit observation root, a failed `tar -tf` member listing can identify the sole regular member of a complete uncompressed USTAR file smaller than 16 KiB. Inspection reads a bounded copy and checks the header checksum, size, member type and end markers. Only timestamp metadata is allowed in an optional PAX header. No member content is emitted or extracted. Multiple entries, path overrides, unsafe names, unsupported layouts and incomplete input do not produce an inferred member name.
