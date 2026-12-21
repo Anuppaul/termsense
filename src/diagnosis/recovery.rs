@@ -1,8 +1,12 @@
 //! Evidence-bound recovery for argument, archive and environment failures.
 //! Keep a human decision explicit when stderr cannot determine an operand.
 mod archives;
+mod choice;
 mod commands;
 mod inputs;
+mod tar;
+
+pub(super) use choice::supply;
 
 use super::dynamic_knowledge::CommandKnowledge;
 use super::dynamic_reason::{
@@ -20,6 +24,8 @@ use std::path::Path;
 pub(super) struct Recovery {
     pub(super) issue: &'static str,
     pub(super) required_input: &'static str,
+    pub(super) repair_input_keys: &'static [&'static str],
+    operator_supplied: bool,
     instruction: &'static str,
     verification: &'static str,
     #[serde(skip)]
@@ -49,6 +55,8 @@ impl Recovery {
             issue,
             category,
             required_input,
+            repair_input_keys: &[],
+            operator_supplied: false,
             instruction,
             verification,
             detail: None,
@@ -174,9 +182,10 @@ pub(super) fn recognize(
         return None;
     }
     let text = stderr.strip_suffix('\n').unwrap_or(stderr);
-    let finding = commands::recognize(context, text)
+    let mut finding = commands::recognize(context, text)
         .or_else(|| archives::recognize(context, text, root))
         .or_else(|| inputs::recognize(context, text, root))?;
+    finding.repair_input_keys = choice::keys(&finding, &context.argv);
     context.category = finding.category;
     context.hypothesis = Some(finding.instruction.into());
     context
@@ -213,7 +222,11 @@ pub(super) fn apply(
     }
     report.post_repair_verification = Some(finding.verification);
     if let Some(edit) = finding.edit.take() {
-        let mut source = "original arguments and native diagnostic";
+        let mut source = if finding.operator_supplied {
+            "original arguments, native diagnostic and operator-supplied repair input"
+        } else {
+            "original arguments and native diagnostic"
+        };
         if let Some(kind) = edit.observation {
             if !report.safety.observation_authorized {
                 return;

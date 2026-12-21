@@ -65,6 +65,9 @@ enum Command {
         /// Inspect package-verified documentation using an active webpage-session grant.
         #[arg(long)]
         official: bool,
+        /// Supply one non-secret recovery choice per field. Never runs a repair.
+        #[arg(long, value_name = "KEY=VALUE", conflicts_with = "official")]
+        repair_input: Vec<String>,
         #[arg(required = true, last = true)]
         command: Vec<OsString>,
     },
@@ -584,6 +587,7 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             status,
             official,
             observe_root,
+            repair_input,
             command,
         } => {
             let observe_root = absolute_observation_root(observe_root.as_deref())?;
@@ -592,6 +596,7 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                 &command,
                 official,
                 observe_root,
+                &repair_input,
             )?;
             println!(
                 "{}",

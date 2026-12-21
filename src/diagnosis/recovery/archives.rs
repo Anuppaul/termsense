@@ -161,6 +161,21 @@ fn member(context: &ErrorContext, root: Option<&Path>, name: &str, requested: &s
         "List the archive first. Use tar -tf or unzip -Z1 with the archive path and compare full member names before selecting one.",
         "Check that the read-only listing or test selects the intended member without a missing-name warning.",
     );
+    if context.executable == "tar" {
+        if let Some(found) = root
+            .and_then(|dir| super::tar::candidate(dir, name))
+            .filter(|s| s != requested)
+        {
+            return plan
+                .replace(
+                    &context.argv,
+                    2,
+                    &found,
+                    "List the sole regular TAR member only if intended. No data is extracted.",
+                )
+                .observed(RepairSourceKind::ScopedFileHeader);
+        }
+    }
     if context.executable == "unzip" {
         if let Some((bytes, len)) = root
             .and_then(|dir| ScopedPath::open(dir, Path::new(name)).ok())

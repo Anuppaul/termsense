@@ -295,6 +295,12 @@ impl ScopedPath {
         self.read_prefix::<512>(true)
     }
 
+    pub(in crate::diagnosis) fn read_small_tar(
+        &self,
+    ) -> Result<([u8; 16384], usize), ObservationError> {
+        self.read_prefix::<16384>(true)
+    }
+
     pub(in crate::diagnosis) fn read_project_metadata(&self) -> Result<String, ObservationError> {
         let (bytes, length) = self.read_prefix::<16384>(true)?;
         String::from_utf8(bytes[..length].to_vec()).map_err(|_| ObservationError::Unavailable)

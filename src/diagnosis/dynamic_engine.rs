@@ -591,6 +591,7 @@ pub fn inspect_failure(
     command: &[OsString],
     official: bool,
     observation_root: Option<&std::path::Path>,
+    repair_input: &[String],
 ) -> Result<serde_json::Value, String> {
     use std::io::Read;
     let (executable, arguments) = command.split_first().ok_or("executable is required")?;
@@ -622,8 +623,9 @@ pub fn inspect_failure(
             .and_then(|knowledge| knowledge.version.as_deref()),
         installed_environment().as_deref(),
     );
-    let recovery =
+    let mut recovery =
         super::recovery::recognize(&mut context, &stderr, knowledge.as_ref(), observation_root);
+    super::recovery::supply(&context, recovery.as_mut(), repair_input)?;
     let web = if official
         && !matches!(
             context.category,
@@ -674,6 +676,9 @@ pub fn inspect_failure(
         plan.as_mut(),
     );
     super::recovery::apply(recovery, &mut decision, plan.as_mut());
+    if !repair_input.is_empty() && !matches!(decision, SolutionDecision::Recommend(_)) {
+        return Err("The proposed edit could not be supported by the evidence".into());
+    }
     if matches!(decision, SolutionDecision::Recommend(_)) {
         context.missing_evidence.clear();
     }
@@ -853,6 +858,12 @@ fn render_repair_plan(
     }
     if let Some(recovery) = &plan.recovery {
         terminal_capture::line(&format!("  Confirm first: {}", recovery.required_input));
+        if !recovery.repair_input_keys.is_empty() {
+            let fields = recovery.repair_input_keys.join(", ");
+            terminal_capture::line(&format!(
+                "  For saved stderr, use dynamic-diagnose with --repair-input KEY=VALUE for {fields}."
+            ));
+        }
     }
     for check in &plan.required_diagnostic_checks {
         if has_conditional_solution && check.instruction == GENERIC_NATIVE_CHECK {
