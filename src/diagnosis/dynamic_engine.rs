@@ -857,6 +857,12 @@ fn render_repair_plan(
         terminal_capture::line(&format!("  Observed after failure: {summary}"));
     }
     if let Some(recovery) = &plan.recovery {
+        if let Some(path) = &recovery.occupied_output {
+            terminal_capture::line(&format!(
+                "  Observed after failure: {} is already a regular file. Keep it intact.",
+                display(path)
+            ));
+        }
         terminal_capture::line(&format!("  Confirm first: {}", recovery.required_input));
         if !recovery.repair_input_keys.is_empty() {
             let fields = recovery.repair_input_keys.join(", ");

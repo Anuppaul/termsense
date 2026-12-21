@@ -959,6 +959,25 @@ fn unnamed_missing_input<'a>(
     missing
 }
 
+// A check is useful even when the evidence cannot support a command edit.
+// More specific observations and recovery plans can replace these checks.
+fn verification(context: &ErrorContext) -> Option<&'static str> {
+    use dynamic_reason::NativeFinding;
+    match context.native_guidance.map(|guide| guide.id) {
+        Some("sort.disorder") => return Some("Repeat the order check with the same keys and locale. Confirm the row count and the order at the reported boundary."),
+        Some("jq.module_missing") => return Some("Resolve the intended module with the original search paths and check a known input against the expected output."),
+        Some("jq.index_type") => return Some("Test representative values of each expected JSON type and confirm the filter returns the intended field."),
+        _ => {}
+    }
+    match (context.executable.as_str(), context.category, context.native_finding) {
+        ("cat", ErrorCategory::PermissionDenied, _) => Some("Check read access as the original account and confirm no broader access was granted. Avoid printing sensitive contents."),
+        ("python3", ErrorCategory::DependencyUnavailable, _) => Some("Check the module origin in the selected environment and confirm the project loads the intended dependency."),
+        (_, ErrorCategory::MissingEnvironment, Some(NativeFinding::EnvironmentKey)) => Some("Check that the variable is present in the original launch environment without logging its value. Confirm the application passes the failing step."),
+        (_, ErrorCategory::DependencyUnavailable, Some(NativeFinding::CompilerHeader)) => Some("Repeat the syntax check with the same include paths. Verify the compiler resolved the intended header and version."),
+        _ => None,
+    }
+}
+
 pub(super) fn assess(
     context: &ErrorContext,
     stderr: &str,
@@ -1059,7 +1078,7 @@ pub(super) fn assess(
         }],
         manual_repair: None,
         expected_outcome: None,
-        post_repair_verification: None,
+        post_repair_verification: verification(context),
         supporting_sources: Vec::new(),
         safety: SafetyAssessment {
             repair_executed: false,

@@ -99,6 +99,34 @@ fn regular(root: &Path, path: &str) -> Option<()> {
     (meta.is_file() && meta.nlink() == 1 && file.effective_access(libc::R_OK).ok()?).then_some(())
 }
 
+// A native conflict alone cannot distinguish a file from a directory or
+// symlink. Attribute it to the output operand only for two regular files.
+pub(super) fn occupied(ctx: &super::ErrorContext, issue: &str, root: &Path) -> Option<String> {
+    let args = ctx.argv.as_slice();
+    let (input, output) = match (issue, args) {
+        ("archive.output_exists", [_, src]) => {
+            let suffix = match ctx.executable.as_str() {
+                "gzip" => "gz",
+                "bzip2" => "bz2",
+                _ => return None,
+            };
+            (src.as_str(), format!("{src}.{suffix}"))
+        }
+        ("dd.output_exists", _) => {
+            let (src, dest, _) = copy(args)?;
+            (src, dest.to_owned())
+        }
+        ("ln.destination", [src, dest]) => (src.as_str(), dest.clone()),
+        _ => return None,
+    };
+    if input == output {
+        return None;
+    }
+    regular(root, input)?;
+    regular(root, &output)?;
+    Some(output)
+}
+
 fn unused(root: &Path, name: &str) -> Option<()> {
     if !operand(name) {
         return None;

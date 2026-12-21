@@ -161,3 +161,42 @@ class ReviewedRecovery(unittest.TestCase):
         (self.root / "data").unlink()
         (self.root / "data").symlink_to("delta")
         self.assertFalse(self.diagnose(argv, 1, "", scoped=True)["repair_reasoning"].get("recovery"))
+
+    def test_occupied_output_requires_scoped_regular_files(self):
+        (self.root / "src").write_text("input")
+        dest = self.root / "existing"
+        dest.write_text("previous")
+        for argv, msg in [
+            (["ln", "src", "existing"], "ln: failed to create hard link 'existing': File exists"),
+            (["dd", "if=src", "of=existing", "conv=excl"], "dd: failed to open 'existing': File exists"),
+        ]:
+            unscoped = self.diagnose(argv, 1, msg)["repair_reasoning"]
+            self.assertEqual(unscoped["category"], "resource_conflict")
+            self.assertNotIn("occupied_output", unscoped["recovery"])
+            scoped = self.diagnose(argv, 1, msg, scoped=True)["repair_reasoning"]
+            self.assertEqual(scoped["observed_failure"]["category"], "resource_conflict")
+            self.assertEqual(scoped["category"], "invalid_input")
+            self.assertEqual(scoped["recovery"]["occupied_output"], "existing")
+            self.assertEqual(scoped["required_diagnostic_checks"][0]["resource"], "existing")
+        self.assertEqual(dest.read_text(), "previous")
+        dest.unlink()
+        for state in ("missing", "symlink", "directory"):
+            if state == "symlink":
+                dest.symlink_to("src")
+            if state == "directory":
+                dest.unlink()
+                dest.mkdir()
+            report = self.diagnose(argv, 1, msg, scoped=True)["repair_reasoning"]
+            self.assertNotIn("occupied_output", report["recovery"])
+            self.assertEqual(report["category"], "resource_conflict")
+
+    def test_verification_without_a_repair(self):
+        for argv, status, msg in [
+            (["sort", "-c", "list"], 1, "sort: list:2: disorder: first"),
+            (["cat", "protected"], 1, "cat: protected: Permission denied"),
+            (["jq", ".key", "input"], 5, 'jq: error (at input:0): Cannot index number with string "key"'),
+        ]:
+            if shutil.which(argv[0], path=self.env["PATH"]):
+                report = self.diagnose(argv, status, msg)
+                self.assertIsNone(report["manual_action"])
+                self.assertTrue(report["repair_reasoning"]["post_repair_verification"])

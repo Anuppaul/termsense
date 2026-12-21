@@ -31,6 +31,8 @@ pub(super) struct Recovery {
     pub(super) repair_input_requires_scope: bool,
     operator_supplied: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) occupied_output: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     required_mib: Option<u32>,
     instruction: &'static str,
     verification: &'static str,
@@ -64,6 +66,7 @@ impl Recovery {
             repair_input_keys: &[],
             repair_input_requires_scope: false,
             operator_supplied: false,
+            occupied_output: None,
             required_mib: None,
             instruction,
             verification,
@@ -217,6 +220,7 @@ pub(super) fn recognize(
                 | "reviewed-patch"
         )
     });
+    finding.occupied_output = root.and_then(|dir| review::occupied(context, finding.issue, dir));
     context.category = finding.category;
     context.hypothesis = Some(finding.instruction.into());
     context
@@ -246,6 +250,18 @@ pub(super) fn apply(
     }
     if let Some(detail) = finding.detail {
         report.category = ReportCategory::Detail(detail);
+    }
+    // Keep the original resource conflict in observed_failure. Identify the
+    // incompatible destination in the repair plan only with current evidence.
+    if let Some(path) = &finding.occupied_output {
+        if !report.safety.observation_authorized {
+            return;
+        }
+        report.category = ReportCategory::General(ErrorCategory::InvalidInput);
+        repair_local::local_evidence(report, RepairSourceKind::ScopedFilesystemMetadata, path);
+        if let Some(check) = report.required_diagnostic_checks.first_mut() {
+            check.resource = Some(path.clone());
+        }
     }
     if let Some(check) = report.required_diagnostic_checks.first_mut() {
         check.kind = CheckKind::NativeDiagnostic;
