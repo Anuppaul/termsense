@@ -16,7 +16,9 @@ fn directory(issue: &'static str) -> Recovery {
 }
 
 fn patch(root: &Path, src: &str, diff: &str) -> Option<Recovery> {
-    if !operand(src) || !operand(diff) || src == diff { return None; }
+    if !operand(src) || !operand(diff) || src == diff {
+        return None;
+    }
     let input = ScopedPath::open(root, Path::new(src)).ok()?;
     let changes = ScopedPath::open(root, Path::new(diff)).ok()?;
     if !changes.metadata().ok()?.is_file() || !changes.effective_access(libc::R_OK).ok()? {

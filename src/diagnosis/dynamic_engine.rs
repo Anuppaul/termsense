@@ -860,7 +860,11 @@ fn render_repair_plan(
         terminal_capture::line(&format!("  Confirm first: {}", recovery.required_input));
         if !recovery.repair_input_keys.is_empty() {
             let fields = recovery.repair_input_keys.join(", ");
-            let scope = if recovery.repair_input_requires_scope { " --observe-root DIR" } else { "" };
+            let scope = if recovery.repair_input_requires_scope {
+                " --observe-root DIR"
+            } else {
+                ""
+            };
             terminal_capture::line(&format!(
                 "  For saved stderr, use dynamic-diagnose{scope} with --repair-input KEY=VALUE for {fields}."
             ));
@@ -1126,7 +1130,8 @@ pub(super) fn render(
         context.category,
         ErrorCategory::Success | ErrorCategory::ExpectedNonMatch
     ) || (context.category == ErrorCategory::Unknown
-        && ((stderr.is_empty() && !matches!(executable, "unzip" | "patch")) || (status >= 128 && !(status == 255 && executable == "perl"))))
+        && ((stderr.is_empty() && !matches!(executable, "unzip" | "patch"))
+            || (status >= 128 && !(status == 255 && executable == "perl"))))
     {
         return false;
     }

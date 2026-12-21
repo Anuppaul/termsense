@@ -324,8 +324,12 @@ pub(super) fn refine(
         }
     }
     match change.id {
-        "stat.trailing_slash" => report.category = super::repair_local::ReportCategory::Detail("invalid_input"),
-        "xz.format" => report.category = super::repair_local::ReportCategory::Detail("invalid_format"),
+        "stat.trailing_slash" => {
+            report.category = super::repair_local::ReportCategory::Detail("invalid_input")
+        }
+        "xz.format" => {
+            report.category = super::repair_local::ReportCategory::Detail("invalid_format")
+        }
         _ => {}
     }
     report.expected_outcome = Some(expected);

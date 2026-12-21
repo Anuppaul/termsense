@@ -5,9 +5,9 @@ mod choice;
 mod commands;
 mod inputs;
 mod paths;
-mod tools;
 mod review;
 mod tar;
+mod tools;
 
 pub(super) use choice::supply;
 
@@ -133,7 +133,10 @@ fn system_command(context: &ErrorContext, known: &CommandKnowledge) -> bool {
         return false;
     };
     name == program
-        || (program == "python3" && name.strip_prefix("python3.").is_some_and(|v| !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit())))
+        || (program == "python3"
+            && name
+                .strip_prefix("python3.")
+                .is_some_and(|v| !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit())))
         || (program == "awk" && matches!(name, "mawk" | "gawk"))
         || (program == "cc"
             && (matches!(name, "gcc" | "clang")
@@ -146,7 +149,11 @@ pub(super) fn supported(program: &str) -> bool {
     matches!(
         program,
         "cat"
-            | "python3" | "perl" | "diff" | "find" | "stat"
+            | "python3"
+            | "perl"
+            | "diff"
+            | "find"
+            | "stat"
             | "tr"
             | "awk"
             | "gzip"
@@ -174,7 +181,8 @@ pub(super) fn recognize(
     root: Option<&Path>,
 ) -> Option<Recovery> {
     if !system_command(context, known?)
-        || !((1..=125).contains(&context.status) || (context.status == 255 && context.executable == "perl"))
+        || !((1..=125).contains(&context.status)
+            || (context.status == 255 && context.executable == "perl"))
         || context.argv.len() > 12
         || context.argv.iter().any(|arg| {
             arg.len() > 256 || !arg.is_ascii() || arg.bytes().any(|b| b.is_ascii_control())
@@ -198,8 +206,17 @@ pub(super) fn recognize(
         .or_else(|| paths::recognize(context, text, root))
         .or_else(|| tools::recognize(context, text))?;
     finding.repair_input_keys = choice::keys(&finding, &context.argv);
-    finding.repair_input_requires_scope = finding.repair_input_keys.iter().any(|key| matches!(*key,
-        "new-output" | "new-link" | "new-directory" | "approved-ca" | "trusted-manifest" | "reviewed-patch"));
+    finding.repair_input_requires_scope = finding.repair_input_keys.iter().any(|key| {
+        matches!(
+            *key,
+            "new-output"
+                | "new-link"
+                | "new-directory"
+                | "approved-ca"
+                | "trusted-manifest"
+                | "reviewed-patch"
+        )
+    });
     context.category = finding.category;
     context.hypothesis = Some(finding.instruction.into());
     context
@@ -237,7 +254,11 @@ pub(super) fn apply(
     report.post_repair_verification = Some(finding.verification);
     if let Some(edit) = finding.edit.take() {
         let mut source = if finding.operator_supplied && finding.repair_input_requires_scope {
-            repair_local::local_evidence(report, RepairSourceKind::ScopedFilesystemMetadata, "operator-selected paths");
+            repair_local::local_evidence(
+                report,
+                RepairSourceKind::ScopedFilesystemMetadata,
+                "operator-selected paths",
+            );
             "original arguments, diagnostic, operator input and scoped path metadata"
         } else if finding.operator_supplied {
             "original arguments, native diagnostic and operator-supplied repair input"

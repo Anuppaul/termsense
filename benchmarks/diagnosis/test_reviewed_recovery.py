@@ -108,3 +108,56 @@ class ReviewedRecovery(unittest.TestCase):
         (self.root / "leaf").write_bytes(b"cert")
         for argv, status, text, choices in cases:
             self.diagnose(argv, status, text, choices, scoped=True, reject=True)
+
+    def test_path_roles(self):
+        samples = [
+            (["dd", "if=read", "of=dest/out"], 1, "dd: failed to open 'read': No such file or directory", "missing_file"),
+            (["dd", "if=read", "of=dest/out"], 1, "dd: failed to open 'dest/out': No such file or directory", "missing_directory"),
+            (["ln", "doc", "out/link"], 1, "ln: failed to create hard link 'out/link' => 'doc': No such file or directory", "missing_directory"),
+            (["sha256sum", "-c", "manifest"], 1, "sha256sum: data: No such file or directory\nsha256sum: WARNING: 1 listed file could not be read", "missing_file"),
+            (["sha256sum", "-c", "manifest"], 1, "sha256sum: WARNING: 1 computed checksum did NOT match", "invalid_input"),
+            (["date", "-r", "example"], 1, "date: example: No such file or directory", "missing_file"),
+            (["stat", "-L", "file"], 1, "stat: cannot stat 'file': No such file or directory", "missing_file"),
+        ]
+        for args, code, msg, detail in samples:
+            with self.subTest(args=args, msg=msg):
+                self.assert_detail(args, code, msg, detail)
+
+    def assert_detail(self, args, code, text, category):
+        report = self.diagnose(args, code, text)
+        self.assertIsNone(report["manual_action"])
+        self.assertEqual(report["repair_reasoning"]["category"], category)
+        self.assertTrue(report["repair_reasoning"]["post_repair_verification"])
+        for status, msg in ((0, text), (130, text), (code, text + "\nadditional error")):
+            report = self.diagnose(args, status, msg)
+            self.assertFalse((report["repair_reasoning"] or {}).get("recovery"))
+
+    def test_native_parsers_and_projects(self):
+        samples = [
+            (["make", "docs"], 2, "make: *** No rule to make target 'manual.txt', needed by 'docs'.  Stop.", "dependency_unavailable"),
+            (["make", "docs"], 2, "Makefile:9: *** missing separator.  Stop.", "configuration_invalid"),
+            (["make", "docs"], 2, "make: *** [Makefile:9: docs] Error 42", "ambiguous"),
+            (["perl", "-c", "sample.pl"], 255, "Can't find string terminator \"'\" anywhere before EOF at sample.pl line 4.", "invalid_format"),
+            (["perl", "sample.pl"], 255, "Perl v9.2.0 required--this is only v5.40.0, stopped at sample.pl line 2.\nBEGIN failed--compilation aborted at sample.pl line 2.", "version_incompatible"),
+            (["python3", "-m", "json.tool", "data"], 1, "Expecting value: line 2 column 1 (char 8)", "invalid_format"),
+            (["jq", ".", "file"], 5, "jq: parse error: Invalid literal at line 2, column 9", "invalid_format"),
+            (["cc", "source.c", "-lwidget", "-o", "demo"], 1, "ld: cannot find -lwidget: No such file or directory\ncollect2: error: ld returned 1 exit status", "dependency_unavailable"),
+        ]
+        for args, code, text, category in samples:
+            with self.subTest(argv=args):
+                if shutil.which(args[0], path=self.env["PATH"]):
+                    self.assert_detail(args, code, text, category)
+
+    @unittest.skipUnless(shutil.which("patch", path=os.defpath), "requires system patch")
+    def test_dry_run_with_silent_stderr_needs_local_evidence(self):
+        argv = ["patch", "--batch", "--dry-run", "data", "delta"]
+        (self.root / "delta").write_text("--- data\n+++ data\n@@ -1 +1 @@\n-x\n+y\n")
+        self.assertFalse(self.diagnose(argv, 1, "")["repair_reasoning"].get("recovery"))
+        for category in ["missing_file", "invalid_input"]:
+            report = self.diagnose(argv, 1, "", scoped=True)
+            self.assertEqual(report["repair_reasoning"]["category"], category)
+            self.assertIsNone(report["manual_action"])
+            (self.root / "data").write_text("unchanged\n")
+        (self.root / "data").unlink()
+        (self.root / "data").symlink_to("delta")
+        self.assertFalse(self.diagnose(argv, 1, "", scoped=True)["repair_reasoning"].get("recovery"))

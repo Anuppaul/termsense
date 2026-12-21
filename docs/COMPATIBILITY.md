@@ -129,8 +129,25 @@ In this example the operator confirmed September 15. The report marks `operator_
 | Unmatched TAR or ZIP member | `member=docs/notes.txt` | Read-only listing or test, with no automatic member choice already present |
 | XZ decoder ceiling | `memory-mib=32` | Higher than the original MiB limit and at least the reported requirement. Check available memory before use. |
 | Unbound jq string variable | `string=demo` | Single variable filter and a public value consisting of letters, digits or underscores |
-| Unreadable X.509 input | `certificate=public.pem` | Parsing only. Trust configuration and CA verification cannot be changed. |
+| Unreadable X.509 input | `certificate=public.pem` | This parses a public certificate without changing the trust store. |
+
+| AWK negative index or undefined numeric call | `field=2` or `builtin=sqrt` | Simple BEGIN programs with a variable index or a single unsigned integer literal. Allowed built-ins are int, sqrt, sin, cos and length. |
+| Existing gzip or bzip2 output | `stream=stdout` | Supply a binary-safe consumer yourself. No force option or shell redirection is added. |
+| Unknown Make target | `reviewed-target=docs` | Review the project first. Make can run arbitrary recipes. |
+| Local curl listener or HTTP 404 | `port=8080` or `route=/docs` | Simple IPv4 loopback URL with explicit port and proxy bypass. Retain the host, scheme and request flags. No probing. |
+| Occupied unzip destination | `new-directory=extracted` | Requires scope. Use a new directory with no overwrite. Inspect archive paths first. |
+| Malformed dd block size | `bytes=4096` and `new-output=copy` | Requires scope. Use 1 to 16777216 bytes and a separate unused destination. Add exclusive creation. |
+| Existing exclusive dd output or link destination | `new-output=copy` or `new-link=alias` | Requires scope. Keep exclusive creation or use ln -T without replacement. |
+| Unreadable CA bundle | `approved-ca=roots.pem` | Requires scope. Select an independently approved file distinct from the leaf. Never bypass chain verification. |
+| Invalid strict SHA-256 manifest | `trusted-manifest=checksums` | Requires scope. Authenticate the replacement and review all paths independently. Keep strict verification. |
+| Missing or malformed patch | `reviewed-patch=change.diff` | Requires scope. Review the patch yourself. Only a dry run can be proposed. |
+
+If `repair_input_requires_scope` is true, run the diagnosis from the original directory and pass `--observe-root` with an absolute directory you authorize. TermSense checks path metadata without following symlinks. It requires readable regular inputs with one hard link and, for new destinations, an unused name in a writable directory. These checks are a snapshot. Recheck before running any suggestion. Metadata does not establish trust or authenticate contents.
 
 Each value is limited to 128 ASCII bytes. Supply simple relative paths with no hidden or traversal components. Never put secrets in a field. They appear in command history and can be included in the report. Supplied paths are choices for review and do not grant permission to read files.
+
+### File and build diagnostics
+
+Dynamic reports distinguish source files, output parents, missing build prerequisites and malformed inputs. For example, a missing file listed inside a checksum manifest requires restoring the payload. A mismatched checksum requires an independent integrity check. Perl status 255 is recognized only for supported syntax and version diagnostics. A generic application exception or failed Make recipe gets checks without a guessed fix. A failed batch patch dry run can leave stderr empty. In that case TermSense needs scoped metadata for the original file and patch before it can narrow the failure. Inspect standard output for exact hunk details.
 
 With an explicit observation root, a failed `tar -tf` member listing can identify the sole regular member of a complete uncompressed USTAR file smaller than 16 KiB. Inspection reads a bounded copy and checks the header checksum, size, member type and end markers. Only timestamp metadata is allowed in an optional PAX header. No member content is emitted or extracted. Multiple entries, path overrides, unsafe names, unsupported layouts and incomplete input do not produce an inferred member name.
