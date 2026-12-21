@@ -75,11 +75,20 @@ fn local_claims(knowledge: &CommandKnowledge) -> Vec<OptionClaim> {
 
 fn resolve(
     context: &ErrorContext,
+    stderr: &str,
     knowledge: Option<&CommandKnowledge>,
     options: &[OptionClaim],
 ) -> SolutionDecision {
     if context.category != ErrorCategory::InvalidSubcommand {
-        return dynamic_reason::reason(context, options);
+        let decision = dynamic_reason::reason(context, options);
+        if let SolutionDecision::Abstain(dynamic_reason::Abstention::UnconfirmedParserRejection) =
+            decision
+        {
+            if let Some(repair) = super::native_repair::propose(context, stderr, knowledge) {
+                return SolutionDecision::Recommend(repair);
+            }
+        }
+        return decision;
     }
     let subcommands = knowledge
         .into_iter()
@@ -630,7 +639,7 @@ pub fn inspect_failure(
     } else {
         None
     };
-    let mut decision = resolve(&context, knowledge.as_ref(), &local);
+    let mut decision = resolve(&context, &stderr, knowledge.as_ref(), &local);
     let mut plan =
         super::repair_local::assess(&context, &stderr, knowledge.as_ref(), observation_root);
     let web_repair = web.as_ref().and_then(|web| {
@@ -655,7 +664,15 @@ pub fn inspect_failure(
             }
         }
     }
+    if web_repair.as_ref().is_some_and(authoritative_web_conflict) {
+        decision = SolutionDecision::Abstain(dynamic_reason::Abstention::Conflicting);
+    }
     if matches!(decision, SolutionDecision::Recommend(_)) {
+        if let (Some(guide), Some(report)) = (context.native_guidance, plan.as_mut()) {
+            report.post_repair_verification = super::native_repair::verification(guide.id);
+            report.abstention = None;
+            report.safety.original_command_effects_require_review = true;
+        }
         context.missing_evidence.clear();
     }
     let mut active = investigate_failure(
@@ -1100,6 +1117,15 @@ pub(super) fn render(
     };
     timing(timing_enabled, discovery_stage, discovery.elapsed());
     context.record_installed_environment(knowledge.version.clone(), installed_environment());
+    let mut claims = local_claims(&knowledge);
+    let mut decision = resolve(&context, stderr, Some(&knowledge), &claims);
+    // Preserve the existing unscoped guidance path for ambiguous arguments.
+    if context.native_guidance.is_some()
+        && observation_root.is_none()
+        && matches!(decision, SolutionDecision::Abstain(_))
+    {
+        return false;
+    }
     if super::repair_web::externally_managed(executable, arguments, status, stderr) {
         terminal_capture::line(
             "TermSense: pip refused to install into an externally managed Python environment.",
@@ -1109,8 +1135,6 @@ pub(super) fn render(
     }
     let mut plan =
         super::repair_local::assess(&context, stderr, Some(&knowledge), observation_root);
-    let mut claims = local_claims(&knowledge);
-    let mut decision = resolve(&context, Some(&knowledge), &claims);
     let active_start = Instant::now();
     let mut active = investigate_failure(
         &context,
@@ -1188,7 +1212,7 @@ pub(super) fn render(
                     ));
                 }
                 claims.extend(evidence.claims);
-                decision = resolve(&context, Some(&knowledge), &claims);
+                decision = resolve(&context, stderr, Some(&knowledge), &claims);
             }
         } else {
             if let Some(root) = knowledge.official_root.as_deref() {
@@ -1214,6 +1238,7 @@ pub(super) fn render(
         apply_web_conflict(plan, &web_repair);
     }
     if authoritative_web_conflict(&web_repair) {
+        decision = SolutionDecision::Abstain(dynamic_reason::Abstention::Conflicting);
         active.action = None;
     }
     if active.action.is_none()

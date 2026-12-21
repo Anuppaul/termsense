@@ -93,7 +93,7 @@ impl ManualAction {
             Action::UseVerifiedInterpreter { interpreter, .. } => format!("If this is the intended project environment, use {interpreter} as the interpreter and keep the original arguments."),
             Action::RemoveJsonTrailingComma { line, column } => format!("If this is the intended configuration, remove the trailing comma in {} at line {line}, byte column {column}.", self.target),
             Action::CorrectInvocation { replacement, .. } => format!(
-                "Replace the rejected argument to {} with the documented {replacement}.",
+                "Review the corrected invocation of {} using {replacement}.",
                 self.target,
             ),
         }
@@ -209,7 +209,11 @@ pub(super) fn from_command_repair(
             observation: repair.root_cause.clone(),
         }).chain(repair.sources.iter().map(|source| SupportingEvidence {
             source: source.location.clone(),
-            observation: "Compatible documentation for the argument accepted by the parser.".into(),
+            observation: if source.kind == dynamic_reason::EvidenceKind::NativeDiagnostic {
+                "The supplied arguments match the reported parser error.".into()
+            } else {
+                "Compatible documentation for the argument accepted by the parser.".into()
+            },
         })).collect(),
         expected_effect: repair.expected_outcome.clone(),
         possible_side_effects: &["The corrected invocation may proceed beyond argument parsing and perform the requested operation."],

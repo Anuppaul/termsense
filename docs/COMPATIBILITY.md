@@ -50,4 +50,25 @@ printf '%s\n' 'cut: invalid decreasing range' | termsense dynamic-diagnose --sta
 
 Look for `native_guidance` in the analysis or `context.native_guidance` in the dynamic report. Its `id`, `category`, `symptom` and `check` describe an observed problem and a manual next step. Clients should allow this optional field to be absent. The fallback accepts short ASCII messages with recognized trailers and withholds a match for conflicting output. Package-specific option corrections still require their own evidence.
 
+### Manual corrections and output checks
+
+For simple invocations of system `cut`, `sort`, `tr`, `grep` and `sed`, the native error and original arguments can support a manual edit without a packaged manual. Supported cases include reversed ranges, a single zero position, repeated separators, an incomplete character set, conflicting literal matchers and a missing substitution delimiter. Review the intended selection or transformation first. Complex scripts, in-place edits, extra options, ambiguous delimiters and unrecognized executables receive no such correction.
+
+Try `termsense run -- cut -b 5-2`. The original command fails. TermSense can suggest `cut -b 2-5` and keeps the original exit status. In `dynamic-diagnose`, `decision.recommend.argv` contains arguments only. The corresponding `manual_action.argv` includes the program. Neither is executed.
+
+After reviewing and trying a correction independently, compare a known sample with its output. This example assumes the input was `abcdef` followed by a newline.
+
+```sh
+termsense verify-outcome <<'JSON'
+{
+  "program": "cut",
+  "before": {"status": 1, "stderr": "cut: invalid decreasing range", "complete": true},
+  "after": {"status": 0, "stderr": "", "complete": true},
+  "output_check": {"expected_stdout": "bcde\n", "observed_stdout": "bcde\n"}
+}
+JSON
+```
+
+The optional `output_check` compares supplied UTF-8 strings exactly, including trailing newlines. Each value is limited to 64 KiB. The report includes `output_match` only for a recognized failure followed by a successful exit and complete observations. A mismatch produces `successful_exit_output_mismatch`. Matching output is evidence about that sample only. The command never reruns the program and `repair_verified` remains false.
+
 With an authorized `--observe-root`, an investigation can distinguish an absent final entry, a missing parent, and a path component that is a file. When the checks support a single cause, the repair report can include a more specific diagnostic instruction and a follow-up verification step. These observations describe the current state. TermSense does not create directories, change permissions or rerun the command.

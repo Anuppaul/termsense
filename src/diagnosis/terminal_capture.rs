@@ -610,6 +610,7 @@ fn render(
     if !advanced
         && executable.to_str().is_some_and(|executable| {
             (observation_root.is_some()
+                || super::native_diagnostic::detect(program, i32::from(status), text).is_some()
                 || super::repair_web::externally_managed(executable, arguments, status, text))
                 && super::dynamic_engine::render(
                     executable,

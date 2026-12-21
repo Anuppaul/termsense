@@ -29,6 +29,7 @@ pub mod memory;
 mod model_discovery;
 pub mod model_registry;
 mod native_diagnostic;
+mod native_repair;
 pub mod neural;
 pub mod neural_ood;
 pub mod package_context;
