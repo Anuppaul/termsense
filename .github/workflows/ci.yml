@@ -30,7 +30,7 @@ jobs:
       - name: Verify installed manual discovery on the release host
         run: |
           sudo apt-get update
-          bash scripts/prepare-runner-manuals.sh
+          RUNNER_ENVIRONMENT="${{ runner.environment }}" bash scripts/prepare-runner-manuals.sh
           cargo test --locked --bin termsense diagnosis::dynamic_knowledge::tests::
   build:
     runs-on: ubuntu-latest
