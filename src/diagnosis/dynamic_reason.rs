@@ -42,6 +42,7 @@ pub(super) enum NativeFinding {
     XmlSyntax,
     EnvironmentKey,
     CompilerHeader,
+    GitRepositoryMissing,
     NumericConfiguration,
     ChildExecutable,
     ExpectedDirectory,
@@ -59,7 +60,7 @@ pub(super) enum NativeFinding {
 impl NativeFinding {
     fn category(self) -> ErrorCategory {
         match self {
-            Self::EnvironmentKey => ErrorCategory::MissingEnvironment,
+            Self::EnvironmentKey | Self::GitRepositoryMissing => ErrorCategory::MissingEnvironment,
             Self::ChildExecutable
             | Self::CompilerHeader
             | Self::PackageMetadataNotFound
@@ -83,6 +84,7 @@ impl NativeFinding {
             Self::XmlSyntax => "The XML parser rejected the input structure at the reported location.",
             Self::EnvironmentKey => "The invoked Python process tried to read an environment key absent from its environment mapping.",
             Self::CompilerHeader => "The compiler could not resolve the named header in its include paths.",
+            Self::GitRepositoryMissing => "Git could not find a repository in the selected working directory or its parents.",
             Self::NumericConfiguration => "Git rejected a configuration value when converting it to a number.",
             Self::ChildExecutable => "The child shell could not find the executable specified in the invocation.",
             Self::ExpectedDirectory => "The native operation required a directory at the referenced operand.",
@@ -107,6 +109,7 @@ impl NativeFinding {
             Self::XmlSyntax => "Compare the opening and closing XML elements at the reported line and column against the intended structure.",
             Self::EnvironmentKey => "Check the project launch configuration for the reported variable name. Confirm the intended value with the project without sharing secrets.",
             Self::CompilerHeader => "Find the header in the project or dependency manifest, then compare its directory with the include paths for the original invocation.",
+            Self::GitRepositoryMissing => "Check the working directory and any explicit repository settings before retrying in the intended checkout.",
             Self::NumericConfiguration => "Inspect the key in the file reported by Git. Compare its value with the expected numeric setting and units before editing.",
             Self::ChildExecutable => "Check whether the expected executable is installed and visible on the child shell's PATH. Confirm its provenance before installing anything.",
             Self::ExpectedDirectory => "Confirm the operand is the intended directory. Preserve any existing non-directory entry.",
@@ -631,6 +634,12 @@ fn conventional_exit(program: &str, argv: &[String], stderr: &str, status: i32) 
     if status != 1 || !stderr.trim().is_empty() {
         return false;
     }
+    if program == "jq" {
+        // Limit this to an explicit exit-status flag followed by an inline filter.
+        return matches!(argv, [flag, filter, ..]
+            if matches!(flag.as_str(), "-e" | "--exit-status")
+                && !filter.is_empty() && !filter.starts_with('-'));
+    }
     matches!(
         program,
         "grep" | "egrep" | "fgrep" | "rg" | "diff" | "cmp" | "test" | "["
@@ -800,6 +809,11 @@ fn bound_native_finding(
         }
         "jq" if binds(|m| m.starts_with("error (at ") && m.contains("): Cannot iterate over ")) => {
             Some(InputShape)
+        }
+        "git" if status == 128 && stderr.trim().starts_with("fatal: not a git repository") => {
+            let report = super::reasoning::evidence_report(program, status, stderr, true, false);
+            (report.selected_issue.as_deref() == Some("git.repository_missing"))
+                .then_some(GitRepositoryMissing)
         }
         "git"
             if argv.first().is_some_and(|arg| arg == "config")
@@ -2187,6 +2201,39 @@ mod tests {
             service.native_finding,
             Some(NativeFinding::ServiceUnitMissing)
         );
+    }
+
+    #[test]
+    fn recognizes_repository_failure_without_package_metadata() {
+        let args = ["status".into(), "--short".into()];
+        let text = "fatal: not a git repository (or any of the parent directories): .git";
+        let result = analyze("git", &args, text, 128, None, None);
+        assert_eq!(result.category, ErrorCategory::MissingEnvironment);
+        assert_eq!(
+            result.native_finding,
+            Some(NativeFinding::GitRepositoryMissing)
+        );
+        let conflict = format!("{text}\nfatal: authentication failed");
+        for (tool, code, message) in [
+            ("git", 130, text),
+            ("other", 128, text),
+            ("git", 128, conflict.as_str()),
+        ] {
+            let result = analyze(tool, &args, message, code, None, None);
+            assert_eq!(result.native_finding, None);
+        }
+    }
+
+    #[test]
+    fn jq_requires_an_explicit_predicate_and_silent_exit_one() {
+        for flag in ["-e", "--exit-status"] {
+            let args = [flag.into(), ".approved".into(), "record".into()];
+            assert!(conventional_exit("jq", &args, "", 1));
+            assert!(!conventional_exit("jq", &args, "jq: parse error", 1));
+            assert!(!conventional_exit("jq", &args, "", 4));
+            assert!(!conventional_exit("jq", &args[1..], "", 1));
+            assert!(!conventional_exit("jq", &args[..1], "", 1));
+        }
     }
 
     #[test]
