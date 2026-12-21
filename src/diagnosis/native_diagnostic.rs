@@ -23,7 +23,9 @@ fn quoted(value: &str) -> bool {
 }
 
 fn sed_error(message: &str) -> Option<&str> {
-    let (expression, rest) = message.strip_prefix("-e expression #")?.split_once(", char ")?;
+    let (expression, rest) = message
+        .strip_prefix("-e expression #")?
+        .split_once(", char ")?;
     let (column, reason) = rest.split_once(": ")?;
     (digits(expression) && digits(column)).then_some(reason)
 }
@@ -208,7 +210,11 @@ mod tests {
             ("grep", 2, "grep: Invalid back reference"),
             ("cut", 1, "cut: invalid decreasing range"),
             ("sort", 2, "sort: multi-character tab 'abc'"),
-            ("sed", 1, "sed: -e expression #3, char 8: extra characters after command"),
+            (
+                "sed",
+                1,
+                "sed: -e expression #3, char 8: extra characters after command",
+            ),
             ("find", 1, "find: Unknown argument to -type: w"),
             ("tar", 2, "tar: data/file: Not found in archive"),
             ("diff", 2, "diff: invalid context length 'many'"),
