@@ -101,17 +101,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends zsh fish python3-numpy
-          # Hosted images can retain package records while omitting manual content.
-          # Match the installed-shell matrix and fail before testing an empty manual.
-          printf '%s\n' 'path-include=/usr/share/man/man1/*' | sudo tee /etc/dpkg/dpkg.cfg.d/zz-termsense-test-docs
-          sudo apt-get install -y --no-install-recommends --reinstall sed tar xz-utils gzip
-          dpkg-query -W sed tar xz-utils gzip
-          for tool in sed tar xz; do
-            manual="/usr/share/man/man1/$tool.1.gz"
-            test -s "$manual"
-            gzip -t "$manual"
-            sha256sum "$manual"
-          done
+          bash scripts/prepare-runner-manuals.sh
           bash scripts/release-readiness.sh
           PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s benchmarks/diagnosis
           cargo install cargo-audit --locked --version 0.23.0
