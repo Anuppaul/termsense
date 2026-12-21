@@ -1,5 +1,6 @@
 """Offline result checks with independently specified commands and stdout."""
 import json
+import lzma
 import os
 from pathlib import Path
 import subprocess
@@ -14,6 +15,7 @@ SAMPLES = (
     ("tr", ["m-j", "J-M"], ["j-m", "J-M"], "jkmn\n", "JKMn\n"),
     ("grep", ["-E", "[pq"], ["-E", "[pq]"], "pa\nab\nq\n", "pa\nq\n"),
     ("grep", ["-F", "-E", "cat"], ["-F", "cat"], "cat\ndog\n", "cat\n"),
+    ("sed", ["0p"], ["1p"], "first\nlast\n", "first\nfirst\nlast\n"),
     ("sed", ["-e", "s#red#blue"], ["-e", "s#red#blue#"], "red red\n", "blue red\n"),
 )
 
@@ -59,6 +61,39 @@ class NativeRepairTests(unittest.TestCase):
                 self.assertTrue(verified["output_match"])
                 self.assertFalse(verified["repair_verified"] or verified["command_executed"])
 
+    def test_scoped_file_edits_require_current_evidence(self):
+        path = Path(self.home) / "sample"
+        for program, args, fixed, content in (
+            ("stat", ["sample/"], ["sample"], b"plain"),
+            ("xz", ["--format=lzma", "--test", "sample"],
+             ["--format=xz", "--test", "sample"], lzma.compress(b"known data")),
+        ):
+            with self.subTest(program=program):
+                path.write_bytes(content)
+                failure = self.invoke([program, *args], "")
+                self.assertEqual(failure.returncode, 1)
+                prefix = ["dynamic-diagnose", "--status", "1"]
+                command = ["--", program, *args]
+                scoped = [*prefix, "--observe-root", self.home, *command]
+                self.assertIsNone(self.report([*prefix, *command], failure.stderr)["manual_action"])
+                report = self.report(scoped, failure.stderr)
+                self.assertEqual(report["manual_action"]["argv"], [program, *fixed])
+                self.assertEqual(self.invoke([program, *fixed], "").returncode, 0)
+                self.assertEqual(path.read_bytes(), content)
+                self.assertIsNone(self.report(scoped, failure.stderr + "another error\n")["manual_action"])
+                path.unlink()
+                self.assertIsNone(self.report(scoped, failure.stderr)["manual_action"])
+                target = path.with_name("original")
+                target.write_bytes(content)
+                path.symlink_to(target)
+                self.assertIsNone(self.report(scoped, failure.stderr)["manual_action"])
+                path.unlink()
+                target.unlink()
+                if program == "xz":
+                    path.write_bytes(b"not compressed" * 9)
+                    self.assertIsNone(self.report(scoped, failure.stderr)["manual_action"])
+                    path.unlink()
+
     def test_success_does_not_prove_output_or_repair(self):
         sample = dict(program="cut", before=dict(status=1, stderr="cut: invalid decreasing range", complete=True),
                       after=dict(status=0, stderr="", complete=True))
@@ -82,3 +117,4 @@ class NativeRepairTests(unittest.TestCase):
         self.assertEqual(result.stdout, "")
         self.assertIn("grep -E '[pq]'", result.stderr)
         self.assertIn("Verify after repair", result.stderr)
+        self.assertEqual(result.stderr.count("The pattern contains an incomplete bracket expression."), 1)

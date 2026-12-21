@@ -2,7 +2,11 @@
 //! a grammar. Only the original argv supplies values for the new invocation.
 use super::dynamic_knowledge::CommandKnowledge;
 use super::dynamic_reason::{
-    Compatibility, ErrorCategory, ErrorContext, EvidenceKind, EvidenceRef, ManualRepair,
+    Abstention, Compatibility, ErrorCategory, ErrorContext, EvidenceKind, EvidenceRef, ManualRepair,
+    SolutionDecision,
+};
+use super::repair_local::{
+    self, filesystem::ScopedPath, FileFormat, RepairAbstention, RepairReport, RepairSourceKind,
 };
 use std::path::Path;
 
@@ -115,6 +119,13 @@ fn edit(id: &str, line: &str, args: &[String]) -> Option<(usize, String)> {
         {
             Some((usize::from(first == "-F"), "-F".into()))
         }
+        ("sed.line_address", [script, tail @ ..])
+            if script == "0p"
+                && input(tail)
+                && line.starts_with("sed: -e expression #1, char 2: ") =>
+        {
+            Some((0, "1p".into()))
+        }
         ("sed.substitution", [mode, script, tail @ ..]) if mode == "-e" && input(tail) => {
             Some((1, substitution(line, script)?))
         }
@@ -125,29 +136,121 @@ fn edit(id: &str, line: &str, args: &[String]) -> Option<(usize, String)> {
     }
 }
 
-pub(super) fn verification(id: &str) -> Option<&'static str> {
+fn guidance(id: &str) -> Option<(&'static str, &'static str)> {
     Some(match id {
-        "cut.position_origin" => "Confirm that the first field or position is the intended one and compare it with a sample input.",
-        "cut.decreasing_range" => "Check that both endpoints are included and the selected values appear in input order.",
-        "sort.separator" => "Confirm that one separator byte is intended and check the row order against a sample.",
-        "tr.reversed_range" => "Check both endpoint translations and an unchanged character outside the range.",
-        "grep.bracket" => "Confirm that a character set is intended and compare matching and nonmatching lines.",
-        "grep.matcher_conflict" => "Check that the selected lines contain the intended literal text.",
-        "sed.substitution" => "Compare the output with a sample where only the first occurrence on each line should change.",
+        "cut.position_origin" => (
+            "Select the first field or position, if that was intended.",
+            "Compare the first value on each sample line with the result.",
+        ),
+        "cut.decreasing_range" => (
+            "Select the interval between the same endpoints in input order.",
+            "Check that both endpoints are included and surrounding values are absent.",
+        ),
+        "sort.separator" => (
+            "Treat each occurrence of the repeated character as one field separator.",
+            "Confirm that single separators are intended and check the row order on a sample.",
+        ),
+        "tr.reversed_range" => (
+            "Map the ascending source range to the destination range in order.",
+            "Check both endpoint translations and an unchanged character outside the range.",
+        ),
+        "grep.bracket" => (
+            "Match lines containing any one of the characters inside the brackets.",
+            "Confirm that a character set is intended and compare matching and nonmatching lines.",
+        ),
+        "grep.matcher_conflict" => (
+            "Search for the plain text using fixed-string matching only.",
+            "Check that the selected lines contain the intended literal text.",
+        ),
+        "sed.substitution" => (
+            "Replace the first occurrence of the pattern on each line and print the result.",
+            "Compare the output with a sample containing repeated and missing matches.",
+        ),
+        "sed.line_address" => (
+            "Print the first line twice because normal output is also enabled.",
+            "Use this only if a duplicate first line is intended. Check the remaining lines.",
+        ),
+        "stat.trailing_slash" => (
+            "Display metadata for the regular file without requiring a directory.",
+            "Confirm the file is intended and compare its name, type and size.",
+        ),
+        "xz.format" => (
+            "Test the same stream as XZ without extracting or overwriting it.",
+            "Check the test result. The stream header alone cannot prove integrity.",
+        ),
         _ => return None,
     })
 }
 
-pub(super) fn propose(
+struct Edit {
+    id: &'static str,
+    cause: &'static str,
+    index: usize,
+    replacement: String,
+    observation: Option<RepairSourceKind>,
+}
+
+// An operand and a parser error alone cannot establish a file type. Only use
+// descriptor-bound observations within the caller's authorized directory.
+fn scoped(context: &ErrorContext, stderr: &str, root: &Path) -> Option<Edit> {
+    let resource = context.resource.as_deref()?;
+    let line = stderr.strip_suffix('\n').unwrap_or(stderr);
+    if context.status != 1 || resource.is_empty() {
+        return None;
+    }
+    match (context.executable.as_str(), context.argv.as_slice()) {
+        ("stat", [arg]) if arg == resource => {
+            let name = resource.strip_suffix('/')?.to_owned();
+            if !input(std::slice::from_ref(&name))
+                || !(line == format!("stat: cannot statx '{resource}': Not a directory")
+                    || line == format!("stat: cannot stat '{resource}': Not a directory"))
+            {
+                return None;
+            }
+            let file = ScopedPath::open(root, Path::new(&name)).ok()?;
+            file.metadata().ok()?.is_file().then_some(Edit {
+                id: "stat.trailing_slash",
+                cause: "A trailing slash requires a directory. The entry is a regular file.",
+                index: 0,
+                replacement: name,
+                observation: Some(RepairSourceKind::ScopedFilesystemMetadata),
+            })
+        }
+        ("xz", [format, test, name])
+            if format == "--format=lzma"
+                && matches!(test.as_str(), "-t" | "--test")
+                && name == resource
+                && input(std::slice::from_ref(name))
+                && line == format!("xz: {name}: File format not recognized") =>
+        {
+            let file = ScopedPath::open(root, Path::new(name)).ok()?;
+            let (header, len) = file.read_header().ok()?;
+            if len < FileFormat::Xz.minimum_size()
+                || FileFormat::detect(&header[..len]) != Some(FileFormat::Xz)
+            {
+                return None;
+            }
+            Some(Edit {
+                id: "xz.format",
+                cause: "The selected LZMA format conflicts with the observed XZ stream header.",
+                index: 0,
+                replacement: "--format=xz".into(),
+                observation: Some(RepairSourceKind::ScopedFileHeader),
+            })
+        }
+        _ => None,
+    }
+}
+
+fn candidate(
     context: &ErrorContext,
     stderr: &str,
     knowledge: Option<&CommandKnowledge>,
-) -> Option<ManualRepair> {
-    let guide = context.native_guidance?;
+    root: Option<&Path>,
+) -> Option<Edit> {
     let known = knowledge?;
     let program = context.executable.as_str();
-    if context.category != ErrorCategory::InvalidInput
-        || known.requested != program
+    if known.requested != program
         || program.contains('/')
         || !["/usr/bin", "/bin"]
             .iter()
@@ -157,27 +260,86 @@ pub(super) fn propose(
     {
         return None;
     }
+    let Some(guide) = context.native_guidance else {
+        return scoped(context, stderr, root?);
+    };
+    if context.category != ErrorCategory::InvalidInput {
+        return None;
+    }
     let line = stderr.lines().find(|s| !s.is_empty())?;
     let (index, replacement) = edit(guide.id, line, &context.argv)?;
-    let mut argv = context.argv.clone();
-    if guide.id == "grep.matcher_conflict" {
-        argv.remove(index);
-    } else {
-        argv[index] = replacement.clone();
-    }
-    Some(ManualRepair {
-        argv,
+    Some(Edit {
+        id: guide.id,
+        cause: guide.symptom,
+        index,
         replacement,
-        root_cause: guide.symptom.into(),
-        verification: verification(guide.id)?.into(),
-        expected_outcome: "The parser should accept this edit. Confirm the intended output on a sample before using it.".into(),
+        observation: None,
+    })
+}
+
+pub(super) fn refine(
+    decision: &mut SolutionDecision,
+    context: &ErrorContext,
+    stderr: &str,
+    knowledge: Option<&CommandKnowledge>,
+    root: Option<&Path>,
+    plan: Option<&mut RepairReport>,
+) {
+    let Some(report) = plan else {
+        return;
+    };
+    if !matches!(
+        decision,
+        SolutionDecision::Abstain(Abstention::UnconfirmedParserRejection)
+    ) || report.manual_repair.is_some()
+        || matches!(
+            report.abstention,
+            Some(RepairAbstention::ConflictingEvidence | RepairAbstention::Ambiguous)
+        )
+    {
+        return;
+    }
+    let authorized_root = root.filter(|_| report.safety.observation_authorized);
+    let Some(change) = candidate(context, stderr, knowledge, authorized_root) else {
+        return;
+    };
+    let Some((expected, verify)) = guidance(change.id) else {
+        return;
+    };
+    let mut argv = context.argv.clone();
+    if change.id == "grep.matcher_conflict" {
+        argv.remove(change.index);
+    } else {
+        argv[change.index] = change.replacement.clone();
+    }
+    let mut source = "original arguments and native diagnostic";
+    if let Some(kind) = change.observation {
+        let Some(resource) = context.resource.as_deref() else {
+            return;
+        };
+        source = "native diagnostic and authorized local file observation";
+        repair_local::local_evidence(report, kind, resource);
+        if let Some(check) = report.required_diagnostic_checks.first_mut() {
+            check.instruction = verify;
+        }
+    }
+    report.expected_outcome = Some(expected);
+    report.post_repair_verification = Some(verify);
+    report.abstention = None;
+    report.safety.original_command_effects_require_review = true;
+    *decision = SolutionDecision::Recommend(ManualRepair {
+        argv,
+        replacement: change.replacement,
+        root_cause: change.cause.into(),
+        verification: verify.into(),
+        expected_outcome: expected.into(),
         sources: vec![EvidenceRef {
-            location: "original arguments and native diagnostic".into(),
-            section: Some(guide.id.into()),
+            location: source.into(),
+            section: Some(change.id.into()),
             kind: EvidenceKind::NativeDiagnostic,
             compatibility: Compatibility::Installed,
         }],
-    })
+    });
 }
 
 #[cfg(test)]
@@ -191,14 +353,14 @@ mod tests {
         let line = "cut: invalid decreasing range";
         let known = CommandKnowledge::identity("cut", "/usr/bin/cut".into());
         let context = analyze("cut", &args, line, 1, None, None);
-        let repair = propose(&context, line, Some(&known)).unwrap();
-        assert_eq!(repair.argv, ["-b", "12-93", "records today"]);
-        assert!(propose(&context, line, None).is_none());
+        let repair = candidate(&context, line, Some(&known), None).unwrap();
+        assert_eq!(repair.replacement, "12-93");
+        assert!(candidate(&context, line, None, None).is_none());
         let shadow = CommandKnowledge::identity("cut", "/tmp/cut".into());
-        assert!(propose(&context, line, Some(&shadow)).is_none());
+        assert!(candidate(&context, line, Some(&shadow), None).is_none());
         for status in [0, 2, 130] {
             let other = analyze("cut", &args, line, status, None, None);
-            assert!(propose(&other, line, Some(&known)).is_none());
+            assert!(candidate(&other, line, Some(&known), None).is_none());
         }
     }
 

@@ -210,7 +210,7 @@ pub(super) fn from_command_repair(
         }).chain(repair.sources.iter().map(|source| SupportingEvidence {
             source: source.location.clone(),
             observation: if source.kind == dynamic_reason::EvidenceKind::NativeDiagnostic {
-                "The supplied arguments match the reported parser error.".into()
+                "The supplied arguments match the reported failure.".into()
             } else {
                 "Compatible documentation for the argument accepted by the parser.".into()
             },

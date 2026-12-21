@@ -719,7 +719,7 @@ impl FileFormat {
         }
     }
 
-    fn minimum_size(self) -> usize {
+    pub(super) fn minimum_size(self) -> usize {
         match self {
             Self::Gzip => 20,
             Self::Bzip2 => 14,
@@ -737,7 +737,7 @@ impl FileFormat {
     }
 }
 
-fn local_evidence(report: &mut RepairReport, kind: RepairSourceKind, resource: &str) {
+pub(super) fn local_evidence(report: &mut RepairReport, kind: RepairSourceKind, resource: &str) {
     report.supporting_sources.push(RepairSource {
         kind,
         location: resource.to_owned(),

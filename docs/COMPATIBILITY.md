@@ -52,9 +52,11 @@ Look for `native_guidance` in the analysis or `context.native_guidance` in the d
 
 ### Manual corrections and output checks
 
-For simple invocations of system `cut`, `sort`, `tr`, `grep` and `sed`, the native error and original arguments can support a manual edit without a packaged manual. Supported cases include reversed ranges, a single zero position, repeated separators, an incomplete character set, conflicting literal matchers and a missing substitution delimiter. Review the intended selection or transformation first. Complex scripts, in-place edits, extra options, ambiguous delimiters and unrecognized executables receive no such correction.
+For simple invocations of system `cut`, `sort`, `tr`, `grep` and `sed`, the native error and original arguments can support a manual edit without a packaged manual. Supported cases include reversed ranges, a single zero position, a zero line address on a standalone print command, repeated separators, an incomplete character set, conflicting literal matchers and a missing substitution delimiter. Review the intended selection or transformation first. Complex scripts, in-place edits, extra options, ambiguous delimiters and unrecognized executables receive no such correction.
 
 Try `termsense run -- cut -b 5-2`. The original command fails. TermSense can suggest `cut -b 2-5` and keeps the original exit status. In `dynamic-diagnose`, `decision.recommend.argv` contains arguments only. The corresponding `manual_action.argv` includes the program. Neither is executed.
+
+With an explicit `--observe-root`, two additional corrections use the current local file. For a single regular file passed to `stat` with a trailing slash, TermSense can suggest removing the slash. For an XZ stream rejected by an explicit LZMA test, it can suggest testing the same file in XZ mode. The header check cannot establish stream integrity. Neither correction is available from a filename alone.
 
 After reviewing and trying a correction independently, compare a known sample with its output. This example assumes the input was `abcdef` followed by a newline.
 
