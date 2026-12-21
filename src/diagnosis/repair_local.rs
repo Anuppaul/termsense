@@ -240,9 +240,20 @@ pub(super) fn resource_report(
     resource: &str,
     matches: impl Fn(&str) -> bool,
 ) -> Option<String> {
+    if resource.is_empty() {
+        return None;
+    }
     let mut bound = messages.iter().filter_map(|message| {
         let (before, after) = message.split_once(resource)?;
-        if after.contains(resource) || !dynamic_reason::has_literal(message, resource) {
+        // An exact "operand: errno" record has just one operand. A short
+        // name such as "dir" may also be a substring of the fixed errno.
+        let fixed_errno = before.is_empty()
+            && matches!(
+                after,
+                ": Is a directory" | ": Not a directory" | ": No such file or directory"
+            );
+        let ambiguous = after.contains(resource) || !dynamic_reason::has_literal(message, resource);
+        if !fixed_errno && ambiguous {
             return None;
         }
         // A path can itself contain text that looks like "for reading" or
@@ -994,7 +1005,17 @@ pub(super) fn assess(
     };
     let unnamed = unnamed_missing_input(context, &messages, knowledge, observation_root);
     let resource = resource.or(format_resource).or(unnamed);
-    let (kind, default_instruction) = diagnostic(category);
+    let (mut kind, default_instruction) = diagnostic(category);
+    if context.native_guidance.is_some() {
+        kind = CheckKind::NativeDiagnostic;
+    } else if category == ErrorCategory::InvalidInput && resource.is_some() {
+        let directory = resource.and_then(|path| {
+            resource_report(&messages, path, |text| text.ends_with(": Is a directory"))
+        });
+        if directory.is_some() {
+            kind = CheckKind::InputPath;
+        }
+    }
     let instruction = context
         .native_guidance
         .map(|guide| guide.check)
@@ -1175,6 +1196,19 @@ mod tests {
         fn drop(&mut self) {
             fs::remove_dir_all(&self.0).unwrap();
         }
+    }
+
+    #[test]
+    fn distinguishes_operand_names_from_the_fixed_errno_text() {
+        let entry = ["dir: Is a directory"];
+        let check = |text: &str| text.ends_with("Is a directory");
+        let result = resource_report(&entry, "dir", check);
+        assert_eq!(result.as_deref(), Some("<operand>: Is a directory"));
+        let duplicate = ["dir: dir: Is a directory"];
+        assert!(resource_report(&duplicate, "dir", check).is_none());
+        assert!(resource_report(&entry, "di", check).is_none());
+        let missing = ["file: No such file or directory"];
+        assert!(resource_report(&missing, "file", missing_path_message).is_some());
     }
 
     #[test]
