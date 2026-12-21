@@ -47,6 +47,40 @@ impl InvestigationReport {
         self.unique_cause().map(Cause::description)
     }
 
+    // Missing metadata by itself does not distinguish a file from a directory.
+    // Require a resolved observation and an operand whose role is known.
+    pub(super) fn missing_kind(&self, context: &ErrorContext) -> Option<&'static str> {
+        if self.stop_reason != StopReason::SufficientEvidence
+            || context.category != ErrorCategory::MissingResource
+        {
+            return None;
+        }
+        let resource = self.resource.as_deref()?;
+        if context.resource.as_deref() != Some(resource) {
+            return None;
+        }
+        match self.unique_cause()? {
+            Cause::MissingParent | Cause::NonDirectoryComponent => return Some("missing_directory"),
+            Cause::MissingEntry => {}
+            _ => return None,
+        }
+        let follows = |flag: &str| {
+            context
+                .argv
+                .windows(2)
+                .any(|pair| pair[0] == flag && pair[1] == resource)
+        };
+        match context.executable.as_str() {
+            "tar" if follows("-C") || follows("--directory") => Some("missing_directory"),
+            "find" if follows("-newer") => Some("missing_file"),
+            "grep" | "sed" | "date" if follows("-f") => Some("missing_file"),
+            "sha256sum" if follows("-c") || follows("--check") => Some("missing_file"),
+            "cut" | "cat" => Some("missing_file"),
+            "sort" if !follows("-o") && !follows("--output") => Some("missing_file"),
+            _ => None,
+        }
+    }
+
     // These are post-failure checks. They never authorize a change or establish
     // that an input, permission, or filesystem was the one the operator intended.
     pub(super) fn filesystem_follow_up(&self) -> Option<(&'static str, &'static str)> {

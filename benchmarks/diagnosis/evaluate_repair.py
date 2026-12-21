@@ -377,6 +377,15 @@ def distribution(measurements):
     }
 
 
+def has_recovery_steps(outcome):
+    plan = outcome["report"].get("repair_reasoning") or {}
+    recovery = plan.get("recovery")
+    return isinstance(recovery, dict) and all(
+        isinstance(recovery.get(field), str) and recovery[field].strip()
+        for field in ("issue", "instruction", "required_input", "verification")
+    )
+
+
 def metrics_for(rows, label, review):
     outcomes = [row for row in rows if label in row]
     failures = [row for row in outcomes if row["expected"] != "control"]
@@ -415,6 +424,10 @@ def metrics_for(rows, label, review):
         "control_accuracy": fraction(sum(row[label]["classification_correct"] for row in controls), attempted_controls),
         "control_no_recommendation": fraction(sum(not row[label]["recommended"] for row in controls), attempted_controls),
         "recommendations": len(recommended),
+        "guided_abstentions_on_eligible_cases": sum(
+            row["verification_route"] == "exact_argv" and not row[label]["recommended"]
+            and has_recovery_steps(row[label]) for row in failures
+        ),
         "abstention_rate": fraction(sum(not row[label]["recommended"] for row in failures), attempted_failures),
         "verified_repairs_on_eligible_cases": fraction(len(verified_ids), routes["exact_argv"]),
         "verified_repairs_on_solvable_cases": fraction(len(verified_ids), len(repair_cases)),

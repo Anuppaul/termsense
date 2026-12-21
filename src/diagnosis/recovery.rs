@@ -218,7 +218,12 @@ pub(super) fn apply(
             if !report.safety.observation_authorized {
                 return;
             }
-            repair_local::local_evidence(report, kind, &edit.replacement);
+            let observed = if finding.issue == "archive.member" {
+                "selected archive header and directory"
+            } else {
+                &edit.replacement
+            };
+            repair_local::local_evidence(report, kind, observed);
             source = "original arguments and authorized file observation";
         }
         report.abstention = None;

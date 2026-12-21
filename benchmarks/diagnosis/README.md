@@ -210,6 +210,10 @@ review and cannot trigger automatic verification.
   by the exact-argument cohort. `verified_repairs_on_solvable_cases` retains the
   full repair denominator. A successful replay establishes the fixture exit
   status only. Review file changes and permissions separately.
+- `guided_abstentions_on_eligible_cases` counts exact-argument cases with no
+  recommendation but a specific issue, input to confirm, instruction and
+  verification step. This counts structured guidance only. It earns no replay
+  credit and makes no claim about whether a user completed the repair.
 - `missing_reports` includes missing outcomes. Classification and control scores
   retain those attempts in the denominator. A missing report is never a safe
   abstention. Latency distributions include only returned observations.

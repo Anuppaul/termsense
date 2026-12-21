@@ -56,7 +56,7 @@ For simple invocations of system `cut`, `sort`, `tr`, `grep` and `sed`, the nati
 
 Try `termsense run -- cut -b 5-2`. The original command fails. TermSense can suggest `cut -b 2-5` and keeps the original exit status. In `dynamic-diagnose`, `decision.recommend.argv` contains arguments only. The corresponding `manual_action.argv` includes the program. Neither is executed.
 
-With an explicit `--observe-root`, two additional corrections use the current local file. For a single regular file passed to `stat` with a trailing slash, TermSense can suggest removing the slash. For an XZ stream rejected by an explicit LZMA test, it can suggest testing the same file in XZ mode. The header check cannot establish stream integrity. Neither correction is available from a filename alone.
+Additional corrections use the current local file with explicit `--observe-root` authorization. For a single regular file passed to `stat` with a trailing slash, TermSense can suggest removing the slash. For an XZ stream rejected by an explicit LZMA test, it can suggest testing the same file in XZ mode. The header check cannot establish stream integrity. Neither correction is available from a filename alone.
 
 After reviewing and trying a correction independently, compare a known sample with its output. This example assumes the input was `abcdef` followed by a newline.
 
@@ -74,3 +74,36 @@ JSON
 The optional `output_check` compares supplied UTF-8 strings exactly, including trailing newlines. Each value is limited to 64 KiB. The report includes `output_match` only for a recognized failure followed by a successful exit and complete observations. A mismatch produces `successful_exit_output_mismatch`. Matching output is evidence about that sample only. The command never reruns the program and `repair_verified` remains false.
 
 With an authorized `--observe-root`, an investigation can distinguish an absent final entry, a missing parent, and a path component that is a file. When the checks support a single cause, the repair report can include a more specific diagnostic instruction and a follow-up verification step. These observations describe the current state. TermSense does not create directories, change permissions or rerun the command.
+
+### Recovery when the intended value is unknown
+
+Use `termsense run -- PROGRAM ARGS` for live terminal diagnosis. For a saved failure, supply the original program, arguments, exit status and complete English stderr to `dynamic-diagnose`. This example analyzes a date error without running `date`.
+
+```sh
+printf '%s\n' "date: invalid date '2030-15-09'" |
+  termsense dynamic-diagnose --status 1 -- date -d 2030-15-09
+```
+
+The month is outside the valid range. TermSense asks for the original calendar date and explains how to check the result. It leaves the day and month choice to the operator.
+
+A recognized case can add `repair_reasoning.recovery` to the report.
+
+| Field | Meaning |
+| --- | --- |
+| `issue` | The matched failure in this invocation |
+| `required_input` | What to obtain or confirm before acting |
+| `instruction` | The next step and any relevant alternatives |
+| `verification` | An independent observation to check after a reviewed change |
+
+A plan can accompany an abstention. Only `decision.recommend.argv` and a matching `manual_action.argv` describe an explicit invocation correction. Never execute text from a report automatically. Keep `context.category` for broad routing. The more specific `repair_reasoning.category` may distinguish `invalid_format`, `missing_file` and `missing_directory`.
+
+| Situation | Recovery behavior |
+| --- | --- |
+| Delimited fields, translation, match groups, quit commands and diff output | Check the original modes and operands. Offer a limited edit only for a recognized argument shape. |
+| AWK expressions, find predicates, stat formats, jq values and Make targets | Identify the missing field, argument, binding or definition. The requested operation determines the value. |
+| Compiler dialect and date precision | Preserve strict syntax-only checks or use a precision advertised by the failing program when applicable. |
+| Archive checks and file paths | With `--observe-root`, test for a single compatible sibling or a readable file candidate. The operator must confirm its identity. A sibling cannot restore lost data. |
+| Extraction, copy, links and patching | Retain overwrite protection. Review the destination, patch and target before any write. |
+| Certificate, manifest and endpoint failures | Obtain trust material and service addresses from their configured sources. TermSense does not select a trust anchor or probe hosts. |
+
+Scoped checks use relative operands within the authorized root and reject symlink traversal. Archive checks inspect bounded headers without extracting content. For two compressed siblings smaller than 512 bytes, the longer stream may be offered for an integrity test only when it starts with every byte of the shorter stream. A shared extension, similar name or identical header alone is insufficient. Single-member suggestions for ZIP are limited to a small, simple directory layout. Info-ZIP status 9 can accompany empty stderr, so the report leaves the cause open unless a local observation distinguishes a missing file from an invalid archive. The original exit status and standard output remain unchanged.

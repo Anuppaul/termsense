@@ -1,4 +1,5 @@
 """Exercise evidence binding and manual-only recovery outside the scoring fixtures."""
+import gzip
 import json
 import os
 from pathlib import Path
@@ -112,6 +113,40 @@ class RecoveryTests(unittest.TestCase):
         self.assertIsNone(self.inspect(argv, 11, "")["manual_action"])
         (self.root / "bundle.zip").write_bytes(b"PK\\x03" * 30)
         self.assertIsNone(self.inspect(argv, 11, "")["manual_action"])
+
+    def test_archive_candidates_must_be_one_stream(self):
+        archive = gzip.compress(b"sample data for a bounded integrity check" * 4, mtime=0)
+        longer = self.root / "full.gz"
+        shorter = self.root / "partial.gz"
+        longer.write_bytes(archive)
+        shorter.write_bytes(archive[:-9])
+        args = ["gzip", "-t", "requested.gz"]
+        error = "gzip: requested.gz: No such file or directory"
+        self.assertIsNone(self.inspect(args, 1, error, False)["manual_action"])
+        report = self.inspect(args, 1, error)
+        self.assertEqual(report["manual_action"]["argv"], ["gzip", "-t", "full.gz"])
+        self.assertEqual(self.run_command(["gzip", "-t", "full.gz"]).returncode, 0)
+        self.assertEqual(shorter.read_bytes(), archive[:-9])
+        for data in (archive, archive[:-10] + b"!", gzip.compress(b"other"), archive + b"x" * 512):
+            shorter.write_bytes(data)
+            self.assertIsNone(self.inspect(args, 1, error)["manual_action"])
+        shorter.unlink()
+        shorter.symlink_to(longer)
+        self.assertIsNone(self.inspect(args, 1, error)["manual_action"])
+
+    def test_missing_path_roles_require_a_supported_observation(self):
+        for argv, category in ((["cat", "notes"], "missing_file"),
+                               (["sort", "-o", "sub/out", "notes"], "missing_directory")):
+            with self.subTest(argv=argv):
+                (self.root / "notes").unlink(missing_ok=True)
+                if argv[0] == "sort":
+                    (self.root / "notes").write_text("a\n")
+                failure = self.run_command(argv)
+                self.assertGreater(failure.returncode, 0)
+                local = self.inspect(argv, failure.returncode, failure.stderr)
+                self.assertEqual(local["repair_reasoning"]["category"], category)
+                plain = self.inspect(argv, failure.returncode, failure.stderr, False)
+                self.assertEqual(plain["repair_reasoning"]["category"], "missing_resource")
 
     def test_conflicting_or_unrelated_argument_evidence(self):
         for args, status, text in (

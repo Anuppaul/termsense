@@ -71,3 +71,17 @@ class RepairScoringTests(unittest.TestCase):
         self.assertEqual(metrics["verified_repairs_on_eligible_cases"]["rate"], 1)
         self.assertEqual(metrics["verified_repairs_on_solvable_cases"]["rate"], 0.5)
         self.assertIsNone(metrics["control_accuracy"]["rate"])
+
+    def test_guidance_is_separate_from_replay_credit(self):
+        recovery = dict(issue="date.calendar", required_input="calendar date",
+                        instruction="check the month", verification="compare the date")
+        outcome = dict(classification_correct=True, coarse_classification_correct=True,
+                       recommended=False, oracle_verified_repair=None, latency_ms=[1],
+                       report={"repair_reasoning": {"recovery": recovery}})
+        rows = [dict(id="date", expected="repair", verification_route="exact_argv", feature=outcome)]
+        metrics = scoring.metrics_for(rows, "feature", {})
+        self.assertEqual(metrics["guided_abstentions_on_eligible_cases"], 1)
+        self.assertEqual(metrics["verified_repairs_on_eligible_cases"]["numerator"], 0)
+        self.assertEqual(metrics["recommendations"], 0)
+        recovery.pop("required_input")
+        self.assertEqual(scoring.metrics_for(rows, "feature", {})["guided_abstentions_on_eligible_cases"], 0)

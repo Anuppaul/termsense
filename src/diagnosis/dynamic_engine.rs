@@ -566,10 +566,13 @@ fn investigate_failure(
         })
         .flatten()
         .filter(|action| action.corroborated_by(&investigation));
-    if let Some(plan) = plan.filter(|plan| {
-        action.is_none() && plan.safety.observation_authorized && plan.recovery.is_none()
-    }) {
-        if let Some((instruction, verify)) = investigation.filesystem_follow_up() {
+    let scoped = plan.filter(|plan| plan.safety.observation_authorized && plan.recovery.is_none());
+    if let Some(plan) = scoped {
+        if let Some(detail) = investigation.missing_kind(context) {
+            plan.category = super::repair_local::ReportCategory::Detail(detail);
+        }
+        let follow_up = investigation.filesystem_follow_up();
+        if let Some((instruction, verify)) = follow_up.filter(|_| action.is_none()) {
             if let Some(check) = plan.required_diagnostic_checks.first_mut() {
                 check.instruction = instruction;
                 plan.post_repair_verification = Some(verify);

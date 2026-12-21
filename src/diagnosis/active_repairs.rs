@@ -205,7 +205,7 @@ pub(super) fn from_command_repair(
         },
         prerequisites: &["Confirm the replacement matches the intended operation."],
         supporting_evidence: std::iter::once(SupportingEvidence {
-            source: "captured stderr from the failed invocation".into(),
+            source: "exit status and diagnostic evidence from the failed invocation".into(),
             observation: repair.root_cause.clone(),
         }).chain(repair.sources.iter().map(|source| SupportingEvidence {
             source: source.location.clone(),

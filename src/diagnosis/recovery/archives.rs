@@ -44,6 +44,45 @@ fn format(program: &str) -> Option<(FileFormat, &'static str)> {
     })
 }
 
+// Consider two small streams together only when every byte of one is
+// present at the beginning of the other. A shared magic number is insufficient.
+// The result is only a candidate for an integrity test, never for extraction.
+fn longer_copy(
+    root: &Path,
+    input: &Path,
+    kind: FileFormat,
+    first: &str,
+    second: &str,
+) -> Option<String> {
+    if !matches!(kind, FileFormat::Gzip | FileFormat::Bzip2 | FileFormat::Xz) {
+        return None;
+    }
+    let sample = |name: &str| {
+        if !operand(name) {
+            return None;
+        }
+        let path = input.with_file_name(name);
+        let file = ScopedPath::open(root, &path).ok()?;
+        let (bytes, len) = file.read_small_file().ok()?;
+        if len < kind.minimum_size() || FileFormat::detect(&bytes[..len]) != Some(kind) {
+            return None;
+        }
+        Some((path.to_str()?.to_owned(), bytes, len))
+    };
+    let (a, a_bytes, a_len) = sample(first)?;
+    let (b, b_bytes, b_len) = sample(second)?;
+    let a_data = &a_bytes[..a_len];
+    let b_data = &b_bytes[..b_len];
+    let candidate = if a_len > b_len && a_data.starts_with(b_data) {
+        a
+    } else if b_len > a_len && b_data.starts_with(a_data) {
+        b
+    } else {
+        return None;
+    };
+    (candidate.len() <= 256).then_some(candidate)
+}
+
 fn alternative(root: &Path, program: &str, name: &str, missing: bool) -> Option<String> {
     let (kind, ext) = format(program)?;
     let path = Path::new(name);
@@ -62,7 +101,13 @@ fn alternative(root: &Path, program: &str, name: &str, missing: bool) -> Option<
             && Some(item.as_str()) != path.file_name().and_then(|s| s.to_str())
     });
     let other = choices.next()?;
-    if choices.next().is_some() || !operand(other) {
+    if let Some(second) = choices.next() {
+        if choices.next().is_some() {
+            return None;
+        }
+        return longer_copy(root, path, kind, other, second);
+    }
+    if !operand(other) {
         return None;
     }
     let candidate = path.with_file_name(other);
@@ -106,7 +151,7 @@ fn archive_failure(
         return plan;
     };
     plan.replace(&context.argv, 1, &candidate,
-        "Only if intended, test or list the single sibling with a compatible header. This leaves the original file unchanged and does not establish integrity.")
+        "Confirm the candidate first. Test or list the matching sibling, using the longer stream when one small copy is an exact prefix. The original file remains unchanged.")
         .observed(RepairSourceKind::ScopedFileHeader)
 }
 
