@@ -1,0 +1,223 @@
+//! Evidence-bound recovery for argument, archive and environment failures.
+//! Keep a human decision explicit when stderr cannot determine an operand.
+mod archives;
+mod commands;
+mod inputs;
+
+use super::dynamic_knowledge::CommandKnowledge;
+use super::dynamic_reason::{
+    Abstention, Compatibility, ErrorCategory, ErrorContext, EvidenceKind, EvidenceRef,
+    ManualRepair, SolutionDecision,
+};
+use super::repair_local::{
+    self, filesystem::ScopedPath, CheckKind, RepairAbstention, RepairReport, RepairSourceKind,
+    ReportCategory,
+};
+use serde::Serialize;
+use std::path::Path;
+
+#[derive(Serialize)]
+pub(super) struct Recovery {
+    pub(super) issue: &'static str,
+    pub(super) required_input: &'static str,
+    instruction: &'static str,
+    verification: &'static str,
+    #[serde(skip)]
+    category: ErrorCategory,
+    #[serde(skip)]
+    detail: Option<&'static str>,
+    #[serde(skip)]
+    edit: Option<Edit>,
+}
+
+struct Edit {
+    argv: Vec<String>,
+    replacement: String,
+    effect: &'static str,
+    observation: Option<RepairSourceKind>,
+}
+
+impl Recovery {
+    fn new(
+        issue: &'static str,
+        category: ErrorCategory,
+        required_input: &'static str,
+        instruction: &'static str,
+        verification: &'static str,
+    ) -> Self {
+        Self {
+            issue,
+            category,
+            required_input,
+            instruction,
+            verification,
+            detail: None,
+            edit: None,
+        }
+    }
+
+    fn detail(mut self, category: &'static str) -> Self {
+        self.detail = Some(category);
+        self
+    }
+
+    fn replace(
+        mut self,
+        args: &[String],
+        index: usize,
+        replacement: &str,
+        effect: &'static str,
+    ) -> Self {
+        let mut argv = args.to_vec();
+        argv[index] = replacement.into();
+        self.edit = Some(Edit {
+            argv,
+            replacement: replacement.into(),
+            effect,
+            observation: None,
+        });
+        self
+    }
+
+    fn observed(mut self, source: RepairSourceKind) -> Self {
+        if let Some(edit) = &mut self.edit {
+            edit.observation = Some(source);
+        }
+        self
+    }
+}
+
+fn simple(word: &str) -> bool {
+    !word.is_empty() && word.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+}
+
+fn operand(value: &str) -> bool {
+    !value.starts_with('-')
+        && value.split('/').all(|s| {
+            !s.is_empty()
+                && !s.starts_with('.')
+                && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"._- ".contains(&b))
+        })
+}
+
+fn system_command(context: &ErrorContext, known: &CommandKnowledge) -> bool {
+    let program = context.executable.as_str();
+    if program != known.requested || program.contains('/') {
+        return false;
+    }
+    let path = &known.executable;
+    if !matches!(path.parent().and_then(Path::to_str), Some("/usr/bin" | "/bin")) {
+        return false;
+    }
+    let Some(name) = path.file_name().and_then(|s| s.to_str()) else {
+        return false;
+    };
+    name == program
+        || (program == "awk" && matches!(name, "mawk" | "gawk"))
+        || (program == "cc"
+            && (matches!(name, "gcc" | "clang")
+                || name.rsplit_once("gcc-").is_some_and(|(_, version)| {
+                    !version.is_empty() && version.bytes().all(|b| b.is_ascii_digit())
+                })))
+}
+
+pub(super) fn supported(program: &str) -> bool {
+    matches!(
+        program,
+        "cat" | "tr" | "awk" | "gzip" | "bzip2" | "xz" | "unzip" | "tar" | "jq"
+            | "openssl" | "make" | "cc" | "date" | "dd" | "sha256sum" | "ln" | "patch"
+            | "curl"
+    )
+}
+
+pub(super) fn recognize(
+    context: &mut ErrorContext,
+    stderr: &str,
+    known: Option<&CommandKnowledge>,
+    root: Option<&Path>,
+) -> Option<Recovery> {
+    if !system_command(context, known?)
+        || !(1..=125).contains(&context.status)
+        || context.argv.len() > 12
+        || context.argv.iter().any(|arg| {
+            arg.len() > 256 || !arg.is_ascii() || arg.bytes().any(|b| b.is_ascii_control())
+        })
+        || stderr.len() > 8192
+        || !stderr.is_ascii()
+        || stderr.bytes().any(|b| {
+            b.is_ascii_control()
+                && !matches!(b, b'\n' | b'\t')
+                && !(context.executable == "curl" && b == b'\r')
+        })
+        || context.rejected_argument.is_some()
+        || context.category == ErrorCategory::ExpectedNonMatch
+    {
+        return None;
+    }
+    let text = stderr.strip_suffix('\n').unwrap_or(stderr);
+    let finding = commands::recognize(context, text)
+        .or_else(|| archives::recognize(context, text, root))
+        .or_else(|| inputs::recognize(context, text, root))?;
+    context.category = finding.category;
+    context.hypothesis = Some(finding.instruction.into());
+    context
+        .missing_evidence
+        .retain(|item| item != super::dynamic_reason::MISSING_SIGNATURE);
+    Some(finding)
+}
+
+pub(super) fn apply(
+    finding: Option<Recovery>,
+    decision: &mut SolutionDecision,
+    report: Option<&mut RepairReport>,
+) {
+    let (Some(mut finding), Some(report)) = (finding, report) else {
+        return;
+    };
+    if !matches!(
+        decision,
+        SolutionDecision::Abstain(Abstention::UnconfirmedParserRejection)
+    ) || report.manual_repair.is_some()
+        || matches!(
+            report.abstention,
+            Some(RepairAbstention::ConflictingEvidence | RepairAbstention::Ambiguous)
+        )
+    {
+        return;
+    }
+    if let Some(detail) = finding.detail {
+        report.category = ReportCategory::Detail(detail);
+    }
+    if let Some(check) = report.required_diagnostic_checks.first_mut() {
+        check.kind = CheckKind::NativeDiagnostic;
+        check.instruction = finding.instruction;
+    }
+    report.post_repair_verification = Some(finding.verification);
+    if let Some(edit) = finding.edit.take() {
+        let mut source = "original arguments and native diagnostic";
+        if let Some(kind) = edit.observation {
+            if !report.safety.observation_authorized {
+                return;
+            }
+            repair_local::local_evidence(report, kind, &edit.replacement);
+            source = "original arguments and authorized file observation";
+        }
+        report.abstention = None;
+        report.safety.original_command_effects_require_review = true;
+        report.expected_outcome = Some(edit.effect);
+        *decision = SolutionDecision::Recommend(ManualRepair {
+            argv: edit.argv,
+            replacement: edit.replacement,
+            root_cause: finding.instruction.into(),
+            verification: finding.verification.into(),
+            expected_outcome: edit.effect.into(),
+            sources: vec![EvidenceRef {
+                location: source.into(),
+                section: Some(finding.issue.into()),
+                kind: EvidenceKind::NativeDiagnostic,
+                compatibility: Compatibility::Installed,
+            }],
+        });
+    }
+    report.recovery = Some(finding);
+}

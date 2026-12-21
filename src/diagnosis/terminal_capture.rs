@@ -609,15 +609,17 @@ fn render(
     let automatic = syntax || std::env::var("TERMSENSE_AUTO_DIAGNOSIS").as_deref() == Ok("1");
     if !advanced
         && executable.to_str().is_some_and(|executable| {
-            (observation_root.is_some()
+            let normal = observation_root.is_some()
                 || super::native_diagnostic::detect(program, i32::from(status), text).is_some()
-                || super::repair_web::externally_managed(executable, arguments, status, text))
+                || super::repair_web::externally_managed(executable, arguments, status, text);
+            (normal || super::recovery::supported(program))
                 && super::dynamic_engine::render(
                     executable,
                     arguments,
                     status,
                     text,
                     observation_root,
+                    !normal,
                 )
         })
     {
@@ -675,7 +677,7 @@ fn render(
             Outcome::Unknown | Outcome::KnowledgeUnavailable
         )
         && executable.to_str().is_some_and(|executable| {
-            super::dynamic_engine::render(executable, arguments, status, text, observation_root)
+            super::dynamic_engine::render(executable, arguments, status, text, observation_root, false)
         })
     {
         return;

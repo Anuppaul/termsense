@@ -15,8 +15,17 @@ pub(super) const GENERIC_NATIVE_CHECK: &str =
     "Collect the first complete native failure message and the installed version for the exact operation.";
 
 #[derive(Serialize)]
+#[serde(untagged)]
+pub(super) enum ReportCategory {
+    General(ErrorCategory),
+    Detail(&'static str),
+}
+
+#[derive(Serialize)]
 pub(super) struct RepairReport {
-    pub(super) category: ErrorCategory,
+    pub(super) category: ReportCategory,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) recovery: Option<super::recovery::Recovery>,
     pub(super) observed_failure: ObservedFailure,
     pub(super) confirmed_facts: Vec<ConfirmedFact>,
     pub(super) hypotheses: Vec<String>,
@@ -1022,7 +1031,8 @@ pub(super) fn assess(
         .or_else(|| context.native_finding.map(|finding| finding.next_check()))
         .unwrap_or(default_instruction);
     let mut report = RepairReport {
-        category,
+        category: ReportCategory::General(category),
+        recovery: None,
         observed_failure: ObservedFailure {
             executable: evidence_text::clean(&context.executable, 255, false),
             status: context.status,

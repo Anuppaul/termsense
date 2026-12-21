@@ -566,7 +566,9 @@ fn investigate_failure(
         })
         .flatten()
         .filter(|action| action.corroborated_by(&investigation));
-    if let Some(plan) = plan.filter(|plan| action.is_none() && plan.safety.observation_authorized) {
+    if let Some(plan) = plan.filter(|plan| {
+        action.is_none() && plan.safety.observation_authorized && plan.recovery.is_none()
+    }) {
         if let Some((instruction, verify)) = investigation.filesystem_follow_up() {
             if let Some(check) = plan.required_diagnostic_checks.first_mut() {
                 check.instruction = instruction;
@@ -617,6 +619,12 @@ pub fn inspect_failure(
             .and_then(|knowledge| knowledge.version.as_deref()),
         installed_environment().as_deref(),
     );
+    let recovery = super::recovery::recognize(
+        &mut context,
+        &stderr,
+        knowledge.as_ref(),
+        observation_root,
+    );
     let web = if official
         && !matches!(
             context.category,
@@ -666,6 +674,7 @@ pub fn inspect_failure(
         observation_root,
         plan.as_mut(),
     );
+    super::recovery::apply(recovery, &mut decision, plan.as_mut());
     if matches!(decision, SolutionDecision::Recommend(_)) {
         context.missing_evidence.clear();
     }
@@ -732,7 +741,7 @@ fn label(context: &ErrorContext) -> &'static str {
     }
 }
 
-fn report_identity(knowledge: &CommandKnowledge, context: &ErrorContext) {
+fn report_identity(knowledge: &CommandKnowledge, context: &ErrorContext, recognized: bool) {
     if let Some(guide) = context.native_guidance {
         terminal_capture::line(&format!("TermSense: {}", guide.symptom));
     } else {
@@ -759,7 +768,7 @@ fn report_identity(knowledge: &CommandKnowledge, context: &ErrorContext) {
             super::evidence_text::clean(code, 32, false)
         ));
     }
-    if context.native_guidance.is_none() {
+    if !recognized && context.native_guidance.is_none() {
         if let Some(cause) = &context.hypothesis {
             terminal_capture::line(&format!("  Possible cause: {cause}"));
         }
@@ -770,8 +779,12 @@ fn portable_command(executable: &str, args: &[String]) -> Option<String> {
     std::iter::once(executable)
         .chain(args.iter().map(String::as_str))
         .map(|word| {
-            // Quoting of embedded backslashes differs in the supported shells.
-            if word.contains('\\') || word.is_empty() {
+            // Permit only a generated literal capture followed by one back reference.
+            let capture = executable == "grep"
+                && word.strip_prefix('(')
+                    .and_then(|s| s.strip_suffix(r")\1"))
+                    .is_some_and(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'));
+            if (word.contains('\\') && !capture) || word.is_empty() {
                 return None;
             }
             let quoted = terminal_capture::shell_word(word)?;
@@ -835,6 +848,9 @@ fn render_repair_plan(
                 format!("{} currently has {available_bytes} available bytes and {available_inodes} available inodes.", display(path_or_parent)),
         };
         terminal_capture::line(&format!("  Observed after failure: {summary}"));
+    }
+    if let Some(recovery) = &plan.recovery {
+        terminal_capture::line(&format!("  Confirm first: {}", recovery.required_input));
     }
     for check in &plan.required_diagnostic_checks {
         if has_conditional_solution && check.instruction == GENERIC_NATIVE_CHECK {
@@ -943,7 +959,11 @@ fn render_repair_plan(
             ));
         }
     }
-    if plan.manual_repair.is_none() && !has_active_action && !has_conditional_solution {
+    if plan.recovery.is_none()
+        && plan.manual_repair.is_none()
+        && !has_active_action
+        && !has_conditional_solution
+    {
         terminal_capture::line("  Insufficient compatible evidence for a manual repair.");
     }
 }
@@ -1075,6 +1095,7 @@ pub(super) fn render(
     status: u8,
     stderr: &str,
     observation_root: Option<&std::path::Path>,
+    recovery_only: bool,
 ) -> bool {
     let started = Instant::now();
     let timing_enabled = std::env::var_os("TERMSENSE_RESEARCH_TIMINGS").as_deref()
@@ -1090,7 +1111,8 @@ pub(super) fn render(
     if matches!(
         context.category,
         ErrorCategory::Success | ErrorCategory::ExpectedNonMatch
-    ) || (context.category == ErrorCategory::Unknown && (stderr.is_empty() || status >= 128))
+    ) || (context.category == ErrorCategory::Unknown
+        && ((stderr.is_empty() && executable != "unzip") || status >= 128))
     {
         return false;
     }
@@ -1099,6 +1121,11 @@ pub(super) fn render(
     let Some(knowledge) = dynamic_knowledge::discover(executable) else {
         return false;
     };
+    let recovery = super::recovery::recognize(&mut context, stderr, Some(&knowledge), observation_root);
+    let recognized = recovery.is_some();
+    if recovery_only && !recognized {
+        return false;
+    }
     let public_query = super::web_query::repair_route(&context, Some(&knowledge), stderr);
     if context.category == ErrorCategory::Unknown
         && public_query.is_none()
@@ -1125,8 +1152,10 @@ pub(super) fn render(
         observation_root,
         plan.as_mut(),
     );
+    super::recovery::apply(recovery, &mut decision, plan.as_mut());
     // Preserve the existing unscoped guidance path for ambiguous arguments.
-    if context.native_guidance.is_some()
+    if !recognized
+        && context.native_guidance.is_some()
         && observation_root.is_none()
         && matches!(decision, SolutionDecision::Abstain(_))
     {
@@ -1137,7 +1166,7 @@ pub(super) fn render(
             "TermSense: pip refused to install into an externally managed Python environment.",
         );
     } else {
-        report_identity(&knowledge, &context);
+        report_identity(&knowledge, &context, recognized);
     }
     let active_start = Instant::now();
     let mut active = investigate_failure(
@@ -1179,6 +1208,7 @@ pub(super) fn render(
 
     if matches!(decision, SolutionDecision::Abstain(_))
         && active.action.is_none()
+        && !recognized
         && terminal_research::is_foreground_terminal()
     {
         if let Some(root) = knowledge
@@ -1260,7 +1290,7 @@ pub(super) fn render(
     match decision {
         SolutionDecision::Recommend(repair) => {
             if let Some(command) = portable_command(executable, &repair.argv) {
-                if context.native_guidance.is_none() {
+                if recognized || context.native_guidance.is_none() {
                     terminal_capture::line(&format!("  Interpretation: {}", repair.root_cause));
                 }
                 terminal_capture::line("  Suggested solution (manual):");
