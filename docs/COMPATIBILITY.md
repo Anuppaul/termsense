@@ -38,3 +38,16 @@ See the [README](../README.md) for installation, scoped inspection, and removal.
 Use `termsense run -- PROGRAM ARGS` for commands outside the automatic shell adapters. On a supported native failure, TermSense can inspect the resolved executable, the distro's installed package database, and package-owned manual and completion files. It uses the package version and documented syntax without launching the executable as a discovery probe. Package discovery currently supports Debian-family metadata. Literal Fish completion declarations can contribute inventory without sourcing a script. Bash and Zsh procedural completion files are listed as local references.
 
 `termsense command-knowledge PROGRAM` prints installed identity, option arity, subcommands, and source paths. `termsense dynamic-diagnose --status CODE -- PROGRAM ARGS` reads stderr on stdin and returns the structured local analysis. It may abstain for unfamiliar parser formats, missing documentation, competing corrections, or unsafe changes. Shell aliases, pipelines, interactive apps, and redirections retain the existing adapter behavior.
+
+### Diagnosis without a package database
+
+A subset of English diagnostics from `cut`, `sort`, `tr`, `grep`, `sed`, `diff`, `find`, `stat`, `tar`, `jq`, `curl` and `patch` can be recognized from the program, exit status and complete stderr alone. For example, both commands below consume the same saved message. Neither runs the failing command.
+
+```bash
+printf '%s\n' 'cut: invalid decreasing range' | termsense analyze cut --status 1
+printf '%s\n' 'cut: invalid decreasing range' | termsense dynamic-diagnose --status 1 -- cut -b 8-2 data
+```
+
+Look for `native_guidance` in the analysis or `context.native_guidance` in the dynamic report. Its `id`, `category`, `symptom` and `check` describe an observed problem and a manual next step. Clients should allow this optional field to be absent. The fallback accepts short ASCII messages with recognized trailers and withholds a match for conflicting output. Package-specific option corrections still require their own evidence.
+
+With an authorized `--observe-root`, an investigation can distinguish an absent final entry, a missing parent, and a path component that is a file. When the checks support a single cause, the repair report can include a more specific diagnostic instruction and a follow-up verification step. These observations describe the current state. TermSense does not create directories, change permissions or rerun the command.

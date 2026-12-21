@@ -30,24 +30,72 @@ pub(super) struct InvestigationReport {
 }
 
 impl InvestigationReport {
-    pub(super) fn uniquely_supports(&self, expected: Cause) -> bool {
-        let mut supported = self
-            .hypotheses
-            .iter()
-            .filter(|hypothesis| hypothesis.confidence == Confidence::Supported);
-        supported
-            .next()
-            .is_some_and(|hypothesis| hypothesis.cause == expected)
-            && supported.next().is_none()
-    }
-
-    pub(super) fn supported_cause(&self) -> Option<&'static str> {
+    fn unique_cause(&self) -> Option<Cause> {
         let mut supported = self
             .hypotheses
             .iter()
             .filter(|hypothesis| hypothesis.confidence == Confidence::Supported);
         let cause = supported.next()?.cause;
-        supported.next().is_none().then(|| cause.description())
+        supported.next().is_none().then_some(cause)
+    }
+
+    pub(super) fn uniquely_supports(&self, expected: Cause) -> bool {
+        self.unique_cause() == Some(expected)
+    }
+
+    pub(super) fn supported_cause(&self) -> Option<&'static str> {
+        self.unique_cause().map(Cause::description)
+    }
+
+    // These are post-failure checks. They never authorize a change or establish
+    // that an input, permission, or filesystem was the one the operator intended.
+    pub(super) fn filesystem_follow_up(&self) -> Option<(&'static str, &'static str)> {
+        if self.stop_reason != StopReason::SufficientEvidence || self.resource.is_none() {
+            return None;
+        }
+        Some(match self.unique_cause()? {
+            Cause::MissingEntry => (
+                "The parent is accessible. Check the final name, case and producing step before creating anything.",
+                "Confirm the intended entry now exists in that parent and the original operation can use it.",
+            ),
+            Cause::MissingParent => (
+                "Check the directory chain and expected mounts before considering any new directory.",
+                "Confirm the expected parent is present and traversable in the original filesystem namespace.",
+            ),
+            Cause::NonDirectoryComponent => (
+                "Identify the path component used as a directory and check its type. Preserve the existing entry.",
+                "Confirm each intermediate component in the corrected path resolves to a directory.",
+            ),
+            Cause::UnexpectedDirectory => (
+                "Check whether the operation needs a specific file inside this directory.",
+                "Confirm the selected file is the intended input and the original operation reads that file.",
+            ),
+            Cause::UnexpectedFile => (
+                "Identify the intended directory and preserve the regular file currently at this path.",
+                "Check the selected directory under the same working directory and runtime identity.",
+            ),
+            Cause::IncompatibleFormat => (
+                "Compare the observed file header with the required format before selecting an input.",
+                "Validate the intended input with its format-specific integrity check before processing it.",
+            ),
+            Cause::TargetAccessDenied => (
+                "Check the exact access mode, identity and access policy on the entry before changing permissions.",
+                "Verify only the required access under the original account and leave unrelated permissions unchanged.",
+            ),
+            Cause::DirectoryTraversalDenied => (
+                "Check search permission on the parent chain under the original account.",
+                "Verify the account can traverse the intended parent chain without a recursive permission change.",
+            ),
+            Cause::FilesystemBlocksExhausted => (
+                "Inspect available bytes on the filesystem containing the destination.",
+                "Check that sufficient space is available on the same filesystem for the requested operation.",
+            ),
+            Cause::FilesystemInodesExhausted => (
+                "Check free inodes on the destination filesystem even if free bytes remain.",
+                "Confirm that free inodes are available on the intended mount before creating an entry.",
+            ),
+            _ => return None,
+        })
     }
 }
 

@@ -511,7 +511,7 @@ fn investigate_failure(
     stderr: &str,
     knowledge: Option<&CommandKnowledge>,
     observation_root: Option<&std::path::Path>,
-    plan: Option<&super::repair_local::RepairReport>,
+    plan: Option<&mut super::repair_local::RepairReport>,
     syntax: &SolutionDecision,
 ) -> ActiveOutcome {
     if (!(1..128).contains(&context.status)
@@ -531,7 +531,7 @@ fn investigate_failure(
             runtime: None,
         };
     }
-    if let Some(action) = plan.and_then(active_repairs::from_local_repair) {
+    if let Some(action) = plan.as_deref().and_then(active_repairs::from_local_repair) {
         return ActiveOutcome {
             investigation: None,
             action: Some(action),
@@ -566,6 +566,14 @@ fn investigate_failure(
         })
         .flatten()
         .filter(|action| action.corroborated_by(&investigation));
+    if let Some(plan) = plan.filter(|plan| action.is_none() && plan.safety.observation_authorized) {
+        if let Some((instruction, verify)) = investigation.filesystem_follow_up() {
+            if let Some(check) = plan.required_diagnostic_checks.first_mut() {
+                check.instruction = instruction;
+                plan.post_repair_verification = Some(verify);
+            }
+        }
+    }
     ActiveOutcome {
         investigation: Some(investigation),
         action,
@@ -655,7 +663,7 @@ pub fn inspect_failure(
         &stderr,
         knowledge.as_ref(),
         observation_root,
-        plan.as_ref(),
+        plan.as_mut(),
         &decision,
     );
     if web_repair.as_ref().is_some_and(authoritative_web_conflict) {
@@ -1109,7 +1117,7 @@ pub(super) fn render(
         stderr,
         Some(&knowledge),
         observation_root,
-        plan.as_ref(),
+        plan.as_mut(),
         &decision,
     );
     let supported_cause = active
