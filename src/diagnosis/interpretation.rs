@@ -438,6 +438,16 @@ pub fn analyze(
         return report;
     }
     if report.observations.is_empty() {
+        if super::native_diagnostic::detect(program, status, stderr).is_some() {
+            let core = super::reasoning::evidence_report(program, status, stderr, true, false);
+            if let Some(guide) = core.native_guidance {
+                report.select(guide.id, "terminal_signature");
+                report.symptom = Some(guide.symptom);
+                report.verification_requirement = Some(guide.check);
+                report.supporting_lines.push(1);
+                return report;
+            }
+        }
         if diagnostic_formats::filesystem_reader(program) {
             // These readers have explicit, program-owned formats. A loose
             // message alone cannot establish which operation failed.

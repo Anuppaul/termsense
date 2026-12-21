@@ -1243,6 +1243,27 @@ complete -c example -l okay; touch /tmp/marker
     }
 
     #[test]
+    fn recognizes_packaged_option_aliases_without_host_manuals() {
+        let manual = parse_manual(
+            r#".SH DESCRIPTION
+.TP
+\fB\-n\fR, \fB\-\-quiet\fR, \fB\-\-silent\fR
+Suppress automatic printing.
+.TP
+.BR \-t ", " \-\-list
+List entries.
+.TP
+\fB\-\-test\fR
+Test integrity.
+"#,
+        );
+        for flag in ["-n", "--quiet", "--silent", "--list", "--test"] {
+            assert_eq!(manual.options.get(flag), Some(&ArgumentRequirement::None));
+            assert!(!manual.option_descriptions[flag].is_empty());
+        }
+    }
+
+    #[test]
     fn discovers_and_caches_installed_command_capabilities() {
         let directory = Scratch::new();
         for (tool, option) in [("sed", "--quiet"), ("tar", "--list"), ("xz", "--test")] {
@@ -1266,7 +1287,10 @@ complete -c example -l okay; touch /tmp/marker
             assert_eq!(
                 initial.options.get(option),
                 Some(&ArgumentRequirement::None),
-                "{tool}: option missing or unsafe to classify"
+                "{tool}: {option} missing or unsafe to classify, version={:?}, docs={:?}, options={}",
+                initial.version,
+                initial.documentation,
+                initial.options.len()
             );
             assert!(!initial.option_descriptions[option].is_empty());
             assert_eq!(initial.option_sources[option], Path::new(&manual));

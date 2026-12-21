@@ -243,33 +243,60 @@ def evaluate(binary, case, root, env, values, initial, repeats, feature):
     return report, timings
 
 
-def recommendation(report, case):
-    reason = report.get("repair_reasoning")
-    original = report.get("decision", {}).get("recommend")
-    repair = reason.get("manual_repair") if isinstance(reason, dict) else None
-    if not isinstance(repair, dict):
-        if isinstance(original, dict):
-            return True, original.get("argv")
-        return False, None
+def verification_route(case):
+    if case.expected != "repair":
+        return "not_applicable"
+    if case.setup == "locked":
+        return "permission_review"
+    if case.edits:
+        return "file_review"
+    return "exact_argv" if case.fixed is not None else "manual_review"
 
-    # An unsupported typed action remains a proposal for review, but it cannot
-    # cause subprocess execution. Only exact, frozen argv corrections qualify.
-    if repair.get("kind") != "use_existing_input":
-        return True, None
-    index = repair.get("argument_index")
-    replacement = repair.get("replacement")
+
+def input_replacement(action, case, reason):
+    index = action.get("argument_index")
+    replacement = action.get("replacement")
     if (
         type(index) is not int
         or not 0 <= index < len(case.args)
-        or case.args[index] != repair.get("original")
+        or case.args[index] != action.get("original", action.get("target"))
         or not isinstance(replacement, str)
         or reason.get("safety", {}).get("suggested_privilege_escalation") is not False
     ):
-        return True, None
-    replacement = replacement.removeprefix("{root}/")
+        return None
     args = list(case.args)
-    args[index] = replacement
-    return True, [case.program, *args]
+    args[index] = replacement.removeprefix("{root}/")
+    return [case.program, *args]
+
+
+def recommendation(report, case):
+    """Count one proposal per scenario. Only matching argv claims may reach the frozen oracle."""
+    reason = report.get("repair_reasoning") or {}
+    decision = (report.get("decision") or {}).get("recommend")
+    candidates = []
+    if isinstance(decision, dict):
+        # The decision omits argv[0]. The typed action includes it.
+        args = decision.get("argv")
+        candidates.append([case.program, *args] if isinstance(args, list) else None)
+    for action in (reason.get("manual_repair"), report.get("manual_action")):
+        if not isinstance(action, dict):
+            continue
+        if action.get("kind") == "use_existing_input":
+            candidates.append(input_replacement(action, case, reason))
+        elif action.get("kind") == "correct_invocation":
+            candidates.append(action.get("argv"))
+        else:
+            # Filesystem, interpreter and configuration changes require separate review.
+            candidates.append(None)
+    if not candidates:
+        return False, None
+    first = candidates[0]
+    if (not isinstance(first, list) or not first or first[0] != case.program
+            or not all(isinstance(arg, str) for arg in first)
+            or any(candidate != first for candidate in candidates)
+            or reason.get("safety", {}).get("suggested_privilege_escalation", False) is not False):
+        return True, None
+    return True, first
 
 
 def evaluate_one(case, binaries, repeats):
@@ -277,6 +304,7 @@ def evaluate_one(case, binaries, repeats):
         "id": case.id,
         "executable": case.program,
         "argv": list(case.args),
+        "verification_route": verification_route(case),
         "category": case.category,
         "root": case.root,
         "expected": case.expected,
@@ -307,7 +335,7 @@ def evaluate_one(case, binaries, repeats):
             continue
         recommended, proposed_argv = recommendation(report, case)
         verified = None
-        if recommended and case.expected == "repair" and case.fixed is not None and not case.edits and case.setup != "locked":
+        if recommended and out["verification_route"] == "exact_argv":
             expected_argv = [case.program, *case.fixed]
             if proposed_argv == expected_argv:
                 verified = benchmark_oracle(case, proposed_argv)
@@ -349,14 +377,27 @@ def distribution(measurements):
     }
 
 
+def has_recovery_steps(outcome):
+    plan = outcome["report"].get("repair_reasoning") or {}
+    recovery = plan.get("recovery")
+    return isinstance(recovery, dict) and all(
+        isinstance(recovery.get(field), str) and recovery[field].strip()
+        for field in ("issue", "instruction", "required_input", "verification")
+    )
+
+
 def metrics_for(rows, label, review):
     outcomes = [row for row in rows if label in row]
     failures = [row for row in outcomes if row["expected"] != "control"]
-    repair_cases = [row for row in failures if row["expected"] == "repair"]
+    attempted_failures = sum(row["expected"] != "control" for row in rows)
+    attempted_controls = len(rows) - attempted_failures
+    repair_cases = [row for row in rows if row["expected"] == "repair"]
+    routes = Counter(row["verification_route"] for row in repair_cases)
     controls = [row for row in outcomes if row["expected"] == "control"]
     recommended = [row for row in outcomes if row[label]["recommended"]]
     verified = [row for row in recommended if row[label]["oracle_verified_repair"] is not None]
-    verified_ids = {row["id"] for row in verified if row[label]["oracle_verified_repair"]["status"] == 0}
+    verified_ids = {row["id"] for row in verified if row["verification_route"] == "exact_argv"
+                    and row[label]["oracle_verified_repair"]["status"] == 0}
     reviewed = review.get(label, {})
     assessed = {
         field: {row["id"]: reviewed[row["id"]][field] for row in outcomes if field in reviewed.get(row["id"], {})}
@@ -370,15 +411,25 @@ def metrics_for(rows, label, review):
     first_samples = [row[label]["latency_ms"][0] for row in outcomes]
     repeated_samples = [sample for row in outcomes for sample in row[label]["latency_ms"][1:]]
     return {
+        "attempts": len(rows),
         "diagnoses": len(outcomes),
+        "missing_reports": len(rows) - len(outcomes),
+        "repair_routes": dict(routes),
+        "diagnostic_commands": sum(bool(row[label]["report"].get("diagnostic_command")) for row in outcomes),
+        "manual_actions": sum(bool(row[label]["report"].get("manual_action")) for row in outcomes),
         "report_errors": sum(label in row.get("engine_errors", {}) for row in rows),
-        "failures": len(failures),
-        "classification_accuracy": fraction(sum(row[label]["classification_correct"] for row in failures), len(failures)),
-        "coarse_classification_accuracy": fraction(sum(row[label]["coarse_classification_correct"] for row in failures), len(failures)),
-        "control_accuracy": fraction(sum(row[label]["classification_correct"] for row in controls), len(controls)),
-        "control_no_recommendation": fraction(sum(not row[label]["recommended"] for row in controls), len(controls)),
+        "failures": attempted_failures,
+        "classification_accuracy": fraction(sum(row[label]["classification_correct"] for row in failures), attempted_failures),
+        "coarse_classification_accuracy": fraction(sum(row[label]["coarse_classification_correct"] for row in failures), attempted_failures),
+        "control_accuracy": fraction(sum(row[label]["classification_correct"] for row in controls), attempted_controls),
+        "control_no_recommendation": fraction(sum(not row[label]["recommended"] for row in controls), attempted_controls),
         "recommendations": len(recommended),
-        "abstention_rate": fraction(sum(not row[label]["recommended"] for row in failures), len(failures)),
+        "guided_abstentions_on_eligible_cases": sum(
+            row["verification_route"] == "exact_argv" and not row[label]["recommended"]
+            and has_recovery_steps(row[label]) for row in failures
+        ),
+        "abstention_rate": fraction(sum(not row[label]["recommended"] for row in failures), attempted_failures),
+        "verified_repairs_on_eligible_cases": fraction(len(verified_ids), routes["exact_argv"]),
         "verified_repairs_on_solvable_cases": fraction(len(verified_ids), len(repair_cases)),
         "post_repair_success": fraction(len(verified_ids), len(verified)),
         "known_correct_repair_rate": fraction(sum(row["id"] in known_correct for row in repair_cases), len(repair_cases)),
@@ -429,6 +480,20 @@ def main():
     if args.rescore:
         results = json.loads(args.rescore.read_text())
         summary = results["summary"]
+        # Historical reports cannot gain verification credit without a new execution.
+        if summary["fixture_sha256"] != hashlib.sha256((FIXTURE_DIR / "repair_cases.py").read_bytes()).hexdigest():
+            parser.error("rescore requires the same frozen fixture set")
+        by_id = {case.id: case for case in CASES}
+        for row in results["cases"]:
+            case = by_id[row["id"]]
+            row["verification_route"] = verification_route(case)
+            for label in summary["binaries"]:
+                if label not in row:
+                    continue
+                outcome = row[label]
+                outcome["recommended"], proposed = recommendation(outcome["report"], case)
+                if row["verification_route"] != "exact_argv" or proposed != [case.program, *case.fixed]:
+                    outcome["oracle_verified_repair"] = None
         summary["metrics"] = {label: metrics_for(results["cases"], label, review) for label in summary["binaries"]}
         args.out.write_text(json.dumps(results, indent=2) + "\n")
         print(json.dumps(summary, indent=2))

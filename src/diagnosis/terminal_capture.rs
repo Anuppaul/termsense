@@ -597,6 +597,11 @@ fn render(
         line("TermSense: stderr is not valid UTF-8; diagnosis withheld.");
         return;
     };
+    let text = if program == "curl" && matches!(status, 3 | 7 | 22) {
+        super::recovery::curl_diagnostic(text).unwrap_or(text)
+    } else {
+        text
+    };
     let Some(visible) = diagnostic_text(text) else {
         line("TermSense: unsupported terminal controls; diagnosis withheld.");
         return;
@@ -609,14 +614,17 @@ fn render(
     let automatic = syntax || std::env::var("TERMSENSE_AUTO_DIAGNOSIS").as_deref() == Ok("1");
     if !advanced
         && executable.to_str().is_some_and(|executable| {
-            (observation_root.is_some()
-                || super::repair_web::externally_managed(executable, arguments, status, text))
+            let normal = observation_root.is_some()
+                || super::native_diagnostic::detect(program, i32::from(status), text).is_some()
+                || super::repair_web::externally_managed(executable, arguments, status, text);
+            (normal || super::recovery::supported(program))
                 && super::dynamic_engine::render(
                     executable,
                     arguments,
                     status,
                     text,
                     observation_root,
+                    !normal,
                 )
         })
     {
@@ -674,7 +682,14 @@ fn render(
             Outcome::Unknown | Outcome::KnowledgeUnavailable
         )
         && executable.to_str().is_some_and(|executable| {
-            super::dynamic_engine::render(executable, arguments, status, text, observation_root)
+            super::dynamic_engine::render(
+                executable,
+                arguments,
+                status,
+                text,
+                observation_root,
+                false,
+            )
         })
     {
         return;
@@ -701,7 +716,14 @@ fn render(
             };
             line(&format!("TermSense: possible issue: {id} (not confirmed)."));
             let compact = std::env::var("TERMSENSE_OUTPUT").as_deref() == Ok("compact");
-            line(&format!("  {}", next_check(id)));
+            if let Some(guide) = report.native_guidance {
+                line(&format!("  {}", guide.symptom));
+                if compact {
+                    line(&format!("  Check: {}", guide.check));
+                }
+            } else {
+                line(&format!("  {}", next_check(id)));
+            }
             if !compact {
                 for observation in &report.observations {
                     line(&format!("  Local check (current state): {observation}"));

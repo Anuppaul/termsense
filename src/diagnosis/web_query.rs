@@ -225,6 +225,10 @@ pub(super) fn repair_route(
         return query_for_issue(&context.executable, issue)
             .map(|query| (Cow::Borrowed(query), Some(issue)));
     }
+    if context.native_finding == Some(super::dynamic_reason::NativeFinding::GitRepositoryMissing) {
+        let issue = "git.repository_missing";
+        return query_for_issue("git", issue).map(|query| (Cow::Borrowed(query), Some(issue)));
+    }
     let message = stderr.to_ascii_lowercase();
     let issue = match context.category {
         MissingResource => "filesystem.path_missing",

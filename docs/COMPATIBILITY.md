@@ -38,3 +38,120 @@ See the [README](../README.md) for installation, scoped inspection, and removal.
 Use `termsense run -- PROGRAM ARGS` for commands outside the automatic shell adapters. On a supported native failure, TermSense can inspect the resolved executable, the distro's installed package database, and package-owned manual and completion files. It uses the package version and documented syntax without launching the executable as a discovery probe. Package discovery currently supports Debian-family metadata. Literal Fish completion declarations can contribute inventory without sourcing a script. Bash and Zsh procedural completion files are listed as local references.
 
 `termsense command-knowledge PROGRAM` prints installed identity, option arity, subcommands, and source paths. `termsense dynamic-diagnose --status CODE -- PROGRAM ARGS` reads stderr on stdin and returns the structured local analysis. It may abstain for unfamiliar parser formats, missing documentation, competing corrections, or unsafe changes. Shell aliases, pipelines, interactive apps, and redirections retain the existing adapter behavior.
+
+### Diagnosis without a package database
+
+A subset of English diagnostics from `cut`, `sort`, `tr`, `grep`, `sed`, `diff`, `find`, `stat`, `tar`, `jq`, `curl` and `patch` can be recognized from the program, exit status and complete stderr alone. For example, both commands below consume the same saved message. Neither runs the failing command.
+
+```bash
+printf '%s\n' 'cut: invalid decreasing range' | termsense analyze cut --status 1
+printf '%s\n' 'cut: invalid decreasing range' | termsense dynamic-diagnose --status 1 -- cut -b 8-2 data
+```
+
+Look for `native_guidance` in the analysis or `context.native_guidance` in the dynamic report. Its `id`, `category`, `symptom` and `check` describe an observed problem and a manual next step. Clients should allow this optional field to be absent. The fallback accepts short ASCII messages with recognized trailers and withholds a match for conflicting output. Package-specific option corrections still require their own evidence.
+
+### Manual corrections and output checks
+
+For simple invocations of system `cut`, `sort`, `tr`, `grep` and `sed`, the native error and original arguments can support a manual edit without a packaged manual. Supported cases include reversed ranges, a single zero position, a zero line address on a standalone print command, repeated separators, an incomplete character set, conflicting literal matchers and a missing substitution delimiter. Review the intended selection or transformation first. Complex scripts, in-place edits, extra options, ambiguous delimiters and unrecognized executables receive no such correction.
+
+Try `termsense run -- cut -b 5-2`. The original command fails. TermSense can suggest `cut -b 2-5` and keeps the original exit status. In `dynamic-diagnose`, `decision.recommend.argv` contains arguments only. The corresponding `manual_action.argv` includes the program. Neither is executed.
+
+Additional corrections use the current local file with explicit `--observe-root` authorization. For a single regular file passed to `stat` with a trailing slash, TermSense can suggest removing the slash. For an XZ stream rejected by an explicit LZMA test, it can suggest testing the same file in XZ mode. The header check cannot establish stream integrity. Neither correction is available from a filename alone.
+
+After reviewing and trying a correction independently, compare a known sample with its output. This example assumes the input was `abcdef` followed by a newline.
+
+```sh
+termsense verify-outcome <<'JSON'
+{
+  "program": "cut",
+  "before": {"status": 1, "stderr": "cut: invalid decreasing range", "complete": true},
+  "after": {"status": 0, "stderr": "", "complete": true},
+  "output_check": {"expected_stdout": "bcde\n", "observed_stdout": "bcde\n"}
+}
+JSON
+```
+
+The optional `output_check` compares supplied UTF-8 strings exactly, including trailing newlines. Each value is limited to 64 KiB. The report includes `output_match` only for a recognized failure followed by a successful exit and complete observations. A mismatch produces `successful_exit_output_mismatch`. Matching output is evidence about that sample only. The command never reruns the program and `repair_verified` remains false.
+
+With an authorized `--observe-root`, an investigation can distinguish an absent final entry, a missing parent, and a path component that is a file. When the checks support a single cause, the repair report can include a more specific diagnostic instruction and a follow-up verification step. These observations describe the current state. TermSense does not create directories, change permissions or rerun the command.
+
+### Recovery when the intended value is unknown
+
+Use `termsense run -- PROGRAM ARGS` for live terminal diagnosis. For a saved failure, supply the original program, arguments, exit status and complete English stderr to `dynamic-diagnose`. This example analyzes a date error without running `date`.
+
+```sh
+printf '%s\n' "date: invalid date '2030-15-09'" |
+  termsense dynamic-diagnose --status 1 -- date -d 2030-15-09
+```
+
+The month is outside the valid range. TermSense asks for the original calendar date and explains how to check the result. It leaves the day and month choice to the operator.
+
+A recognized case can add `repair_reasoning.recovery` to the report.
+
+| Field | Meaning |
+| --- | --- |
+| `issue` | The matched failure in this invocation |
+| `required_input` | What to obtain or confirm before acting |
+| `instruction` | The next step and any relevant alternatives |
+| `verification` | An independent observation to check after a reviewed change |
+
+A plan can accompany an abstention. Only `decision.recommend.argv` and a matching `manual_action.argv` describe an explicit invocation correction. Never execute text from a report automatically. Keep `context.category` for broad routing. The more specific `repair_reasoning.category` may distinguish `invalid_format`, `missing_file` and `missing_directory`.
+
+| Situation | Recovery behavior |
+| --- | --- |
+| Delimited fields, translation, match groups, quit commands and diff output | Check the original modes and operands. Offer a limited edit only for a recognized argument shape. |
+| AWK expressions, find predicates, stat formats, jq values and Make targets | Identify the missing field, argument, binding or definition. The requested operation determines the value. |
+| Compiler dialect and date precision | Preserve strict syntax-only checks or use a precision advertised by the failing program when applicable. |
+| Archive checks and file paths | With `--observe-root`, test for a single compatible sibling or a readable file candidate. The operator must confirm its identity. A sibling cannot restore lost data. |
+| Extraction, copy, links and patching | Retain overwrite protection. Review the destination, patch and target before any write. |
+| Certificate, manifest and endpoint failures | Obtain trust material and service addresses from their configured sources. TermSense does not select a trust anchor or probe hosts. |
+
+Scoped checks use relative operands within the authorized root and reject symlink traversal. Archive checks inspect bounded headers without extracting content. For two compressed siblings smaller than 512 bytes, the longer stream may be offered for an integrity test only when it starts with every byte of the shorter stream. A shared extension, similar name or identical header alone is insufficient. Single-member suggestions for ZIP are limited to a small, simple directory layout. Info-ZIP status 9 can accompany empty stderr, so the report leaves the cause open unless a local observation distinguishes a missing file from an invalid archive. The original exit status and standard output remain unchanged.
+
+### Supplying a missing choice
+
+When a diagnosis depends on your intent, check `repair_reasoning.recovery.repair_input_keys`. For a supported failure, repeat the saved diagnosis with one `--repair-input KEY=VALUE` per listed key. Keep the original command, status and stderr unchanged.
+
+```sh
+printf '%s\n' "date: invalid date '2030-15-09'" |
+  termsense dynamic-diagnose --status 1 --repair-input date=2030-09-15 -- date -d 2030-15-09
+```
+
+In this example the operator confirmed September 15. The report marks `operator_supplied` as true and proposes `date -d 2030-09-15` for manual review. Omitting the choice leaves the date unresolved. The command does not run. An unsupported key, a duplicate, a missing field or a value that fails validation returns an error. These fields are offline only and cannot be combined with `--official`.
+
+| Recognized situation | Input | Constraints |
+| --- | --- | --- |
+| Invalid find depth or type | `depth=2` or `type=f` | Nonnegative decimal depth or one of `b c d f l p s` |
+| Invalid diff context | `context=3` | Nonnegative number of lines |
+| Empty tr replacement | `replacement=XY` | Same length as the simple source set |
+| Missing stat format and path | `field=size` and `file=records.csv` | Choose size, name, mode or type. Supply both keys separately. |
+| Invalid calendar date | `date=2028-02-29` | Valid YYYY-MM-DD including leap-year checks |
+| Unmatched TAR or ZIP member | `member=docs/notes.txt` | Read-only listing or test, with no automatic member choice already present |
+| XZ decoder ceiling | `memory-mib=32` | Higher than the original MiB limit and at least the reported requirement. Check available memory before use. |
+| Unbound jq string variable | `string=demo` | Single variable filter and a public value consisting of letters, digits or underscores |
+| Unreadable X.509 input | `certificate=public.pem` | This parses a public certificate without changing the trust store. |
+
+| AWK negative index or undefined numeric call | `field=2` or `builtin=sqrt` | Simple BEGIN programs with a variable index or a single unsigned integer literal. Allowed built-ins are int, sqrt, sin, cos and length. |
+| Existing gzip or bzip2 output | `stream=stdout` | Supply a binary-safe consumer yourself. No force option or shell redirection is added. |
+| Unknown Make target | `reviewed-target=docs` | Review the project first. Make can run arbitrary recipes. |
+| Local curl listener or HTTP 404 | `port=8080` or `route=/docs` | Simple IPv4 loopback URL with explicit port and proxy bypass. Retain the host, scheme and request flags. No probing. |
+| Occupied unzip destination | `new-directory=extracted` | Requires scope. Use a new directory with no overwrite. Inspect archive paths first. |
+| Malformed dd block size | `bytes=4096` and `new-output=copy` | Requires scope. Use 1 to 16777216 bytes and a separate unused destination. Add exclusive creation. |
+| Existing exclusive dd output or link destination | `new-output=copy` or `new-link=alias` | Requires scope. Keep exclusive creation or use ln -T without replacement. |
+| Unreadable CA bundle | `approved-ca=roots.pem` | Requires scope. Select an independently approved file distinct from the leaf. Never bypass chain verification. |
+| Invalid strict SHA-256 manifest | `trusted-manifest=checksums` | Requires scope. Authenticate the replacement and review all paths independently. Keep strict verification. |
+| Missing or malformed patch | `reviewed-patch=change.diff` | Requires scope. Review the patch yourself. Only a dry run can be proposed. |
+
+If `repair_input_requires_scope` is true, run the diagnosis from the original directory and pass `--observe-root` with an absolute directory you authorize. TermSense checks path metadata without following symlinks. It requires readable regular inputs with one hard link and, for new destinations, an unused name in a writable directory. These checks are a snapshot. Recheck before running any suggestion. Metadata does not establish trust or authenticate contents.
+
+Each value is limited to 128 ASCII bytes. Supply simple relative paths with no hidden or traversal components. Never put secrets in a field. They appear in command history and can be included in the report. Supplied paths are choices for review and do not grant permission to read files.
+
+### File and build diagnostics
+
+Dynamic reports distinguish source files, output parents, missing build prerequisites and malformed inputs. For example, a missing file listed inside a checksum manifest requires restoring the payload. A mismatched checksum requires an independent integrity check. Perl status 255 is recognized only for supported syntax and version diagnostics. A generic application exception or failed Make recipe gets checks without a guessed fix. A failed batch patch dry run can leave stderr empty. In that case TermSense needs scoped metadata for the original file and patch before it can narrow the failure. Inspect standard output for exact hunk details.
+
+With an explicit observation root, a failed `tar -tf` member listing can identify the sole regular member of a complete uncompressed USTAR file smaller than 16 KiB. Inspection reads a bounded copy and checks the header checksum, size, member type and end markers. Only timestamp metadata is allowed in an optional PAX header. No member content is emitted or extracted. Multiple entries, path overrides, unsafe names, unsupported layouts and incomplete input do not produce an inferred member name.
+
+### Output conflicts
+
+The original failure remains a `resource_conflict` in the context and observed failure. If scoped metadata confirms separate regular input and output files for a supported non-overwriting compression, exclusive copy or hard-link operation, the repair plan identifies the incompatible destination as `invalid_input`. The `occupied_output` field names the file to preserve. Without that evidence, the report keeps the conflict unresolved. A file may have changed since the command failed.

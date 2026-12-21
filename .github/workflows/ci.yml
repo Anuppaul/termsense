@@ -20,6 +20,18 @@ jobs:
         run: |
           cargo install cargo-audit --locked --version 0.23.0
           cargo audit --deny warnings
+  release-manuals:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Verify installed manual discovery on the release host
+        run: |
+          sudo apt-get update
+          RUNNER_ENVIRONMENT="${{ runner.environment }}" bash scripts/prepare-runner-manuals.sh
+          cargo test --locked --bin termsense diagnosis::dynamic_knowledge::tests::
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 20

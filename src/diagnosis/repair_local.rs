@@ -15,8 +15,17 @@ pub(super) const GENERIC_NATIVE_CHECK: &str =
     "Collect the first complete native failure message and the installed version for the exact operation.";
 
 #[derive(Serialize)]
+#[serde(untagged)]
+pub(super) enum ReportCategory {
+    General(ErrorCategory),
+    Detail(&'static str),
+}
+
+#[derive(Serialize)]
 pub(super) struct RepairReport {
-    pub(super) category: ErrorCategory,
+    pub(super) category: ReportCategory,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) recovery: Option<super::recovery::Recovery>,
     pub(super) observed_failure: ObservedFailure,
     pub(super) confirmed_facts: Vec<ConfirmedFact>,
     pub(super) hypotheses: Vec<String>,
@@ -240,9 +249,20 @@ pub(super) fn resource_report(
     resource: &str,
     matches: impl Fn(&str) -> bool,
 ) -> Option<String> {
+    if resource.is_empty() {
+        return None;
+    }
     let mut bound = messages.iter().filter_map(|message| {
         let (before, after) = message.split_once(resource)?;
-        if after.contains(resource) || !dynamic_reason::has_literal(message, resource) {
+        // An exact "operand: errno" record has just one operand. A short
+        // name such as "dir" may also be a substring of the fixed errno.
+        let fixed_errno = before.is_empty()
+            && matches!(
+                after,
+                ": Is a directory" | ": Not a directory" | ": No such file or directory"
+            );
+        let ambiguous = after.contains(resource) || !dynamic_reason::has_literal(message, resource);
+        if !fixed_errno && ambiguous {
             return None;
         }
         // A path can itself contain text that looks like "for reading" or
@@ -708,7 +728,7 @@ impl FileFormat {
         }
     }
 
-    fn minimum_size(self) -> usize {
+    pub(super) fn minimum_size(self) -> usize {
         match self {
             Self::Gzip => 20,
             Self::Bzip2 => 14,
@@ -726,7 +746,7 @@ impl FileFormat {
     }
 }
 
-fn local_evidence(report: &mut RepairReport, kind: RepairSourceKind, resource: &str) {
+pub(super) fn local_evidence(report: &mut RepairReport, kind: RepairSourceKind, resource: &str) {
     report.supporting_sources.push(RepairSource {
         kind,
         location: resource.to_owned(),
@@ -939,6 +959,25 @@ fn unnamed_missing_input<'a>(
     missing
 }
 
+// A check is useful even when the evidence cannot support a command edit.
+// More specific observations and recovery plans can replace these checks.
+fn verification(context: &ErrorContext) -> Option<&'static str> {
+    use dynamic_reason::NativeFinding;
+    match context.native_guidance.map(|guide| guide.id) {
+        Some("sort.disorder") => return Some("Repeat the order check with the same keys and locale. Confirm the row count and the order at the reported boundary."),
+        Some("jq.module_missing") => return Some("Resolve the intended module with the original search paths and check a known input against the expected output."),
+        Some("jq.index_type") => return Some("Test representative values of each expected JSON type and confirm the filter returns the intended field."),
+        _ => {}
+    }
+    match (context.executable.as_str(), context.category, context.native_finding) {
+        ("cat", ErrorCategory::PermissionDenied, _) => Some("Check read access as the original account and confirm no broader access was granted. Avoid printing sensitive contents."),
+        ("python3", ErrorCategory::DependencyUnavailable, _) => Some("Check the module origin in the selected environment and confirm the project loads the intended dependency."),
+        (_, ErrorCategory::MissingEnvironment, Some(NativeFinding::EnvironmentKey)) => Some("Check that the variable is present in the original launch environment without logging its value. Confirm the application passes the failing step."),
+        (_, ErrorCategory::DependencyUnavailable, Some(NativeFinding::CompilerHeader)) => Some("Repeat the syntax check with the same include paths. Verify the compiler resolved the intended header and version."),
+        _ => None,
+    }
+}
+
 pub(super) fn assess(
     context: &ErrorContext,
     stderr: &str,
@@ -946,7 +985,13 @@ pub(super) fn assess(
     observation_root: Option<&Path>,
 ) -> Option<RepairReport> {
     if (!(1..128).contains(&context.status)
-        && !(context.status == 128 && context.native_finding.is_some()))
+        && !(context.status == 128 && context.native_finding.is_some())
+        && !(context.status == 255
+            && context.executable == "perl"
+            && matches!(
+                context.category,
+                ErrorCategory::InvalidInput | ErrorCategory::VersionIncompatible
+            )))
         || matches!(
             context.category,
             ErrorCategory::Success
@@ -994,12 +1039,25 @@ pub(super) fn assess(
     };
     let unnamed = unnamed_missing_input(context, &messages, knowledge, observation_root);
     let resource = resource.or(format_resource).or(unnamed);
-    let (kind, default_instruction) = diagnostic(category);
+    let (mut kind, default_instruction) = diagnostic(category);
+    if context.native_guidance.is_some() {
+        kind = CheckKind::NativeDiagnostic;
+    } else if category == ErrorCategory::InvalidInput && resource.is_some() {
+        let directory = resource.and_then(|path| {
+            resource_report(&messages, path, |text| text.ends_with(": Is a directory"))
+        });
+        if directory.is_some() {
+            kind = CheckKind::InputPath;
+        }
+    }
     let instruction = context
-        .native_finding
-        .map_or(default_instruction, |finding| finding.next_check());
+        .native_guidance
+        .map(|guide| guide.check)
+        .or_else(|| context.native_finding.map(|finding| finding.next_check()))
+        .unwrap_or(default_instruction);
     let mut report = RepairReport {
-        category,
+        category: ReportCategory::General(category),
+        recovery: None,
         observed_failure: ObservedFailure {
             executable: evidence_text::clean(&context.executable, 255, false),
             status: context.status,
@@ -1020,7 +1078,7 @@ pub(super) fn assess(
         }],
         manual_repair: None,
         expected_outcome: None,
-        post_repair_verification: None,
+        post_repair_verification: verification(context),
         supporting_sources: Vec::new(),
         safety: SafetyAssessment {
             repair_executed: false,
@@ -1173,6 +1231,19 @@ mod tests {
         fn drop(&mut self) {
             fs::remove_dir_all(&self.0).unwrap();
         }
+    }
+
+    #[test]
+    fn distinguishes_operand_names_from_the_fixed_errno_text() {
+        let entry = ["dir: Is a directory"];
+        let check = |text: &str| text.ends_with("Is a directory");
+        let result = resource_report(&entry, "dir", check);
+        assert_eq!(result.as_deref(), Some("<operand>: Is a directory"));
+        let duplicate = ["dir: dir: Is a directory"];
+        assert!(resource_report(&duplicate, "dir", check).is_none());
+        assert!(resource_report(&entry, "di", check).is_none());
+        let missing = ["file: No such file or directory"];
+        assert!(resource_report(&missing, "file", missing_path_message).is_some());
     }
 
     #[test]
