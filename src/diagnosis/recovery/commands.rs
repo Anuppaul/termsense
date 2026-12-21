@@ -40,8 +40,11 @@ fn compiler(args: &[String], text: &str) -> Option<Recovery> {
     let [standard, strict, syntax, file] = args else {
         return None;
     };
-    if standard != "-std=c99" || strict != "-pedantic-errors" || syntax != "-fsyntax-only"
-        || !operand(file) || !file.ends_with(".c")
+    if standard != "-std=c99"
+        || strict != "-pedantic-errors"
+        || syntax != "-fsyntax-only"
+        || !operand(file)
+        || !file.ends_with(".c")
     {
         return None;
     }
@@ -50,7 +53,13 @@ fn compiler(args: &[String], text: &str) -> Option<Recovery> {
     let (location, feature) = first.split_once(": error: ISO C99 does not support '")?;
     let (row, col) = location.split_once(':')?;
     let feature = feature.strip_suffix("' [-Wpedantic]")?;
-    if !positive(row) || !positive(col) || !matches!(feature, "_Static_assert" | "_Atomic" | "_Generic" | "_Alignas" | "_Alignof") {
+    if !positive(row)
+        || !positive(col)
+        || !matches!(
+            feature,
+            "_Static_assert" | "_Atomic" | "_Generic" | "_Alignas" | "_Alignof"
+        )
+    {
         return None;
     }
     if let Some(source) = lines.next() {

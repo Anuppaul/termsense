@@ -1,5 +1,7 @@
 //! Decisions involving files, services, configuration and user intent.
-use super::{operand, simple, ErrorCategory::*, ErrorContext, Recovery, RepairSourceKind, ScopedPath};
+use super::{
+    operand, simple, ErrorCategory::*, ErrorContext, Recovery, RepairSourceKind, ScopedPath,
+};
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
@@ -21,7 +23,11 @@ fn cat_candidate(root: &Path, name: &str, directory: bool) -> Option<String> {
     } else {
         let parent = path.parent()?;
         regular(root, parent.to_str()?)?;
-        parent.parent()?.join(path.file_name()?).to_str()?.to_owned()
+        parent
+            .parent()?
+            .join(path.file_name()?)
+            .to_str()?
+            .to_owned()
     };
     if !operand(&candidate) || candidate.len() > 256 {
         return None;
@@ -32,7 +38,8 @@ fn cat_candidate(root: &Path, name: &str, directory: bool) -> Option<String> {
 
 fn curl(args: &[String], code: i32, text: &str) -> Option<Recovery> {
     let mut urls = args.iter().filter_map(|arg| {
-        arg.strip_prefix("http://").or_else(|| arg.strip_prefix("https://"))
+        arg.strip_prefix("http://")
+            .or_else(|| arg.strip_prefix("https://"))
     });
     let authority = urls.next()?.split(['/', '?', '#']).next()?;
     if urls.next().is_some() || authority.contains('@') {
@@ -44,7 +51,9 @@ fn curl(args: &[String], code: i32, text: &str) -> Option<Recovery> {
         let line = line.trim();
         line.starts_with("% Total    % Received % Xferd")
             || line.starts_with("Dload  Upload   Total")
-            || line.bytes().all(|b| b.is_ascii_digit() || b" :.-\r".contains(&b))
+            || line
+                .bytes()
+                .all(|b| b.is_ascii_digit() || b" :.-\r".contains(&b))
     }) {
         return None;
     }
@@ -93,8 +102,10 @@ fn trust_error(text: &str, file: &str) -> bool {
         let Some((id, reason)) = line.split_once(":error:") else {
             return false;
         };
-        if id.is_empty() || !id.bytes().all(|b| b.is_ascii_hexdigit())
-            || !(reason.contains(":asn1 encoding routines:") || reason.contains(":x509 certificate routines:"))
+        if id.is_empty()
+            || !id.bytes().all(|b| b.is_ascii_hexdigit())
+            || !(reason.contains(":asn1 encoding routines:")
+                || reason.contains(":x509 certificate routines:"))
         {
             return false;
         }

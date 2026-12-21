@@ -101,7 +101,8 @@ fn archive_failure(
             "Use a read-only listing or integrity test and confirm the expected archive before extraction.",
         ).detail("invalid_format")
     };
-    let Some(candidate) = root.and_then(|dir| alternative(dir, &context.executable, name, missing)) else {
+    let Some(candidate) = root.and_then(|dir| alternative(dir, &context.executable, name, missing))
+    else {
         return plan;
     };
     plan.replace(&context.argv, 1, &candidate,
@@ -143,22 +144,25 @@ fn bzip_failure(text: &str, file: &str) -> Option<bool> {
 }
 
 fn memory_limit(text: &str, name: &str) -> bool {
-    let Some(line) = text.strip_prefix(&format!("xz: {name}: Memory usage limit reached\nxz: ")) else {
+    let Some(line) = text.strip_prefix(&format!("xz: {name}: Memory usage limit reached\nxz: "))
+    else {
         return false;
     };
-    let Some((required, limit)) = line.split_once(" MiB of memory is required. The limit is ") else {
+    let Some((required, limit)) = line.split_once(" MiB of memory is required. The limit is ")
+    else {
         return false;
     };
     required.parse::<u32>().is_ok()
-        && limit.strip_suffix(" MiB.").is_some_and(|s| s.parse::<u32>().is_ok())
+        && limit
+            .strip_suffix(" MiB.")
+            .is_some_and(|s| s.parse::<u32>().is_ok())
 }
 
 pub(super) fn recognize(ctx: &ErrorContext, text: &str, root: Option<&Path>) -> Option<Recovery> {
     let program = ctx.executable.as_str();
     let args = ctx.argv.as_slice();
-    let failure = |file: &str, missing, short| {
-        Some(archive_failure(ctx, root, file, missing, short))
-    };
+    let failure =
+        |file: &str, missing, short| Some(archive_failure(ctx, root, file, missing, short));
     match (program, ctx.status, args) {
         ("tar", 2, [mode, name]) if mode == "-tf" && operand(name) => {
             if text == format!("tar: {name}: Cannot open: No such file or directory\ntar: Error is not recoverable: exiting now") {

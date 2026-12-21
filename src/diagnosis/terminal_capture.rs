@@ -677,7 +677,14 @@ fn render(
             Outcome::Unknown | Outcome::KnowledgeUnavailable
         )
         && executable.to_str().is_some_and(|executable| {
-            super::dynamic_engine::render(executable, arguments, status, text, observation_root, false)
+            super::dynamic_engine::render(
+                executable,
+                arguments,
+                status,
+                text,
+                observation_root,
+                false,
+            )
         })
     {
         return;

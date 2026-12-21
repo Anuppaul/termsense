@@ -619,12 +619,8 @@ pub fn inspect_failure(
             .and_then(|knowledge| knowledge.version.as_deref()),
         installed_environment().as_deref(),
     );
-    let recovery = super::recovery::recognize(
-        &mut context,
-        &stderr,
-        knowledge.as_ref(),
-        observation_root,
-    );
+    let recovery =
+        super::recovery::recognize(&mut context, &stderr, knowledge.as_ref(), observation_root);
     let web = if official
         && !matches!(
             context.category,
@@ -781,9 +777,12 @@ fn portable_command(executable: &str, args: &[String]) -> Option<String> {
         .map(|word| {
             // Permit only a generated literal capture followed by one back reference.
             let capture = executable == "grep"
-                && word.strip_prefix('(')
+                && word
+                    .strip_prefix('(')
                     .and_then(|s| s.strip_suffix(r")\1"))
-                    .is_some_and(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'));
+                    .is_some_and(|s| {
+                        !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+                    });
             if (word.contains('\\') && !capture) || word.is_empty() {
                 return None;
             }
@@ -1121,7 +1120,8 @@ pub(super) fn render(
     let Some(knowledge) = dynamic_knowledge::discover(executable) else {
         return false;
     };
-    let recovery = super::recovery::recognize(&mut context, stderr, Some(&knowledge), observation_root);
+    let recovery =
+        super::recovery::recognize(&mut context, stderr, Some(&knowledge), observation_root);
     let recognized = recovery.is_some();
     if recovery_only && !recognized {
         return false;

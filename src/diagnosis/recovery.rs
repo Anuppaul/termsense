@@ -96,7 +96,8 @@ fn operand(value: &str) -> bool {
         && value.split('/').all(|s| {
             !s.is_empty()
                 && !s.starts_with('.')
-                && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"._- ".contains(&b))
+                && s.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"._- ".contains(&b))
         })
 }
 
@@ -106,7 +107,10 @@ fn system_command(context: &ErrorContext, known: &CommandKnowledge) -> bool {
         return false;
     }
     let path = &known.executable;
-    if !matches!(path.parent().and_then(Path::to_str), Some("/usr/bin" | "/bin")) {
+    if !matches!(
+        path.parent().and_then(Path::to_str),
+        Some("/usr/bin" | "/bin")
+    ) {
         return false;
     }
     let Some(name) = path.file_name().and_then(|s| s.to_str()) else {
@@ -124,8 +128,23 @@ fn system_command(context: &ErrorContext, known: &CommandKnowledge) -> bool {
 pub(super) fn supported(program: &str) -> bool {
     matches!(
         program,
-        "cat" | "tr" | "awk" | "gzip" | "bzip2" | "xz" | "unzip" | "tar" | "jq"
-            | "openssl" | "make" | "cc" | "date" | "dd" | "sha256sum" | "ln" | "patch"
+        "cat"
+            | "tr"
+            | "awk"
+            | "gzip"
+            | "bzip2"
+            | "xz"
+            | "unzip"
+            | "tar"
+            | "jq"
+            | "openssl"
+            | "make"
+            | "cc"
+            | "date"
+            | "dd"
+            | "sha256sum"
+            | "ln"
+            | "patch"
             | "curl"
     )
 }
