@@ -39,6 +39,9 @@ enum Command {
         /// Print structured provider results and manual checks.
         #[arg(long)]
         json: bool,
+        /// Compare these explicitly reviewed public HTTPS pages instead of searching providers.
+        #[arg(long = "source", value_name = "HTTPS_URL")]
+        sources: Vec<String>,
         #[arg(required = true)]
         words: Vec<String>,
     },
@@ -576,9 +579,10 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
         Command::Search {
             approve,
             json,
+            sources,
             words,
         } => {
-            diagnosis::web_search::search(&words.join(" "), approve, json)?;
+            diagnosis::web_search::search(&words.join(" "), approve, json, &sources)?;
         }
         Command::Fix {
             json,

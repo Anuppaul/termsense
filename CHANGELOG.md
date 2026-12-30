@@ -2,6 +2,13 @@
 
 - Release policy: the owner approved the model-free diagnostic prerelease without detached publisher signing. CI, RustSec, license review, provenance and SHA-256 verification remain required.
 
+## Debian 0.2.0~rc.1-17
+
+- Share provider denial/backoff state between explicit and automatic research; surface backoff rather than interpreting it as missing evidence. Keep independent authorized sources available.
+- Reserve bounded page retrieval time after index queries, use five seconds by default for authorized manuals, and compare up to three separately granted origins in parallel.
+- Add reviewed-source comparison, adjacent visible prose/code extraction for exact allowlisted manual checks, source-family deduplication and contradiction withholding.
+- Discover Ubuntu section 1 manuals by installed release and package-owned manual name; require matching published package identity. Add live source comparison and Ubuntu manual verification.
+
 ## Debian 0.2.0~rc.1-16
 
 - Stop reviewed search on matching official spelling or conditional resolution documentation; suppress unrelated provider links, and rank general results by topic coverage and source relevance.

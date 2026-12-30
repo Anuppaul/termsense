@@ -67,7 +67,7 @@ class LiveResearch(unittest.TestCase):
             return report["providers"][0]
         live = search()
         self.assertEqual(live["provider"], "mwmbl")
-        if live["status"] == "unavailable":
+        if live["status"] in ("unavailable", "backoff"):
             self.skipTest("web index unavailable")
         self.assertEqual(live["status"], "live")
         if not live["results"]:
@@ -158,7 +158,7 @@ class LiveResearch(unittest.TestCase):
             print("LIVE unfamiliar rejection", executable, typo, status,
                   "independent fix", corrected, good.returncode, flush=True)
         # Read a newly discovered real public manual, rather than a catalog card.
-        self.env["TERMSENSE_WEBPAGE_TIMEOUT_MS"] = "5000"
+        # Exercise the default budget, not a test-only override.
         data = subprocess.run([BIN, "command-knowledge", "wc", "--official"], env=self.env,
                               text=True, capture_output=True, timeout=12)
         self.assertEqual(data.returncode, 0, data.stderr)
@@ -176,3 +176,35 @@ class LiveResearch(unittest.TestCase):
         self.assertTrue(any("manpages.debian.org/bookworm/coreutils/wc.1.en.html" in doc["location"]
                             and doc["option_count"] > 0 for doc in report["documents"]), report)
         print("LIVE dynamic manual extraction", report["documents"], flush=True)
+
+
+    def test_two_fresh_public_webpages(self):
+        origins = ["https://docs.digitalocean.com", "https://docs.cpanel.net"]
+        sources = [
+            origins[0] + "/support/how-do-i-fix-disk-space-issues-on-my-droplet/",
+            origins[1] + "/knowledge-base/general-server-administration/how-to-manage-your-hard-drive-space/",
+        ]
+        subprocess.run([BIN, "research-policy", "web"], env=self.env, check=True)
+        grant = subprocess.run([BIN, "research-policy", "webpage-session", *origins],
+                               env=self.env, text=True, capture_output=True, check=True)
+        self.env["TERMSENSE_RESEARCH_WEBPAGE_SESSION"] = grant.stdout.strip()
+        args = [BIN, "search", "--approve", "--json", "--source", sources[0],
+                "--source", sources[1], "disk", "space"]
+        result = subprocess.run(args, env=self.env, text=True, capture_output=True,
+                                check=True, timeout=10)
+        report = json.loads(result.stdout)
+        self.assertFalse(report["repair_executed"])
+        self.assertFalse(report["providers"], "Reviewed sources must not fan out to providers")
+        print("LIVE two-source extraction", report["page_results"], flush=True)
+        check = report["corroborated_check"]
+        self.assertIsNotNone(check, report)
+        self.assertEqual(check["check"], "df -h")
+        self.assertEqual(set(check["sources"]), set(sources))
+        independent = subprocess.run(["df", "-h"], env=self.env, capture_output=True,
+                                     text=True, timeout=3, check=True)
+        self.assertIn("Filesystem", independent.stdout)
+        print("LIVE two independent source directives corroborated; independent df -h exit 0", flush=True)
+        subprocess.run([BIN, "research-policy", "revoke"], env=self.env, check=True)
+        revoked = subprocess.run(args, env=self.env, capture_output=True, text=True, timeout=3)
+        self.assertNotEqual(revoked.returncode, 0)
+        self.assertIn("blocked", revoked.stderr)

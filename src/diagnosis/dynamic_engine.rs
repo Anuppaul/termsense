@@ -196,6 +196,7 @@ fn load_page(
                 if !matches!(
                     error,
                     super::dynamic_fetch::FetchError::Budget
+                        | super::dynamic_fetch::FetchError::Deadline
                         | super::dynamic_fetch::FetchError::Unauthorized
                 ) {
                     if let Some(cache) = &mut cache {
@@ -340,7 +341,7 @@ fn official_evidence(knowledge: &CommandKnowledge, root: &PublicPageUrl) -> Offi
         .ok()
         .and_then(|value| value.parse::<u64>().ok())
         .filter(|value| (250..=5_000).contains(value))
-        .map_or(research::AUTOMATIC_TIMEOUT, Duration::from_millis);
+        .map_or(Duration::from_secs(5), Duration::from_millis);
     let deadline = Instant::now() + timeout;
     let mut budget = PageBudget::new(deadline, PAGE_LIMIT);
     let mut queue = vec![root.clone()];
@@ -375,6 +376,17 @@ fn official_evidence(knowledge: &CommandKnowledge, root: &PublicPageUrl) -> Offi
         } = loaded;
         if !content.insert(page.fingerprint.clone()) {
             continue;
+        }
+        if final_url.host() == "manpages.ubuntu.com" {
+            // The Ubuntu URL is command-specific, not package-specific. Reject
+            // an alternative implementation's manual (e.g. GNU versus uutils).
+            let provider = page.text.split_once("Provided by:")
+                .and_then(|(_, rest)| rest.split_whitespace().next());
+            let package = knowledge.package.as_deref().and_then(|value| value.split(':').next());
+            if provider.is_none() || provider != package {
+                evidence.failures.push("Ubuntu manual package identity did not match installed ownership.".into());
+                continue;
+            }
         }
         let compatibility = dynamic_reason::page_version_compatibility(
             name,
@@ -486,18 +498,27 @@ fn installed_environment() -> Option<String> {
 
 // Derive a public distribution manual from trusted installed package metadata,
 /// never from operands, arbitrary stderr, or an executable-provided URL.
-fn debian_manual(knowledge: &CommandKnowledge) -> Option<PublicPageUrl> {
+fn distribution_manual(knowledge: &CommandKnowledge) -> Option<PublicPageUrl> {
     let system = super::system_context::local().ok()?;
-    if system.os.as_deref() != Some("debian") {
-        return None;
-    }
-    let suite = match system.os_version.as_deref()?.split('.').next()? {
-        "12" => "bookworm",
-        "13" => "trixie",
+    distribution_manual_for(knowledge, system.os.as_deref()?, system.os_version.as_deref()?)
+}
+
+fn distribution_manual_for(
+    knowledge: &CommandKnowledge,
+    os: &str,
+    version: &str,
+) -> Option<PublicPageUrl> {
+    let suite = match (os, version) {
+        ("debian", version) if version.split('.').next() == Some("12") => "bookworm",
+        ("debian", version) if version.split('.').next() == Some("13") => "trixie",
+        ("ubuntu", "20.04") => "focal",
+        ("ubuntu", "22.04") => "jammy",
+        ("ubuntu", "24.04") => "noble",
+        ("ubuntu", "26.04") => "resolute",
         _ => return None,
     };
     let package = knowledge.package.as_deref()?.split(':').next()?;
-    let name = knowledge.executable.file_name()?.to_str()?;
+    let name = std::path::Path::new(&knowledge.requested).file_name()?.to_str()?;
     let valid = |word: &str| {
         !word.is_empty()
             && word.len() <= 64
@@ -517,10 +538,12 @@ fn debian_manual(knowledge: &CommandKnowledge) -> Option<PublicPageUrl> {
     {
         return None;
     }
-    PublicPageUrl::parse(&format!(
-        "https://manpages.debian.org/{suite}/{package}/{name}.1.en.html"
-    ))
-    .ok()
+    let url = if os == "ubuntu" {
+        format!("https://manpages.ubuntu.com/manpages/{suite}/man1/{name}.1.html")
+    } else {
+        format!("https://manpages.debian.org/{suite}/{package}/{name}.1.en.html")
+    };
+    PublicPageUrl::parse(&url).ok()
 }
 
 fn available_root(knowledge: &CommandKnowledge) -> Option<PublicPageUrl> {
@@ -529,7 +552,7 @@ fn available_root(knowledge: &CommandKnowledge) -> Option<PublicPageUrl> {
         .as_deref()
         .and_then(|url| PublicPageUrl::parse(url).ok())
         .filter(PageBudget::authorized)
-        .or_else(|| debian_manual(knowledge).filter(PageBudget::authorized))
+        .or_else(|| distribution_manual(knowledge).filter(PageBudget::authorized))
 }
 
 fn authorized_root(knowledge: &CommandKnowledge) -> Result<PublicPageUrl, String> {
@@ -1437,6 +1460,25 @@ pub(super) fn render(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn distribution_manual_requires_package_owned_section_one_and_known_release() {
+        let mut knowledge = CommandKnowledge::identity("wc", "/usr/bin/coreutils".into());
+        knowledge.package = Some("rust-coreutils".into());
+        knowledge.version = Some("0.10.0".into());
+        assert!(distribution_manual_for(&knowledge, "ubuntu", "26.04").is_none());
+        knowledge.documentation.push("/usr/share/man/man1/wc.1.gz".into());
+        assert_eq!(
+            distribution_manual_for(&knowledge, "ubuntu", "26.04").unwrap().as_str(),
+            "https://manpages.ubuntu.com/manpages/resolute/man1/wc.1.html"
+        );
+        assert_eq!(
+            distribution_manual_for(&knowledge, "ubuntu", "24.04").unwrap().as_str(),
+            "https://manpages.ubuntu.com/manpages/noble/man1/wc.1.html"
+        );
+        assert!(distribution_manual_for(&knowledge, "ubuntu", "99.99").is_none());
+        assert!(distribution_manual_for(&knowledge, "fedora", "43").is_none());
+    }
 
     #[test]
     fn official_links_stay_under_the_installed_metadata_project() {

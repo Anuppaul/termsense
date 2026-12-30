@@ -111,6 +111,21 @@ jobs:
             -e TERMSENSE_ACTIVE_PTY_ACCEPTANCE=/tests/active_investigation_package_pty.py \
             -v "$PWD/tests:/tests:ro" -v "$PWD/${packages[0]}:/package.deb:ro" \
             termsense-shell-lifecycle bash /tests/packaged_shell_lifecycle.sh /package.deb
+      - name: Verify live Ubuntu package-owned manual retrieval
+        if: startsWith(matrix.image, 'ubuntu:')
+        run: |
+          packages=(package/*.deb)
+          docker run --rm -v "$PWD/${packages[0]}:/package.deb:ro" termsense-shell-lifecycle bash -ec '
+            dpkg -i /package.deb
+            export HOME="$(mktemp -d)" LC_ALL=C
+            export XDG_CACHE_HOME="$HOME" XDG_CONFIG_HOME="$HOME"
+            termsense research-policy web
+            export TERMSENSE_RESEARCH_WEBPAGE_SESSION="$(termsense research-policy webpage-session https://manpages.ubuntu.com)"
+            termsense command-knowledge sed --official > "$HOME/receipt.json"
+            python3 -c "import json,sys; r=json.load(open(sys.argv[1])); print(\"LIVE Ubuntu manual\", r[\"package\"], r[\"official_evidence\"]); assert r[\"official_evidence\"][\"network_attempted\"]; assert any(d[\"location\"].startswith(\"https://manpages.ubuntu.com/manpages/\") and d[\"option_count\"] > 0 for d in r[\"official_evidence\"][\"documents\"])" "$HOME/receipt.json"
+            termsense research-policy revoke
+            if termsense command-knowledge sed --official; then exit 1; fi
+          '
   install-embedded:
     needs: build
     runs-on: ubuntu-latest

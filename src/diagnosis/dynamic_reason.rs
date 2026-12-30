@@ -1919,6 +1919,70 @@ pub(super) fn extract_html(html: &str) -> ExtractedPage {
     page
 }
 
+/// Pair visible, bounded paragraphs with an immediately following code block.
+/// An unrelated example, hidden node, heading, or intervening paragraph cannot
+/// supply a directive. Callers separately validate topic and exact command shape.
+pub(super) fn manual_directives(html: &str) -> Vec<(String, String, Option<String>)> {
+    if html.len() > MAX_HTML_BYTES {
+        return Vec::new();
+    }
+    let document = Html::parse_document(html);
+    let root = ["main", "[role=main]", "article", "body"]
+        .iter()
+        .find_map(|selector| {
+            document
+                .select(&Selector::parse(selector).expect("static selector"))
+                .take(MAX_NODES)
+                .find(|element| visible_within(*element, document.root_element()))
+        });
+    let Some(root) = root else { return Vec::new() };
+    let selector = Selector::parse("p,li,pre,h1,h2,h3,h4,h5,h6").expect("static selector");
+    let mut heading = String::new();
+    let mut pending = None::<String>;
+    let mut result = Vec::new();
+    for element in root.select(&selector).take(MAX_NODES) {
+        if !visible_within(element, root)
+            || element.ancestors().filter_map(ElementRef::wrap).any(|ancestor| {
+                ancestor != element && ancestor.value().name() == "pre"
+            })
+        {
+            continue;
+        }
+        let name = element.value().name();
+        match name {
+            "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
+                heading = normalize(&content(element, 256));
+                pending = None;
+            }
+            "pre" => {
+                if let Some(before) = pending.take() {
+                    let code = content(element, 513);
+                    if code.len() <= 512 && code.trim().lines().count() == 1 {
+                        result.push((heading.clone(), before, Some(code.trim().to_owned())));
+                    }
+                }
+            }
+            _ => {
+                let paragraph = normalize(&content(element, 1025));
+                pending = None;
+                if paragraph.len() <= 1024 && !paragraph.is_empty() {
+                    result.push((heading.clone(), paragraph.clone(), None));
+                    let lower = paragraph.to_ascii_lowercase();
+                    if lower.ends_with(':')
+                        && ["run ", "use ", "enter ", "execute "].iter().any(|word| lower.contains(word))
+                    {
+                        pending = Some(paragraph);
+                    }
+                }
+            }
+        }
+        if result.len() >= 256 {
+            break;
+        }
+    }
+    result
+}
+
 pub(super) fn documented_options(page: &ExtractedPage, evidence: &EvidenceRef) -> Vec<OptionClaim> {
     page.definitions
         .iter()

@@ -217,28 +217,39 @@ fn read_body(response: &mut ureq::http::Response<ureq::Body>) -> Result<Vec<u8>,
 }
 
 fn fetch(url: &str, deadline: Instant) -> Result<Vec<u8>, String> {
-    let remaining = deadline.saturating_duration_since(Instant::now());
-    if remaining.is_zero() {
-        return Err("Research deadline exhausted.".into());
+    // Explicit requests and automatic searches share provider-wide backoff,
+    // including Stack Overflow and Ask Ubuntu. Do not rotate providers to
+    // evade a shared quota and do not hold a terminal open waiting for reset.
+    let bucket = if url.starts_with("https://api.github.com/") {
+        "github"
+    } else {
+        "stack-exchange"
+    };
+    let directory = research_cache::location().ok_or("Private research cache unavailable.")?;
+    let mut cache = Cache::open(&directory, bucket).ok_or("Research provider is busy.")?;
+    let now = timestamp()?;
+    if let Some(retry) = cache.retry_at(now) {
+        return Err(format!("Research provider backoff active until Unix time {retry}; no request sent."));
     }
-    let agent = ureq::Agent::with_parts(
-        transport_config(remaining, true),
-        DefaultConnector::new(),
-        PublicResolver::default(),
-    );
-    let mut response = request_with_agent(&agent, url)?;
-    let status = response.status().as_u16();
-    if status == 429 || status == 403 {
-        return Err(
-            "Research provider denied or rate-limited the request; no automatic retry.".into(),
-        );
+    let response = automatic_fetch(url, deadline)
+        .ok_or("Research response unavailable or deadline exhausted.")?;
+    let mut retry = response.retry_at;
+    if bucket == "stack-exchange" {
+        if let Ok(bytes) = &response.bytes {
+            retry = retry.max(stack_retry_at(bytes, now));
+        }
     }
-    if !(200..300).contains(&status) {
-        return Err(format!(
-            "Research provider returned HTTP {status}; no automatic retry."
-        ));
+    if retry > now {
+        cache.store(bucket, "provider-backoff", now, None, retry)
+            .map_err(|_| "Could not persist provider backoff.")?;
     }
-    read_body(&mut response)
+    if matches!(response.status, 403 | 429) {
+        return Err("Research provider denied or rate-limited the request; no automatic retry.".into());
+    }
+    if !(200..300).contains(&response.status) {
+        return Err(format!("Research provider returned HTTP {}; no automatic retry.", response.status));
+    }
+    response.bytes
 }
 
 pub(super) struct ResearchResult {
@@ -346,6 +357,16 @@ pub(super) fn automatic(
     }
     let directory = research_cache::location()?;
     automatic_with(provider, query, &directory, deadline, automatic_fetch)
+}
+
+pub(super) fn provider_backoff(provider: Provider) -> Option<u64> {
+    let directory = research_cache::location()?;
+    let bucket = if matches!(provider, Provider::Github) {
+        "github"
+    } else {
+        "stack-exchange"
+    };
+    Cache::open(&directory, bucket)?.retry_at(timestamp().ok()?)
 }
 
 fn automatic_with(

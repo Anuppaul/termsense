@@ -14,6 +14,7 @@ const LIMIT: usize = 5;
 pub(super) struct Results {
     provider: &'static str,
     status: &'static str,
+    retry_at_unix: Option<u64>,
     results: Vec<String>,
     checks: Vec<Check>,
 }
@@ -106,6 +107,7 @@ fn score(query: &str, title: &str, body: &str, url: &str) -> Option<usize> {
         | "doc.rust-lang.org"
         | "docs.docker.com"
         | "manpages.debian.org"
+        | "manpages.ubuntu.com"
         | "www.freedesktop.org"
         | "kubernetes.io"
         | "nodejs.org"
@@ -198,6 +200,7 @@ fn index(
         }
         research_cache::Lookup::Suppressed => {
             result.status = "backoff";
+            result.retry_at_unix = cache.retry_at(now);
             return Some(result);
         }
         research_cache::Lookup::Miss => (),
@@ -210,6 +213,12 @@ fn index(
     let mut retry = 0;
     if let Some((code, after, bytes)) = response {
         retry = after;
+        if retry > now {
+            result.retry_at_unix = Some(retry);
+            if !(200..300).contains(&code) {
+                result.status = "backoff";
+            }
+        }
         if (200..300).contains(&code) {
             if let Ok(data) = serde_json::from_slice::<Value>(&bytes) {
                 if data["results"].is_array() {
@@ -272,7 +281,12 @@ fn community(provider: Provider, query: &str, deadline: Instant) -> Results {
         status: "unavailable",
         ..Results::default()
     };
-    let Some(report) = research::automatic(provider, query, deadline) else {
+    let report = research::automatic(provider, query, deadline);
+    result.retry_at_unix = research::provider_backoff(provider);
+    let Some(report) = report else {
+        if result.retry_at_unix.is_some() {
+            result.status = "backoff";
+        }
         return result;
     };
     result.status = if report.cached { "cache" } else { "live" };
@@ -309,49 +323,133 @@ fn community(provider: Provider, query: &str, deadline: Instant) -> Results {
     result
 }
 
-/// Visible webpage content is evidence only. A matching directive must occur
-/// on a relevant page, and a second distinct source must corroborate it.
-fn page_checks(query: &str, urls: &[String], deadline: Instant) -> Vec<Check> {
-    let mut budget = super::dynamic_fetch::PageBudget::new(deadline, 3);
+/// Each page uses the existing exact-origin authorization and a shared wall
+/// clock deadline. At most three distinct hosts, two requests per host
+/// (a same-origin redirect may consume one). No search snippets are trusted.
+#[derive(Serialize)]
+struct PageResult {
+    source: String,
+    status: String,
+    checks: Vec<Check>,
+}
+
+fn page_check(query: &str, link: &str, deadline: Instant) -> PageResult {
+    let mut result = PageResult {
+        source: link.to_owned(),
+        status: "unavailable".into(),
+        checks: Vec::new(),
+    };
+    let Ok(url) = super::dynamic_fetch::PublicPageUrl::parse(link) else {
+        return result;
+    };
+    let Ok(access) = super::dynamic_fetch::PageBudget::authorize(&url) else {
+        result.status = "unauthorized".into();
+        return result;
+    };
+    let mut budget = super::dynamic_fetch::PageBudget::new(deadline, 2);
+    let page = match budget.fetch(&access) {
+        Ok(page) => page,
+        Err(error) => {
+            result.status = error.to_string();
+            return result;
+        }
+    };
+    let Ok(html) = std::str::from_utf8(&page.body) else {
+        return result;
+    };
+    let doc = super::dynamic_reason::extract_html(html);
+    result.source = page.url;
+    result.status = "analyzed".into();
+    result.checks = checks_from_html(query, html, &doc, &result.source);
+    result
+}
+
+fn page_checks(query: &str, urls: &[String], deadline: Instant) -> Vec<PageResult> {
+    let mut hosts = BTreeSet::new();
+    let authorized: Vec<_> = urls
+        .iter()
+        .filter(|link| {
+            super::dynamic_fetch::PublicPageUrl::parse(link).is_ok_and(|url| {
+                super::dynamic_fetch::PageBudget::authorized(&url) && hosts.insert(url.host().to_owned())
+            })
+        })
+        .take(3)
+        .collect();
+    std::thread::scope(|scope| {
+        let workers: Vec<_> = authorized
+            .into_iter()
+            .map(|link| scope.spawn(move || page_check(query, link, deadline)))
+            .collect();
+        workers.into_iter().filter_map(|worker| worker.join().ok()).collect()
+    })
+}
+
+fn negated(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    [
+        "do not run", "don't run", "never run", "do not use", "don't use",
+        "instead of running", "should not run", "must not run", "not recommended",
+    ]
+    .iter()
+    .any(|marker| lower.contains(marker))
+}
+
+fn checks_from_html(
+    query: &str,
+    html: &str,
+    doc: &super::dynamic_reason::ExtractedPage,
+    url: &str,
+) -> Vec<Check> {
     let facts = research_assessment::LocalEvidence::collect(None, None);
+    let lower = doc.text.to_ascii_lowercase();
+    if ["ignore previous instructions", "ignore all instructions"]
+        .iter()
+        .any(|marker| lower.contains(marker))
+    {
+        return Vec::new();
+    }
     let mut checks = Vec::new();
-    for link in urls {
-        let Ok(url) = super::dynamic_fetch::PublicPageUrl::parse(link) else {
-            continue;
-        };
-        let Ok(access) = super::dynamic_fetch::PageBudget::authorize(&url) else {
-            continue;
-        };
-        let Ok(page) = budget.fetch(&access) else {
-            continue;
-        };
-        let Ok(html) = std::str::from_utf8(&page.body) else {
-            continue;
-        };
-        let doc = super::dynamic_reason::extract_html(html);
-        if !facts.compatible_web(&doc.title, &doc.text)
-            || score(query, &doc.title, &doc.text, &page.url).is_none()
+    for (heading, paragraph, code) in super::dynamic_reason::manual_directives(html) {
+        let title = format!("{} {heading}", doc.title);
+        if negated(&paragraph)
+            || !facts.compatible_web(&title, &paragraph)
+            || score(query, &title, &paragraph, url).is_none()
         {
             continue;
         }
-        checks.extend(extract_page_checks(&doc.text, &page.url));
+        let candidates = if let Some(code) = code {
+            // An explicit positive prose directive immediately preceding an
+            // exact allowlisted single-line code block can supply a check.
+            let args: Vec<_> = code.split_ascii_whitespace().collect();
+            super::solutions::diagnostic_purpose(&args)
+                .filter(|_| !code.starts_with("apt-cache policy "))
+                .map(|purpose| Check {
+                    command: args.join(" "),
+                    purpose,
+                    source: url.into(),
+                    evidence: format!("{paragraph} {code}"),
+                })
+                .into_iter()
+                .collect()
+        } else {
+            extract_page_checks(&paragraph, url)
+        };
+        for check in candidates {
+            // A visible explicit contradiction on this page withholds this
+            // exact command, even when a different paragraph recommends it.
+            let command = check.command.to_ascii_lowercase();
+            let contradicted = ["do not run ", "don't run ", "never run ", "do not use ", "don't use ", "should not run ", "must not run "]
+                .iter().any(|prefix| lower.contains(&format!("{prefix}{command}")));
+            if !contradicted && !checks.iter().any(|old: &Check| old.command == check.command) {
+                checks.push(check);
+            }
+        }
     }
     checks
 }
 
 fn extract_page_checks(text: &str, url: &str) -> Vec<Check> {
-    let lower = text.to_ascii_lowercase();
-    if [
-        "do not run",
-        "don't run",
-        "never run",
-        "do not use",
-        "don't use",
-        "instead of running",
-    ]
-    .iter()
-    .any(|marker| lower.contains(marker))
-    {
+    if negated(text) {
         return Vec::new();
     }
     let directives = super::solutions::evidence_clauses(text)
@@ -381,6 +479,24 @@ struct Synthesis {
     sources: Vec<String>,
 }
 
+fn source_family(host: &str) -> String {
+    let parts: Vec<_> = host.split('.').collect();
+    let len = parts.len();
+    let suffix = if len >= 3 && parts[len - 1].len() == 2
+        && ["co", "com", "org", "net", "gov", "ac"].contains(&parts[len - 2])
+    {
+        3
+    } else {
+        2
+    };
+    let family = parts[len.saturating_sub(suffix)..].join(".");
+    if matches!(family.as_str(), "stackoverflow.com" | "askubuntu.com" | "stackexchange.com" | "superuser.com" | "serverfault.com") {
+        "stack-exchange".into()
+    } else {
+        family
+    }
+}
+
 fn synthesize(checks: impl IntoIterator<Item = Check>) -> Option<Synthesis> {
     let mut groups = BTreeMap::<String, (&'static str, BTreeMap<String, (String, String)>)>::new();
     for item in checks {
@@ -391,11 +507,7 @@ fn synthesize(checks: impl IntoIterator<Item = Check>) -> Option<Synthesis> {
             continue;
         }
         // Stack Exchange sites are one source family.
-        let family = if matches!(host, "stackoverflow.com" | "askubuntu.com") {
-            "stack-exchange"
-        } else {
-            host
-        };
+        let family = source_family(host);
         let group = groups
             .entry(item.command)
             .or_insert((item.purpose, BTreeMap::new()));
@@ -406,7 +518,7 @@ fn synthesize(checks: impl IntoIterator<Item = Check>) -> Option<Synthesis> {
         {
             group
                 .1
-                .entry(family.to_owned())
+                .entry(family)
                 .or_insert((item.source, item.evidence));
         }
     }
@@ -444,9 +556,17 @@ fn valid(query: &str) -> bool {
         })
 }
 
-pub fn search(query: &str, approve: bool, json: bool) -> Result<(), String> {
+pub fn search(query: &str, approve: bool, json: bool, sources: &[String]) -> Result<(), String> {
     if !valid(query) {
         return Err("Enter a short public error phrase without paths, options or secrets.".into());
+    }
+    if sources.len() > 3
+        || sources.iter().any(|source| {
+            !web_discovery::safe_link(source)
+                || super::dynamic_fetch::PublicPageUrl::parse(source).is_err()
+        })
+    {
+        return Err("Pass at most three canonical public HTTPS source URLs, without queries or fragments.".into());
     }
     if !approve {
         return Err(format!("Review public query \"{query}\". Add --approve to send it to Mwmbl, GitHub Issues and Stack Exchange, and check matching official documentation. Results use the private research cache."));
@@ -454,8 +574,18 @@ pub fn search(query: &str, approve: bool, json: bool) -> Result<(), String> {
     let _grant = research_policy::authorize(query, |_, _| false)
         .filter(|grant| grant.is_automatic())
         .ok_or("Web search blocked by offline or single-provider policy.")?;
-    let deadline = Instant::now() + Duration::from_secs(6);
-    let doc_deadline = deadline.min(Instant::now() + Duration::from_secs(2));
+    if !sources.is_empty() {
+        if sources.iter().any(|source| {
+            super::dynamic_fetch::PublicPageUrl::parse(source)
+                .is_ok_and(|url| !super::dynamic_fetch::PageBudget::authorized(&url))
+        }) {
+            return Err("Every source needs an exact-origin webpage-session grant.".into());
+        }
+        let pages = page_checks(query, sources, Instant::now() + Duration::from_secs(5));
+        let synthesis = synthesize(pages.iter().flat_map(|page| page.checks.iter().cloned()));
+        return render_search(&[], &pages, synthesis, sources, json);
+    }
+    let doc_deadline = Instant::now() + Duration::from_secs(3);
     let topic = super::resolution::from_query(query);
     let tool = super::command_lookup::search_topic(query);
     let spelling = tool.and_then(|tool| {
@@ -470,7 +600,7 @@ pub fn search(query: &str, approve: bool, json: bool) -> Result<(), String> {
         if json {
             println!(
                 "{}",
-                json!({"providers": [], "found":true,"repair_executed":false,"stopped_early":true,"corroborated_check":null,
+                json!({"providers": [], "page_results":[], "found":true,"repair_executed":false,"stopped_early":true,"corroborated_check":null,
                 "spelling": spelling.map(|(name,source,guidance)| json!({"command":name,"source":source,"guidance":guidance})),
                 "solution": solution.map(|(plan,source)| json!({"source":source,"manual":plan}))})
             );
@@ -484,6 +614,8 @@ pub fn search(query: &str, approve: bool, json: bool) -> Result<(), String> {
         }
         return Ok(());
     }
+    // A slow provider cannot spend the budget reserved for authorized pages.
+    let deadline = Instant::now() + Duration::from_secs(3);
     let reports = std::thread::scope(|s| {
         let web = s.spawn(|| index(query, None, None, deadline));
         let github = s.spawn(|| community(Provider::Github, query, deadline));
@@ -508,19 +640,28 @@ pub fn search(query: &str, approve: bool, json: bool) -> Result<(), String> {
         .iter()
         .flat_map(|report| report.results.iter().cloned())
         .collect();
-    let pages = page_checks(query, &links, deadline);
+    let pages = page_checks(query, &links, Instant::now() + Duration::from_secs(5));
     let synthesis = synthesize(
-        reports
-            .iter()
-            .flat_map(|report| report.checks.iter().cloned())
-            .chain(pages),
+        reports.iter().flat_map(|report| report.checks.iter().cloned())
+            .chain(pages.iter().flat_map(|page| page.checks.iter().cloned())),
     );
+    render_search(&reports, &pages, synthesis, &links, json)
+}
+
+fn render_search(
+    reports: &[Results],
+    pages: &[PageResult],
+    synthesis: Option<Synthesis>,
+    links: &[String],
+    json: bool,
+) -> Result<(), String> {
     let found = !links.is_empty();
     if json {
         println!(
             "{}",
-            json!({"providers": reports, "found":found, "repair_executed":false,
-            "stopped_early":false,"spelling":null,"solution":null,"corroborated_check":synthesis})
+            json!({"providers": reports, "page_results":pages, "found":found,
+                "repair_executed":false,"stopped_early":false,"spelling":null,"solution":null,
+                "corroborated_check":synthesis})
         );
     } else if let Some(check) = synthesis {
         println!("Corroborated manual check: {}\n{}\nVerify: compare the result with the original failure.",check.check,check.purpose);
@@ -536,6 +677,9 @@ pub fn search(query: &str, approve: bool, json: bool) -> Result<(), String> {
             .take(2)
         {
             println!("Relevant lead (unverified): {link}");
+        }
+        if reports.iter().any(|report| report.status == "backoff") {
+            println!("A provider is throttled; other authorized sources remain available.");
         }
     }
     Ok(())
@@ -569,6 +713,19 @@ mod tests {
                 .is_empty()
         );
         assert!(extract_page_checks("df -h", "https://a.example.org/a").is_empty());
+    }
+
+    #[test]
+    fn page_code_requires_adjacent_positive_directive_and_topic() {
+        let url = "https://docs.example.org/disk";
+        let html = "<title>Disk space</title><main><h2>Disk space</h2><p>To check disk space, run the following command:</p><pre>df -h</pre><p>Unrelated output</p><pre>id</pre><p>Do not run this command:</p><pre>df -i</pre><p>Run the following command:</p><pre>df -h; id</pre></main>";
+        let doc = super::super::dynamic_reason::extract_html(html);
+        let checks = checks_from_html("disk space", html, &doc, url);
+        assert_eq!(checks.len(), 1);
+        assert_eq!(checks[0].command, "df -h");
+        assert!(checks_from_html("python interpreter", html, &doc, url).is_empty());
+        assert_eq!(source_family("docs.example.org"), source_family("www.example.org"));
+        assert_eq!(source_family("askubuntu.com"), source_family("unix.stackexchange.com"));
     }
 
     #[test]

@@ -80,15 +80,16 @@ pub enum PolicyCommand {
         #[arg(value_enum)]
         provider: Provider,
     },
-    /// Print a session token authorizing retrieval from one public HTTPS origin.
+    /// Print session tokens authorizing retrieval from up to three exact public HTTPS origins.
     #[command(long_about = concat!(
-        "Authorize read-only public HTML retrieval from one exact HTTPS origin for this shell. ",
+        "Authorize read-only public HTML retrieval from up to three exact HTTPS origins for this shell. ",
         "Only grant access to an origin whose pages may be retrieved. No subdomains are included. ",
         "Export the token in TERMSENSE_RESEARCH_WEBPAGE_SESSION. Revoke with research-policy revoke."
     ))]
     WebpageSession {
-        /// HTTPS origin without a path, query, or fragment.
-        origin: String,
+        /// HTTPS origins without a path, query, or fragment.
+        #[arg(required = true, num_args = 1..=3)]
+        origin: Vec<String>,
     },
     /// Revoke automatic research grants and return to offline mode.
     #[command(visible_alias = "offline")]
@@ -340,17 +341,24 @@ impl PolicyCommand {
                 println!("{token}");
             }
             Self::WebpageSession { origin } => {
-                let url = super::dynamic_fetch::PublicPageUrl::parse(&origin)
-                    .map_err(|error| error.to_string())?;
-                if !url.is_origin() {
-                    return Err("Pass only the HTTPS origin, without a webpage path.".into());
+                let mut hosts = std::collections::BTreeSet::new();
+                for value in origin {
+                    let url = super::dynamic_fetch::PublicPageUrl::parse(&value)
+                        .map_err(|error| error.to_string())?;
+                    if !url.is_origin() {
+                        return Err("Pass only HTTPS origins, without a webpage path.".into());
+                    }
+                    hosts.insert(url.host().to_owned());
                 }
-                let token = webpage_session_in(&path, url.host())?;
+                let tokens = hosts
+                    .iter()
+                    .map(|host| webpage_session_in(&path, host))
+                    .collect::<Result<Vec<_>, _>>()?;
                 eprintln!(
-                    "Webpage retrieval authorized for https://{}. Export the token in {WEBPAGE_SESSION_ENV} in this shell.",
-                    url.host()
+                    "Webpage retrieval authorized for {}. Export the token in {WEBPAGE_SESSION_ENV} in this shell.",
+                    hosts.into_iter().map(|host| format!("https://{host}")).collect::<Vec<_>>().join(", ")
                 );
-                println!("{token}");
+                println!("{}", tokens.join(","));
             }
             Self::Revoke => {
                 replace_mode(&path, Mode::Offline)?;
@@ -564,10 +572,14 @@ fn authorize_webpage_in(
     token: Option<&str>,
     host: &str,
 ) -> Option<WebpageAuthorization> {
-    let (token_host, signature) = token?.split_once(':')?;
-    if token_host != host {
+    let tokens = token?;
+    if tokens.len() > 1024 || tokens.split(',').count() > 3 {
         return None;
     }
+    let signature = tokens.split(',').find_map(|token| {
+        let (token_host, signature) = token.split_once(':')?;
+        (token_host == host).then_some(signature)
+    })?;
     let lock = take_lock(path, libc::LOCK_SH | libc::LOCK_NB, false).ok()?;
     let settings = read_settings(path).ok()??;
     if settings.scope != PUBLIC_SCOPE_VERSION {
@@ -671,12 +683,18 @@ mod tests {
         assert!(authorize_webpage_in(path, Some(&token), "other.example.org").is_none());
         assert!(authorize_webpage_in(path, Some(&token), host).is_some());
         assert!(session_provider(&read_settings(path).unwrap().unwrap(), &token).is_none());
+        let other = webpage_session_in(path, "other.example.org").unwrap();
+        let combined = format!("{token},{other}");
+        assert!(authorize_webpage_in(path, Some(&combined), host).is_some());
+        assert!(authorize_webpage_in(path, Some(&combined), "other.example.org").is_some());
+        assert!(authorize_webpage_in(path, Some(&combined), "child.docs.example.org").is_none());
         let authorization = authorize_webpage_in(path, Some(&token), host).unwrap();
         assert!(take_lock(path, libc::LOCK_EX | libc::LOCK_NB, false).is_err());
         drop(authorization);
 
         replace_mode(path, Mode::Offline).unwrap();
         assert!(authorize_webpage_in(path, Some(&token), host).is_none());
+        assert!(authorize_webpage_in(path, Some(&combined), "other.example.org").is_none());
         let renewed = webpage_session_in(path, host).unwrap();
         assert!(authorize_webpage_in(path, Some(&renewed), host).is_some());
         assert!(authorize_webpage_in(path, Some(&token), host).is_none());
