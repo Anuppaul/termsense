@@ -340,7 +340,7 @@ fn official_evidence(knowledge: &CommandKnowledge, root: &PublicPageUrl) -> Offi
     let timeout = std::env::var("TERMSENSE_WEBPAGE_TIMEOUT_MS")
         .ok()
         .and_then(|value| value.parse::<u64>().ok())
-        .filter(|value| (250..=10_000).contains(value))
+        .filter(|value| (250..=20_000).contains(value))
         .map_or(Duration::from_secs(5), Duration::from_millis);
     let deadline = Instant::now() + timeout;
     let mut budget = PageBudget::new(deadline, PAGE_LIMIT);

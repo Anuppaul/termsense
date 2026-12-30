@@ -16,7 +16,9 @@ const MAX_BODY_BYTES: usize = 512 * 1024;
 const MAX_HEADER_BYTES: usize = 16 * 1024;
 const MAX_HTTP_BYTES: usize = MAX_BODY_BYTES + 64 * 1024;
 const MAX_REQUESTS: usize = 3;
-const MAX_DEADLINE: Duration = Duration::from_secs(5);
+// General search supplies its own five-second deadline. Explicit manual
+// retrieval can request a longer, still bounded deadline.
+const MAX_DEADLINE: Duration = Duration::from_secs(20);
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PublicPageUrl {
@@ -602,6 +604,10 @@ mod tests {
         let mut budget = PageBudget::new(Instant::now() + Duration::from_secs(1), 1);
         assert!(budget.reserve().is_ok());
         assert_eq!(budget.reserve().unwrap_err(), FetchError::Budget);
+        let mut explicit = PageBudget::new(Instant::now() + Duration::from_secs(10), 1);
+        assert!(explicit.reserve().unwrap() > Duration::from_secs(5));
+        let mut excessive = PageBudget::new(Instant::now() + Duration::from_secs(60), 1);
+        assert!(excessive.reserve().unwrap() <= MAX_DEADLINE);
         let mut expired = PageBudget::new(Instant::now(), 1);
         assert_eq!(expired.reserve().unwrap_err(), FetchError::Deadline);
     }

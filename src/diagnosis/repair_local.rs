@@ -437,6 +437,32 @@ pub(super) fn utility_input_contract(
                 "--fields",
             ],
         ),
+        // Source-only grammar subsets. Exclude sort output and external helpers.
+        "sort" => (
+            &["-c", "-C", "-m", "-n", "-r", "-u", "--merge", "--check"],
+            &["-k", "--key", "-t", "--field-separator"],
+        ),
+        "comm" => (
+            &["-1", "-2", "-3", "--check-order", "-z"],
+            &["--output-delimiter"],
+        ),
+        "join" => (
+            &["-i", "--ignore-case", "--header", "-z"],
+            &["-1", "-2", "-j", "-t", "-a", "-v", "-e", "-o"],
+        ),
+        "fmt" => (
+            &["-c", "-t", "-s", "-u"],
+            &["-w", "--width", "-g", "--goal", "-p", "--prefix"],
+        ),
+        "tsort" => (&[], &[]),
+        "base32" | "base64" => (
+            &["-d", "--decode", "-i", "--ignore-garbage"],
+            &["-w", "--wrap"],
+        ),
+        "stat" => (
+            &["-L", "--dereference", "-f", "--file-system", "-t", "--terse"],
+            &["-c", "--format", "--printf"],
+        ),
         "md5sum" | "sha1sum" | "sha224sum" | "sha256sum" | "sha384sum" | "sha512sum" | "b2sum" => {
             (&["-b", "--binary", "-t", "--text", "-z", "--zero"], &[])
         }

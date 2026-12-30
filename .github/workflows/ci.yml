@@ -124,8 +124,12 @@ jobs:
             termsense command-knowledge sed --official > "$HOME/receipt.json"
             if grep -q "Public webpage retrieval reached its deadline" "$HOME/receipt.json"; then
               cat "$HOME/receipt.json"
-              echo "Initial five-second lookup timed out; independently testing the explicit ten-second budget."
-              TERMSENSE_WEBPAGE_TIMEOUT_MS=10000 termsense command-knowledge sed --official > "$HOME/receipt.json"
+              echo "Initial five-second lookup timed out; independently testing the explicit twenty-second budget."
+              TERMSENSE_WEBPAGE_TIMEOUT_MS=20000 termsense command-knowledge sed --official > "$HOME/receipt.json"
+            fi
+            if grep -q "Public webpage retrieval reached its deadline" "$HOME/receipt.json"; then
+              suite="$(. /etc/os-release; echo "$VERSION_CODENAME")"
+              timeout 25 python3 -c "import sys,time,urllib.request; t=time.monotonic(); opener=urllib.request.build_opener(urllib.request.ProxyHandler({})); response=opener.open(sys.argv[1],timeout=20); print(\"Independent HTTPS\",response.status,len(response.read(524289)),round(time.monotonic()-t,3),flush=True)" "https://manpages.ubuntu.com/manpages/$suite/man1/sed.1.html" || echo "Independent HTTPS probe failed or timed out"
             fi
             python3 -c "import json,sys; r=json.load(open(sys.argv[1])); print(\"LIVE Ubuntu manual\", r[\"package\"], r[\"official_evidence\"]); assert r[\"official_evidence\"][\"network_attempted\"]; assert any(d[\"location\"].startswith(\"https://manpages.ubuntu.com/manpages/\") and d[\"option_count\"] > 0 for d in r[\"official_evidence\"][\"documents\"])" "$HOME/receipt.json"
             termsense research-policy revoke

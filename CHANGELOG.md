@@ -2,6 +2,11 @@
 
 - Release policy: the owner approved the model-free diagnostic prerelease without detached publisher signing. CI, RustSec, license review, provenance and SHA-256 verification remain required.
 
+## Debian 0.2.0~rc.1-18
+
+- Honor explicit official-manual deadlines across the transport layer (up to 20 seconds), without extending the general search budget. Independently probe Ubuntu HTTPS if retrieval times out.
+- Expand package-verified read-only input grammars for sort, comm, join, fmt, tsort, base32/base64 and stat. Preserve unique scoped near-match and manual-review requirements; reject unknown or output-writing modes.
+
 ## Debian 0.2.0~rc.1-17
 
 - Share provider denial/backoff state between explicit and automatic research; surface backoff rather than interpreting it as missing evidence. Keep independent authorized sources available.
