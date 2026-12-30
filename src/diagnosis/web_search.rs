@@ -735,12 +735,17 @@ mod tests {
         );
         let duplicate = extract_page_checks(
             "Run df -h to inspect disk space.",
-            "https://b.example.org/b",
+            "https://b.example.net/b",
         );
         assert!(synthesize(one.clone().into_iter().chain(duplicate)).is_none());
+        let same_family = extract_page_checks(
+            "Use df -h to view available filesystem space.",
+            "https://b.example.org/b",
+        );
+        assert!(synthesize(one.clone().into_iter().chain(same_family)).is_none());
         let two = extract_page_checks(
             "Use df -h to view available filesystem space.",
-            "https://c.example.org/c",
+            "https://c.example.net/c",
         );
         assert_eq!(
             synthesize(one.into_iter().chain(two)).unwrap().check,
