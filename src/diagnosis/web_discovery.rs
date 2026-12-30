@@ -48,6 +48,15 @@ impl OfficialResult {
 }
 
 fn document(issue: &str, query: &str) -> Option<OfficialDoc> {
+    if issue == "shell.command_not_found" {
+        let tool = super::command_lookup::public_tool(query)?;
+        return Some(OfficialDoc {
+            url: tool.url,
+            markers: tool.markers,
+            guidance: tool.guidance,
+            verification: None,
+        });
+    }
     Some(match (issue, query) {
         ("rust.type_mismatch", "Rust E0308 mismatched types") => OfficialDoc {
             url: "https://doc.rust-lang.org/error_codes/E0308.html",

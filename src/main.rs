@@ -31,6 +31,17 @@ enum Command {
         #[arg(required = true, num_args = 1.., trailing_var_arg = true, allow_hyphen_values = true)]
         command: Vec<std::ffi::OsString>,
     },
+    /// Check a command name without executing it. Local by default.
+    Fix {
+        /// Print the offline command-name lookup as JSON.
+        #[arg(long, conflicts_with = "search")]
+        json: bool,
+        /// Request documentation for a recognized public tool under the current terminal policy.
+        #[arg(long)]
+        search: bool,
+        #[arg(required = true, last = true)]
+        command: Vec<OsString>,
+    },
     /// Internal shell hook for a native command lookup failure.
     #[command(hide = true)]
     ShellMissing {
@@ -550,6 +561,9 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                     diagnosis::terminal_capture::run(&command, observe_root)
                 };
             return Ok(ExitCode::from(status));
+        }
+        Command::Fix { json, search, command } => {
+            diagnosis::command_lookup::inspect(&command, json, search);
         }
         Command::ShellMissing { command } => {
             diagnosis::terminal_capture::shell_missing(&command);

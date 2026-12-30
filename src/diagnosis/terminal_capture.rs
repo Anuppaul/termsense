@@ -394,14 +394,21 @@ fn local_actions(program: &str, issue: &str, args: &[String], text: &str) -> Vec
 
 /// Called after the native shell's command-not-found handler has run.
 pub fn shell_missing(command: &[OsString]) {
-    let program = command.first().and_then(|name| name.to_str());
     if std::env::var_os("TERMSENSE_BYPASS").as_deref() == Some(std::ffi::OsStr::new("1"))
         || std::env::var_os("TERMSENSE_OUTPUT").as_deref() == Some(std::ffi::OsStr::new("quiet"))
         || !super::terminal_research::is_foreground_terminal()
     {
         return;
     }
+    explain_missing(command);
+}
+
+fn explain_missing(command: &[OsString]) {
     line("TermSense: Command not found.");
+    if super::command_lookup::render(command) {
+        return;
+    }
+    let program = command.first().and_then(|name| name.to_str());
     let width = terminal_width();
     if let Some((entered, correction)) = program.and_then(|name| {
         let path = std::env::var_os("PATH")?;
@@ -852,6 +859,15 @@ fn run_with_capture(args: &[OsString], syntax: bool, observation_root: Option<&P
         .spawn()
     {
         Ok(child) => child,
+        Err(error) if error.kind() == io::ErrorKind::NotFound
+            && !program.is_empty() && executable == program
+            && !std::env::var_os("PATH").is_some_and(|path| {
+                std::env::split_paths(&path).take(64).any(|dir| dir.join(program).exists())
+            }) =>
+        {
+            explain_missing(args);
+            return 127;
+        }
         Err(error) => return execution_error(error),
     };
     let stderr = child.stderr.take().expect("stderr was configured as piped");

@@ -4,6 +4,7 @@
 mod active_investigation;
 mod active_repairs;
 mod assertion;
+pub mod command_lookup;
 mod command_syntax;
 mod command_typo;
 pub mod context;

@@ -709,6 +709,7 @@ pub fn inspect_failure(
         "investigation": active.investigation,
         "manual_action": active.action,
         "runtime_evidence": active.runtime,
+        "command_lookup": super::command_lookup::from_failure(status,command,&stderr),
         "diagnostic_command": diagnostic_command,
         "official_evidence": web,
         "web_repair_evidence": web_repair,
