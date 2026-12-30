@@ -320,7 +320,8 @@ fn retry_after_at(value: &str, now: u64) -> Option<u64> {
         let previous = year - 1;
         previous * 365 + previous / 4 - previous / 100 + previous / 400
     };
-    let days = before_year(year) - before_year(1970) + lengths[..month].iter().sum::<u64>() + day - 1;
+    let days =
+        before_year(year) - before_year(1970) + lengths[..month].iter().sum::<u64>() + day - 1;
     Some(days * 86400 + hour * 3600 + minute * 60 + second)
 }
 
