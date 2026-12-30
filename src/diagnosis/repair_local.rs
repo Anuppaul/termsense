@@ -355,7 +355,14 @@ pub(super) fn utility_input_contract(
     {
         return None;
     }
-    Some(match knowledge.executable.file_name()?.to_str()? {
+    let canonical = knowledge.executable.file_name()?.to_str()?;
+    let name = if canonical == "coreutils" && package != "coreutils" {
+        // A verified Rust-coreutils multicall binary dispatches by argv[0].
+        Path::new(&knowledge.requested).file_name()?.to_str()?
+    } else {
+        canonical
+    };
+    Some(match name {
         "cat" => (&["-A", "-b", "-e", "-E", "-n", "-s", "-t", "-T", "-v"], &[]),
         "head" | "tail" => (
             &[
@@ -460,7 +467,14 @@ pub(super) fn utility_input_contract(
             &["-w", "--wrap"],
         ),
         "stat" => (
-            &["-L", "--dereference", "-f", "--file-system", "-t", "--terse"],
+            &[
+                "-L",
+                "--dereference",
+                "-f",
+                "--file-system",
+                "-t",
+                "--terse",
+            ],
             &["-c", "--format", "--printf"],
         ),
         "md5sum" | "sha1sum" | "sha224sum" | "sha256sum" | "sha384sum" | "sha512sum" | "b2sum" => {
@@ -1270,6 +1284,21 @@ mod tests {
         assert!(resource_report(&entry, "di", check).is_none());
         let missing = ["file: No such file or directory"];
         assert!(resource_report(&missing, "file", missing_path_message).is_some());
+    }
+
+    #[test]
+    fn multicall_uses_requested_utility_and_output_modes_stay_unbound() {
+        let mut knowledge = CommandKnowledge::identity("sort", "/usr/bin/coreutils".into());
+        knowledge.package = Some("rust-coreutils".into());
+        knowledge.version = Some("0.1".into());
+        let args = ["-n", "ledger.txt"].map(str::to_owned);
+        let stderr = "sort: ledger.txt: No such file or directory";
+        let context = analyze("sort", &args, stderr, 1, None, None);
+        assert!(utility_input_argument(&context, "ledger.txt", &knowledge).is_some());
+        let args = ["-o", "ledger.txt", "source.txt"].map(str::to_owned);
+        let stderr = "sort: ledger.txt: No such file or directory";
+        let context = analyze("sort", &args, stderr, 1, None, None);
+        assert!(utility_input_argument(&context, "ledger.txt", &knowledge).is_none());
     }
 
     #[test]
