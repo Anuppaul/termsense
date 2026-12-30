@@ -557,8 +557,18 @@ mod tests {
         assert!(document_matches(doc, good));
         assert!(!document_matches(doc, hidden));
         assert!(document(issue, "nvidia-smi private").is_none());
-        assert!(!relevant(query, Some(issue), "other command not found", "nvidia-smi"));
-        assert!(relevant(query, Some(issue), "nvidia-smi command not found", ""));
+        assert!(!relevant(
+            query,
+            Some(issue),
+            "other command not found",
+            "nvidia-smi"
+        ));
+        assert!(relevant(
+            query,
+            Some(issue),
+            "nvidia-smi command not found",
+            ""
+        ));
     }
 
     #[test]

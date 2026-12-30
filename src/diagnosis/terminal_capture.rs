@@ -450,7 +450,9 @@ fn explain_missing(command: &[OsString]) {
         human_line("  Next:", "If neither finds the command, check the intended command's spelling or official installation instructions. Ubuntu's similarly named suggestions are not verified replacements.", width);
     }
     if (2..=3).contains(&command.len()) {
-        line("  For a split public name, review a search with: termsense fix --search -- WORD WORD");
+        line(
+            "  For a split public name, review a search with: termsense fix --search -- WORD WORD",
+        );
     }
     super::terminal_research::run_query(
         "Linux shell command not found",

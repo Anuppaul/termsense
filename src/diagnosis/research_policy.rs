@@ -664,7 +664,8 @@ mod tests {
     fn reviewed_names_never_inherit_silent_access() {
         let dir = TestDirectory::new();
         let query = "example-tool command not found";
-        let decide = |allow| authorize_request(&dir.0, None, query, |_, q| allow && q == query, true);
+        let decide =
+            |allow| authorize_request(&dir.0, None, query, |_, q| allow && q == query, true);
         assert!(decide(false).is_none());
         assert_eq!(decide(true).unwrap().provider(), Provider::AskUbuntu);
         replace_mode(&dir.0, Mode::Persistent(Provider::Github)).unwrap();

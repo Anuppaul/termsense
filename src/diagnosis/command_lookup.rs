@@ -226,7 +226,9 @@ fn inspect_name(words: &[OsString]) -> Lookup {
     let mut matched = Lookup::matched(fix.command, true, 1, words);
     matched.reason = "typo";
     if fix.context.is_some() && matched.omitted_arguments {
-        matched.suggested_argv.push(words[1].to_string_lossy().into_owned());
+        matched
+            .suggested_argv
+            .push(words[1].to_string_lossy().into_owned());
         matched.omitted_arguments = false;
     }
     matched
@@ -341,9 +343,7 @@ pub(super) fn topic_matches(query: &str, title: &str) -> bool {
     let Some((name, rest)) = query.split_once(" command not found ") else {
         return true;
     };
-    !TOOLS.iter().any(|tool| tool.name == name)
-        || rest.is_empty()
-        || mentions(title, name)
+    !TOOLS.iter().any(|tool| tool.name == name) || rest.is_empty() || mentions(title, name)
 }
 
 // Only an explicit fix --search can reach this path. Never truncate a real
@@ -411,7 +411,9 @@ fn search_name(words: &[OsString]) {
         line("TermSense: no unique spelling supported by two distinct sources.");
         return;
     };
-    line(&format!("TermSense: possible spelling from public reports: {name}"));
+    line(&format!(
+        "TermSense: possible spelling from public reports: {name}"
+    ));
     line(&format!("  Verify locally (manual): command -v -- {name}"));
     for link in links {
         line(&format!("  Source: {link}"));
@@ -435,7 +437,9 @@ mod tests {
                 "evidence": format!("Using {name} on Linux"),
             })
         };
-        let lookup = |a: &serde_json::Value, b: &serde_json::Value| consensus(&parts, AskUbuntu, &json!({"results": [a, b]}));
+        let lookup = |a: &serde_json::Value, b: &serde_json::Value| {
+            consensus(&parts, AskUbuntu, &json!({"results": [a, b]}))
+        };
         let first = item("1", "example-tool");
         let second = item("2", "example-tool");
         assert_eq!(lookup(&first, &second).unwrap().0, "example-tool");

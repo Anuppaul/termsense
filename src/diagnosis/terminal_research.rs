@@ -200,7 +200,11 @@ pub(super) fn reviewed_name(query: &str) -> Option<(research::Provider, serde_js
     drop(guard);
     let provider = grant.provider();
     let result = with_page_progress(|| {
-        research::automatic(provider, query, Instant::now() + research::AUTOMATIC_TIMEOUT)
+        research::automatic(
+            provider,
+            query,
+            Instant::now() + research::AUTOMATIC_TIMEOUT,
+        )
     })??;
     Some((provider, result.report))
 }
