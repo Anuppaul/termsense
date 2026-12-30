@@ -1942,9 +1942,10 @@ pub(super) fn manual_directives(html: &str) -> Vec<(String, String, Option<Strin
     let mut result = Vec::new();
     for element in root.select(&selector).take(MAX_NODES) {
         if !visible_within(element, root)
-            || element.ancestors().filter_map(ElementRef::wrap).any(|ancestor| {
-                ancestor != element && ancestor.value().name() == "pre"
-            })
+            || element
+                .ancestors()
+                .filter_map(ElementRef::wrap)
+                .any(|ancestor| ancestor != element && ancestor.value().name() == "pre")
         {
             continue;
         }
@@ -1969,7 +1970,9 @@ pub(super) fn manual_directives(html: &str) -> Vec<(String, String, Option<Strin
                     result.push((heading.clone(), paragraph.clone(), None));
                     let lower = paragraph.to_ascii_lowercase();
                     if lower.ends_with(':')
-                        && ["run ", "use ", "enter ", "execute "].iter().any(|word| lower.contains(word))
+                        && ["run ", "use ", "enter ", "execute "]
+                            .iter()
+                            .any(|word| lower.contains(word))
                     {
                         pending = Some(paragraph);
                     }

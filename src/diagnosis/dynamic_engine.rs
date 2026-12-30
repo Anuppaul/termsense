@@ -380,11 +380,18 @@ fn official_evidence(knowledge: &CommandKnowledge, root: &PublicPageUrl) -> Offi
         if final_url.host() == "manpages.ubuntu.com" {
             // The Ubuntu URL is command-specific, not package-specific. Reject
             // an alternative implementation's manual (e.g. GNU versus uutils).
-            let provider = page.text.split_once("Provided by:")
+            let provider = page
+                .text
+                .split_once("Provided by:")
                 .and_then(|(_, rest)| rest.split_whitespace().next());
-            let package = knowledge.package.as_deref().and_then(|value| value.split(':').next());
+            let package = knowledge
+                .package
+                .as_deref()
+                .and_then(|value| value.split(':').next());
             if provider.is_none() || provider != package {
-                evidence.failures.push("Ubuntu manual package identity did not match installed ownership.".into());
+                evidence.failures.push(
+                    "Ubuntu manual package identity did not match installed ownership.".into(),
+                );
                 continue;
             }
         }
@@ -500,7 +507,11 @@ fn installed_environment() -> Option<String> {
 /// never from operands, arbitrary stderr, or an executable-provided URL.
 fn distribution_manual(knowledge: &CommandKnowledge) -> Option<PublicPageUrl> {
     let system = super::system_context::local().ok()?;
-    distribution_manual_for(knowledge, system.os.as_deref()?, system.os_version.as_deref()?)
+    distribution_manual_for(
+        knowledge,
+        system.os.as_deref()?,
+        system.os_version.as_deref()?,
+    )
 }
 
 fn distribution_manual_for(
@@ -518,7 +529,9 @@ fn distribution_manual_for(
         _ => return None,
     };
     let package = knowledge.package.as_deref()?.split(':').next()?;
-    let name = std::path::Path::new(&knowledge.requested).file_name()?.to_str()?;
+    let name = std::path::Path::new(&knowledge.requested)
+        .file_name()?
+        .to_str()?;
     let valid = |word: &str| {
         !word.is_empty()
             && word.len() <= 64
@@ -1467,13 +1480,19 @@ mod tests {
         knowledge.package = Some("rust-coreutils".into());
         knowledge.version = Some("0.10.0".into());
         assert!(distribution_manual_for(&knowledge, "ubuntu", "26.04").is_none());
-        knowledge.documentation.push("/usr/share/man/man1/wc.1.gz".into());
+        knowledge
+            .documentation
+            .push("/usr/share/man/man1/wc.1.gz".into());
         assert_eq!(
-            distribution_manual_for(&knowledge, "ubuntu", "26.04").unwrap().as_str(),
+            distribution_manual_for(&knowledge, "ubuntu", "26.04")
+                .unwrap()
+                .as_str(),
             "https://manpages.ubuntu.com/manpages/resolute/man1/wc.1.html"
         );
         assert_eq!(
-            distribution_manual_for(&knowledge, "ubuntu", "24.04").unwrap().as_str(),
+            distribution_manual_for(&knowledge, "ubuntu", "24.04")
+                .unwrap()
+                .as_str(),
             "https://manpages.ubuntu.com/manpages/noble/man1/wc.1.html"
         );
         assert!(distribution_manual_for(&knowledge, "ubuntu", "99.99").is_none());

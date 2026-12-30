@@ -370,7 +370,8 @@ fn page_checks(query: &str, urls: &[String], deadline: Instant) -> Vec<PageResul
         .iter()
         .filter(|link| {
             super::dynamic_fetch::PublicPageUrl::parse(link).is_ok_and(|url| {
-                super::dynamic_fetch::PageBudget::authorized(&url) && hosts.insert(url.host().to_owned())
+                super::dynamic_fetch::PageBudget::authorized(&url)
+                    && hosts.insert(url.host().to_owned())
             })
         })
         .take(3)
@@ -380,15 +381,25 @@ fn page_checks(query: &str, urls: &[String], deadline: Instant) -> Vec<PageResul
             .into_iter()
             .map(|link| scope.spawn(move || page_check(query, link, deadline)))
             .collect();
-        workers.into_iter().filter_map(|worker| worker.join().ok()).collect()
+        workers
+            .into_iter()
+            .filter_map(|worker| worker.join().ok())
+            .collect()
     })
 }
 
 fn negated(text: &str) -> bool {
     let lower = text.to_ascii_lowercase();
     [
-        "do not run", "don't run", "never run", "do not use", "don't use",
-        "instead of running", "should not run", "must not run", "not recommended",
+        "do not run",
+        "don't run",
+        "never run",
+        "do not use",
+        "don't use",
+        "instead of running",
+        "should not run",
+        "must not run",
+        "not recommended",
     ]
     .iter()
     .any(|marker| lower.contains(marker))
@@ -438,9 +449,22 @@ fn checks_from_html(
             // A visible explicit contradiction on this page withholds this
             // exact command, even when a different paragraph recommends it.
             let command = check.command.to_ascii_lowercase();
-            let contradicted = ["do not run ", "don't run ", "never run ", "do not use ", "don't use ", "should not run ", "must not run "]
-                .iter().any(|prefix| lower.contains(&format!("{prefix}{command}")));
-            if !contradicted && !checks.iter().any(|old: &Check| old.command == check.command) {
+            let contradicted = [
+                "do not run ",
+                "don't run ",
+                "never run ",
+                "do not use ",
+                "don't use ",
+                "should not run ",
+                "must not run ",
+            ]
+            .iter()
+            .any(|prefix| lower.contains(&format!("{prefix}{command}")));
+            if !contradicted
+                && !checks
+                    .iter()
+                    .any(|old: &Check| old.command == check.command)
+            {
                 checks.push(check);
             }
         }
@@ -482,7 +506,8 @@ struct Synthesis {
 fn source_family(host: &str) -> String {
     let parts: Vec<_> = host.split('.').collect();
     let len = parts.len();
-    let suffix = if len >= 3 && parts[len - 1].len() == 2
+    let suffix = if len >= 3
+        && parts[len - 1].len() == 2
         && ["co", "com", "org", "net", "gov", "ac"].contains(&parts[len - 2])
     {
         3
@@ -490,7 +515,14 @@ fn source_family(host: &str) -> String {
         2
     };
     let family = parts[len.saturating_sub(suffix)..].join(".");
-    if matches!(family.as_str(), "stackoverflow.com" | "askubuntu.com" | "stackexchange.com" | "superuser.com" | "serverfault.com") {
+    if matches!(
+        family.as_str(),
+        "stackoverflow.com"
+            | "askubuntu.com"
+            | "stackexchange.com"
+            | "superuser.com"
+            | "serverfault.com"
+    ) {
         "stack-exchange".into()
     } else {
         family
@@ -566,7 +598,10 @@ pub fn search(query: &str, approve: bool, json: bool, sources: &[String]) -> Res
                 || super::dynamic_fetch::PublicPageUrl::parse(source).is_err()
         })
     {
-        return Err("Pass at most three canonical public HTTPS source URLs, without queries or fragments.".into());
+        return Err(
+            "Pass at most three canonical public HTTPS source URLs, without queries or fragments."
+                .into(),
+        );
     }
     if !approve {
         return Err(format!("Review public query \"{query}\". Add --approve to send it to Mwmbl, GitHub Issues and Stack Exchange, and check matching official documentation. Results use the private research cache."));
@@ -642,7 +677,9 @@ pub fn search(query: &str, approve: bool, json: bool, sources: &[String]) -> Res
         .collect();
     let pages = page_checks(query, &links, Instant::now() + Duration::from_secs(5));
     let synthesis = synthesize(
-        reports.iter().flat_map(|report| report.checks.iter().cloned())
+        reports
+            .iter()
+            .flat_map(|report| report.checks.iter().cloned())
             .chain(pages.iter().flat_map(|page| page.checks.iter().cloned())),
     );
     render_search(&reports, &pages, synthesis, &links, json)
@@ -655,7 +692,8 @@ fn render_search(
     links: &[String],
     json: bool,
 ) -> Result<(), String> {
-    let found = !links.is_empty();
+    let found = reports.iter().any(|report| !report.results.is_empty())
+        || pages.iter().any(|page| page.status == "analyzed");
     if json {
         println!(
             "{}",
@@ -724,8 +762,14 @@ mod tests {
         assert_eq!(checks.len(), 1);
         assert_eq!(checks[0].command, "df -h");
         assert!(checks_from_html("python interpreter", html, &doc, url).is_empty());
-        assert_eq!(source_family("docs.example.org"), source_family("www.example.org"));
-        assert_eq!(source_family("askubuntu.com"), source_family("unix.stackexchange.com"));
+        assert_eq!(
+            source_family("docs.example.org"),
+            source_family("www.example.org")
+        );
+        assert_eq!(
+            source_family("askubuntu.com"),
+            source_family("unix.stackexchange.com")
+        );
     }
 
     #[test]
