@@ -1738,9 +1738,8 @@ fn ubuntu_package(document: &Html) -> Option<String> {
         let label = normalize(&content(element, 512));
         if let Some(rest) = label.strip_prefix("Provided by:") {
             let name = rest.split_whitespace().next()?;
-            let package_byte = |b: u8| {
-                b.is_ascii_lowercase() || b.is_ascii_digit() || b"+.-".contains(&b)
-            };
+            let package_byte =
+                |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit() || b"+.-".contains(&b);
             if name.len() > 64
                 || !name.as_bytes()[0].is_ascii_alphanumeric()
                 || !name.bytes().all(package_byte)
