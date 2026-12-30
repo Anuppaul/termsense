@@ -6,7 +6,6 @@ import subprocess
 import sys
 import tempfile
 import unittest
-import urllib.request
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests"))
@@ -55,16 +54,43 @@ class LiveResearch(unittest.TestCase):
                             for item in data["results"]))
         print("LIVE Stack Overflow results", len(data["results"]), flush=True)
 
-    def test_web_index_schema(self):
-        request = urllib.request.Request("https://api.mwmbl.org/api/v2/search/?q=python%20venv",
-                                         headers={"User-Agent": "TermSense public search smoke test"})
-        try:
-            with urllib.request.urlopen(request, timeout=8) as response:
-                data = json.loads(response.read(1048576))
-        except (OSError, ValueError) as error:
-            print("LIVE web index unavailable", str(error)[:100], flush=True)
-            self.skipTest("Index unavailable")
-        items = data["results"]
-        print("LIVE web index count", len(items), "schema",
-              {k: type(v).__name__ for k, v in items[0].items()} if items else {}, flush=True)
-        self.assertIsInstance(items, list)
+    def test_index_round_trip(self):
+        args = [BIN, "search", "--json", "--approve", "python", "venv"]
+        def search():
+            response = subprocess.run(args, env=self.env, text=True, capture_output=True,
+                                      timeout=12, check=True)
+            report = json.loads(response.stdout)
+            self.assertFalse(report["repair_executed"])
+            print("LIVE search", [(r["provider"], r["status"], len(r["results"]))
+                                  for r in report["providers"]], flush=True)
+            return report["providers"][0]
+        live = search()
+        self.assertEqual(live["provider"], "mwmbl")
+        if live["status"] == "unavailable":
+            self.skipTest("web index unavailable")
+        self.assertEqual(live["status"], "live")
+        self.assertTrue(live["results"])
+        self.assertTrue(all(link.startswith("https://") for link in live["results"]))
+        cached = search()
+        self.assertEqual(cached["status"], "cache")
+        self.assertEqual(cached["results"], live["results"])
+        subprocess.run([BIN, "research-policy", "revoke"], env=self.env, check=True)
+        blocked = subprocess.run(args, env=self.env, text=True, capture_output=True)
+        self.assertNotEqual(blocked.returncode, 0)
+        self.assertIn("blocked", blocked.stderr)
+
+    def test_actual_import_failure(self):
+        subprocess.run([BIN, "research-policy", "web"], env=self.env, check=True)
+        code, out = shell_output("bash", f"{BIN} run -- python3 -c 'import termsense_private_absent'",
+                                 offline=False, **self.env)
+        self.assertEqual(code, 1)
+        self.assertIn("ModuleNotFoundError", out)
+        print("LIVE import diagnostics", out[-1350:], flush=True)
+        self.assertIn("Searching the web", out)
+        self.assertTrue((self.cache / "mwmbl.json").is_file())
+        for path in self.cache.glob("*.json"):
+            self.assertNotIn("termsense_private_absent", path.read_text())
+        if "Official documentation:" not in out:
+            self.skipTest("Python documentation unavailable")
+        self.assertIn("https://docs.python.org/3/library/venv.html", out)
+        print("LIVE import failure with private identifier withheld and official source", flush=True)

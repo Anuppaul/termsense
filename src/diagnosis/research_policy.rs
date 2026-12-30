@@ -361,6 +361,14 @@ impl PolicyCommand {
     }
 }
 
+pub(super) fn web_enabled() -> bool {
+    !offline_override()
+        && matches!(
+            policy_dir().and_then(|path| current_mode(&path)),
+            Ok((Mode::Web, None))
+        )
+}
+
 fn offline_override() -> bool {
     std::env::var_os(OFFLINE_ENV).is_some_and(|value| value == "1")
 }

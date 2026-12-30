@@ -1293,6 +1293,13 @@ pub(super) fn render(
                     scope,
                 ));
                 timing(timing_enabled, "web_public", research_start.elapsed());
+            } else if let Some((query, issue)) = public_query.as_ref() {
+                terminal_research::run_query(
+                    query.as_ref(),
+                    *issue,
+                    terminal_capture::terminal_width(),
+                    None,
+                );
             }
         }
     }

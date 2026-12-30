@@ -623,7 +623,11 @@ fn render(
         return;
     }
     let advanced = std::env::var("TERMSENSE_EXPERIMENTAL").as_deref() == Ok("1");
-    let automatic = syntax || std::env::var("TERMSENSE_AUTO_DIAGNOSIS").as_deref() == Ok("1");
+    let automatic = syntax
+        || std::env::var("TERMSENSE_AUTO_DIAGNOSIS").as_deref() == Ok("1")
+        || (!advanced
+            && super::terminal_research::is_foreground_terminal()
+            && super::research_policy::web_enabled());
     if !advanced
         && executable.to_str().is_some_and(|executable| {
             let normal = observation_root.is_some()

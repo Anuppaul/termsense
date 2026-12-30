@@ -573,7 +573,11 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                 };
             return Ok(ExitCode::from(status));
         }
-        Command::Search { approve, json, words } => {
+        Command::Search {
+            approve,
+            json,
+            words,
+        } => {
             diagnosis::web_search::search(&words.join(" "), approve, json)?;
         }
         Command::Fix {

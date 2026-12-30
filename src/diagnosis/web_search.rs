@@ -29,8 +29,25 @@ fn terms(s: &str) -> BTreeSet<String> {
     s.split(|c: char| !c.is_alphanumeric())
         .filter(|w| w.len() >= 2)
         .map(str::to_lowercase)
-        .filter(|s| !matches!(s.as_str(),
-            "an"|"the"|"how"|"to"|"in"|"on"|"of"|"and"|"with"|"for"|"is"|"it"|"my"|"fix"|"troubleshooting"))
+        .filter(|s| {
+            !matches!(
+                s.as_str(),
+                "an" | "the"
+                    | "how"
+                    | "to"
+                    | "in"
+                    | "on"
+                    | "of"
+                    | "and"
+                    | "with"
+                    | "for"
+                    | "is"
+                    | "it"
+                    | "my"
+                    | "fix"
+                    | "troubleshooting"
+            )
+        })
         .collect()
 }
 
@@ -42,12 +59,18 @@ fn score(query: &str, title: &str, body: &str, url: &str) -> Option<usize> {
     let heading = terms(title);
     let content = terms(body);
     let h = keywords.intersection(&heading).count();
-    let total = keywords.iter().filter(|k| heading.contains(*k) || content.contains(*k)).count();
+    let total = keywords
+        .iter()
+        .filter(|k| heading.contains(*k) || content.contains(*k))
+        .count();
     if h == 0 || total * 3 < keywords.len() * 2 {
         return None;
     }
-    let generic = ["linux", "command", "not", "found", "error", "no", "such", "unable", "failed"];
-    let subject = query.split(|c: char| !c.is_alphanumeric())
+    let generic = [
+        "linux", "command", "not", "found", "error", "no", "such", "unable", "failed",
+    ];
+    let subject = query
+        .split(|c: char| !c.is_alphanumeric())
         .map(str::to_lowercase)
         .find(|s| keywords.contains(s) && !generic.contains(&s.as_str()));
     if subject.is_some_and(|s| !heading.contains(&s) && !content.contains(&s)) {
@@ -57,50 +80,95 @@ fn score(query: &str, title: &str, body: &str, url: &str) -> Option<usize> {
         return None;
     }
     let boost = match url.split('/').nth(2)? {
-        "docs.python.org" | "docs.nvidia.com" | "doc.rust-lang.org" | "docs.docker.com"
-        | "manpages.debian.org" | "www.freedesktop.org" | "kubernetes.io" | "nodejs.org"
-        | "curl.se" | "www.gnu.org" | "packaging.python.org" => 6,
+        "docs.python.org"
+        | "docs.nvidia.com"
+        | "doc.rust-lang.org"
+        | "docs.docker.com"
+        | "manpages.debian.org"
+        | "www.freedesktop.org"
+        | "kubernetes.io"
+        | "nodejs.org"
+        | "curl.se"
+        | "www.gnu.org"
+        | "packaging.python.org" => 6,
         _ => 0,
     };
     Some(h * 3 + total + boost)
 }
 
-fn rank(query: &str, body: &Value, issue: Option<&str>, facts: Option<&research_assessment::LocalEvidence>) -> Vec<String> {
-    let Some(rows) = body["results"].as_array() else { return Vec::new() };
-    let mut ranked: Vec<_> = rows.iter().take(40).filter_map(|item| {
-        let url = item["url"].as_str()?.split(['?', '#']).next()?;
-        let title = item["title"].as_str()?;
-        let body = item["content"].as_str()?;
-        let score = score(query, title, body, url)?;
-        if facts.is_some_and(|f| !f.compatible_web(title, body)) {
-            return None;
-        }
-        if let Some(issue) = issue {
-            let markers = research_assessment::symptom_markers(issue);
-            let text = format!("{title} {body}").to_lowercase();
-            if !markers.is_empty() && !markers.iter().any(|m| research_assessment::contains_phrase(&text, m)) {
+fn rank(
+    query: &str,
+    body: &Value,
+    issue: Option<&str>,
+    facts: Option<&research_assessment::LocalEvidence>,
+) -> Vec<String> {
+    let Some(rows) = body["results"].as_array() else {
+        return Vec::new();
+    };
+    let mut ranked: Vec<_> = rows
+        .iter()
+        .take(40)
+        .filter_map(|item| {
+            let url = item["url"].as_str()?.split(['?', '#']).next()?;
+            let title = item["title"].as_str()?;
+            let body = item["content"].as_str()?;
+            let score = score(query, title, body, url)?;
+            if facts.is_some_and(|f| !f.compatible_web(title, body)) {
                 return None;
             }
-        }
-        Some((score, url))
-    }).collect();
+            if let Some(issue) = issue {
+                let markers = research_assessment::symptom_markers(issue);
+                let text = format!("{title} {body}").to_lowercase();
+                if !markers.is_empty()
+                    && !markers
+                        .iter()
+                        .any(|m| research_assessment::contains_phrase(&text, m))
+                {
+                    return None;
+                }
+            }
+            Some((score, url))
+        })
+        .collect();
     ranked.sort_by_key(|item| std::cmp::Reverse(item.0));
     let mut seen = BTreeSet::new();
-    ranked.into_iter().filter(|(_, url)| seen.insert(url.trim_end_matches('/')))
-        .take(LIMIT).map(|(_, url)| url.to_string()).collect()
+    ranked
+        .into_iter()
+        .filter(|(_, url)| seen.insert(url.trim_end_matches('/')))
+        .take(LIMIT)
+        .map(|(_, url)| url.to_string())
+        .collect()
 }
 
-fn index(query: &str, issue: Option<&str>, facts: Option<&research_assessment::LocalEvidence>, deadline: Instant) -> Option<Results> {
+fn index(
+    query: &str,
+    issue: Option<&str>,
+    facts: Option<&research_assessment::LocalEvidence>,
+    deadline: Instant,
+) -> Option<Results> {
     let directory = research_cache::location()?;
     let mut cache = research_cache::Cache::open(&directory, INDEX)?;
     let now = research::timestamp().ok()?;
-    let key = format!("{}|{query}", issue.unwrap_or(if facts.is_some() { "auto" } else { "manual" }));
-    let mut result = Results { provider: INDEX, status: "unavailable", ..Results::default() };
+    let key = format!(
+        "{}|{query}",
+        issue.unwrap_or(if facts.is_some() { "auto" } else { "manual" })
+    );
+    let mut result = Results {
+        provider: INDEX,
+        status: "unavailable",
+        ..Results::default()
+    };
     match cache.lookup(INDEX, &key, now) {
         research_cache::Lookup::Hit(record) => {
             result.status = "cache";
-            result.results = record["results"].as_array()?.iter().filter_map(Value::as_str)
-                .filter(|s| web_discovery::safe_link(s)).take(LIMIT).map(str::to_owned).collect();
+            result.results = record["results"]
+                .as_array()?
+                .iter()
+                .filter_map(Value::as_str)
+                .filter(|s| web_discovery::safe_link(s))
+                .take(LIMIT)
+                .map(str::to_owned)
+                .collect();
             return Some(result);
         }
         research_cache::Lookup::Suppressed => {
@@ -109,7 +177,10 @@ fn index(query: &str, issue: Option<&str>, facts: Option<&research_assessment::L
         }
         research_cache::Lookup::Miss => (),
     }
-    let url = format!("https://api.mwmbl.org/api/v2/search/?q={}", research::encode(query));
+    let url = format!(
+        "https://api.mwmbl.org/api/v2/search/?q={}",
+        research::encode(query)
+    );
     let response = research::supplemental_fetch(&url, None, deadline);
     let mut retry = 0;
     if let Some((code, after, bytes)) = response {
@@ -123,15 +194,24 @@ fn index(query: &str, issue: Option<&str>, facts: Option<&research_assessment::L
             }
         }
     }
-    let record = (!result.results.is_empty()).then(|| json!({
-        "provider": INDEX, "retrieved_at_unix": now, "results": result.results
-    }));
+    let record = (!result.results.is_empty()).then(|| {
+        json!({
+            "provider": INDEX, "retrieved_at_unix": now, "results": result.results
+        })
+    });
     let _ = cache.store(INDEX, &key, now, record.as_ref(), retry);
     Some(result)
 }
 
-pub(super) fn discover(query: &str, issue: Option<&str>, facts: &research_assessment::LocalEvidence, deadline: Instant) -> Vec<web_discovery::GeneralLead> {
-    let Some(data) = index(query, issue, Some(facts), deadline) else {return vec![]};
+pub(super) fn discover(
+    query: &str,
+    issue: Option<&str>,
+    facts: &research_assessment::LocalEvidence,
+    deadline: Instant,
+) -> Vec<web_discovery::GeneralLead> {
+    let Some(data) = index(query, issue, Some(facts), deadline) else {
+        return vec![];
+    };
     web_discovery::inspect_links(query, issue, facts, deadline, data.results)
 }
 
@@ -141,28 +221,47 @@ fn community(provider: Provider, query: &str, deadline: Instant) -> Results {
         Provider::AskUbuntu => "ask-ubuntu",
         Provider::StackOverflow => "stack-overflow",
     };
-    let mut result = Results { provider: name, status: "unavailable", ..Results::default() };
-    let Some(report) = research::automatic(provider, query, deadline) else { return result };
+    let mut result = Results {
+        provider: name,
+        status: "unavailable",
+        ..Results::default()
+    };
+    let Some(report) = research::automatic(provider, query, deadline) else {
+        return result;
+    };
     result.status = if report.cached { "cache" } else { "live" };
     if let Some(items) = report.report["results"].as_array() {
         for item in items.iter().take(LIMIT) {
             let (Some(url), Some(title), Some(body), Some(kind)) = (
-                item["url"].as_str(), item["title"].as_str(), item["evidence"].as_str(), item["source_type"].as_str()
-            ) else {continue};
+                item["url"].as_str(),
+                item["title"].as_str(),
+                item["evidence"].as_str(),
+                item["source_type"].as_str(),
+            ) else {
+                continue;
+            };
             if !research_assessment::canonical_source(provider, url, kind)
-                || score(query, title, body, url).is_none() {
+                || score(query, title, body, url).is_none()
+            {
                 continue;
             }
             result.results.push(url.into());
-            if kind == "answer" && item["is_accepted"].as_bool() == Some(true)
-                && item["score"].as_i64().is_some_and(|n| n > 0) {
+            if kind == "answer"
+                && item["is_accepted"].as_bool() == Some(true)
+                && item["score"].as_i64().is_some_and(|n| n > 0)
+            {
                 for check in super::solutions::extract_checks(body) {
                     if check.command.split_whitespace().count() > 3
                         || check.command.starts_with("apt-cache policy ")
-                        || result.checks.iter().any(|old| old.command == check.command) {
+                        || result.checks.iter().any(|old| old.command == check.command)
+                    {
                         continue;
                     }
-                    result.checks.push(Check { command: check.command, purpose: check.purpose, source: url.into() });
+                    result.checks.push(Check {
+                        command: check.command,
+                        purpose: check.purpose,
+                        source: url.into(),
+                    });
                 }
             }
         }
@@ -171,11 +270,19 @@ fn community(provider: Provider, query: &str, deadline: Instant) -> Results {
 }
 
 fn valid(query: &str) -> bool {
-    !terms(query).is_empty() && query.len() <= 160
+    !terms(query).is_empty()
+        && query.len() <= 160
         && query.split_whitespace().count() <= 20
         && query.split_whitespace().all(|term| term.len() <= 36)
-        && query.chars().all(|c| c.is_alphanumeric() || " -+._".contains(c))
-        && !query.to_lowercase().split_whitespace().any(|w| matches!(w, "token"|"password"|"secret"|"authorization"|"bearer"|"apikey") || w.starts_with("--"))
+        && query
+            .chars()
+            .all(|c| c.is_alphanumeric() || " -+._".contains(c))
+        && !query.to_lowercase().split_whitespace().any(|w| {
+            matches!(
+                w,
+                "token" | "password" | "secret" | "authorization" | "bearer" | "apikey"
+            ) || w.starts_with("--")
+        })
 }
 
 pub fn search(query: &str, approve: bool, json: bool) -> Result<(), String> {
@@ -196,24 +303,41 @@ pub fn search(query: &str, approve: bool, json: bool) -> Result<(), String> {
         if Instant::now() < deadline {
             all.push(community(Provider::AskUbuntu, query, deadline));
         }
-        if let Ok(result) = github.join() { all.push(result); }
-        all.insert(0, web.join().ok().flatten().unwrap_or(Results {
-            provider: INDEX, status: "unavailable", ..Results::default()
-        }));
+        if let Ok(result) = github.join() {
+            all.push(result);
+        }
+        all.insert(
+            0,
+            web.join().ok().flatten().unwrap_or(Results {
+                provider: INDEX,
+                status: "unavailable",
+                ..Results::default()
+            }),
+        );
         all
     });
     let found = reports.iter().any(|r| !r.results.is_empty());
     if json {
-        println!("{}",json!({"providers": reports, "found": found, "repair_executed":false}));
+        println!(
+            "{}",
+            json!({"providers": reports, "found": found, "repair_executed":false})
+        );
     } else {
         for report in reports {
             println!("{} ({})", report.provider, report.status);
-            for url in report.results { println!("  Lead: {url}"); }
+            for url in report.results {
+                println!("  Lead: {url}");
+            }
             for check in report.checks {
-                println!("  Manual check: {}\n  {}\n  Source: {}", check.command, check.purpose, check.source);
+                println!(
+                    "  Manual check: {}\n  {}\n  Source: {}",
+                    check.command, check.purpose, check.source
+                );
             }
         }
-        if !found { println!("No matching public evidence found."); }
+        if !found {
+            println!("No matching public evidence found.");
+        }
     }
     Ok(())
 }
@@ -231,9 +355,23 @@ mod tests {
             {"title":"nvidia-smi command not found Linux","content":"CUDA","url":"https://example.org/q"},
             {"title":"nvidia-smi command not found Linux","content":"CUDA","url":"https://127.0.0.1/x"}
         ]});
-        assert_eq!(rank("nvidia-smi command not found Linux",&data,Some("shell.command_not_found"),None), ["https://docs.nvidia.com/a","https://example.org/q"]);
+        assert_eq!(
+            rank(
+                "nvidia-smi command not found Linux",
+                &data,
+                Some("shell.command_not_found"),
+                None
+            ),
+            ["https://docs.nvidia.com/a", "https://example.org/q"]
+        );
         assert!(valid("Python ModuleNotFoundError"));
-        for text in ["--token secret", "password secret", "/tmp/personal", "foo;id", "a\nb"] {
+        for text in [
+            "--token secret",
+            "password secret",
+            "/tmp/personal",
+            "foo;id",
+            "a\nb",
+        ] {
             assert!(!valid(text));
         }
     }
