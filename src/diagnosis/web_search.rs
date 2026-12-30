@@ -212,7 +212,26 @@ pub(super) fn discover(
     let Some(data) = index(query, issue, Some(facts), deadline) else {
         return vec![];
     };
-    web_discovery::inspect_links(query, issue, facts, deadline, data.results)
+    let mut links = data.results;
+    if links.is_empty() && data.status == "live" && Instant::now() < deadline {
+        // A general index may miss long phrases. Retry with a short, public
+        // topic only for automatic grants. Never rewrite approved manual text.
+        let shorter = match issue {
+            Some("python.module_missing") => Some("Python ModuleNotFoundError"),
+            Some("apt.package_unavailable") => Some("unable to locate package"),
+            Some("storage.allocation_failed") => Some("no space left on device"),
+            Some("docker.daemon_unavailable") => Some("docker daemon"),
+            Some("network.dns_resolution") => Some("could not resolve host"),
+            Some("shell.command_not_found") => super::command_lookup::public_tool(query).map(|tool| tool.name),
+            _ => None,
+        };
+        if let Some(retry) = shorter.filter(|short| *short != query) {
+            if let Some(page) = index(retry, issue, Some(facts), deadline) {
+                links = page.results;
+            }
+        }
+    }
+    web_discovery::inspect_links(query, issue, facts, deadline, links)
 }
 
 fn community(provider: Provider, query: &str, deadline: Instant) -> Results {
@@ -270,8 +289,8 @@ fn community(provider: Provider, query: &str, deadline: Instant) -> Results {
 }
 
 fn valid(query: &str) -> bool {
-    !terms(query).is_empty()
-        && query.len() <= 160
+    query.len() <= 160
+        && !terms(query).is_empty()
         && query.split_whitespace().count() <= 20
         && query.split_whitespace().all(|term| term.len() <= 36)
         && query
@@ -290,13 +309,25 @@ pub fn search(query: &str, approve: bool, json: bool) -> Result<(), String> {
         return Err("Enter a short public error phrase without paths, options or secrets.".into());
     }
     if !approve {
-        return Err(format!("Review public query \"{query}\". Add --approve to send it to Mwmbl, GitHub Issues and Stack Exchange. Results use the private research cache."));
+        return Err(format!("Review public query \"{query}\". Add --approve to send it to Mwmbl, GitHub Issues and Stack Exchange, and check matching official documentation. Results use the private research cache."));
     }
     let _grant = research_policy::authorize(query, |_, _| false)
         .filter(|grant| grant.is_automatic())
         .ok_or("Web search blocked by offline or single-provider policy.")?;
     let deadline = Instant::now() + Duration::from_secs(6);
-    let reports = std::thread::scope(|s| {
+    let topic = super::resolution::from_query(query);
+    let tool = super::command_lookup::search_topic(query);
+    let (reports, solution, spelling) = std::thread::scope(|s| {
+        let spelling = s.spawn(|| {
+            let tool = tool?;
+            let doc = web_discovery::official(Some("shell.command_not_found"), tool.query, deadline)?;
+            Some((tool.name, doc.doc.url, doc.doc.guidance))
+        });
+        let docs = s.spawn(|| {
+            let plan = topic?;
+            let result = web_discovery::official(Some(plan.issue), query, deadline)?;
+            Some((plan, result.doc.url))
+        });
         let web = s.spawn(|| index(query, None, None, deadline));
         let github = s.spawn(|| community(Provider::Github, query, deadline));
         let mut all = vec![community(Provider::StackOverflow, query, deadline)];
@@ -314,15 +345,23 @@ pub fn search(query: &str, approve: bool, json: bool) -> Result<(), String> {
                 ..Results::default()
             }),
         );
-        all
+        (all, docs.join().ok().flatten(), spelling.join().ok().flatten())
     });
-    let found = reports.iter().any(|r| !r.results.is_empty());
+    let found = solution.is_some() || spelling.is_some() || reports.iter().any(|r| !r.results.is_empty());
     if json {
         println!(
             "{}",
-            json!({"providers": reports, "found": found, "repair_executed":false})
+            json!({"providers": reports, "found": found, "repair_executed":false,
+                "spelling": spelling.map(|(name,source,guidance)| json!({"command":name, "source":source,"guidance":guidance})),
+                "solution": solution.map(|(plan,source)| json!({"source":source, "manual":plan}))})
         );
     } else {
+        if let Some((name, source, guidance)) = spelling {
+            println!("Documented command: {name}\nManual check: command -v -- {name}\n{guidance}\nSource: {source}");
+        }
+        if let Some((plan, source)) = solution {
+            println!("Manual check: {}\nConditional solution: {}\nVerify: {}\nSource: {}", plan.check, plan.action, plan.verify, source);
+        }
         for report in reports {
             println!("{} ({})", report.provider, report.status);
             for url in report.results {
@@ -345,6 +384,12 @@ pub fn search(query: &str, approve: bool, json: bool) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn spelling_requires_a_supported_public_topic() {
+        assert_eq!(super::super::command_lookup::search_topic("NVIDIA SMI").unwrap().name, "nvidia-smi");
+        assert!(super::super::command_lookup::search_topic("nvidia-smi --token").is_none());
+    }
 
     #[test]
     fn rank_by_coverage_and_authority_without_unrelated_or_duplicate_links() {

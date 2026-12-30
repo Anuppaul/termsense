@@ -8,7 +8,7 @@ use std::path::PathBuf;
 
 pub(super) struct Tool {
     pub(super) name: &'static str,
-    query: &'static str,
+    pub(super) query: &'static str,
     pub(super) url: &'static str,
     pub(super) markers: &'static [&'static str],
     pub(super) guidance: &'static str,
@@ -41,6 +41,16 @@ static TOOLS: &[Tool] = &[
 
 pub(super) fn public_tool(query: &str) -> Option<&'static Tool> {
     TOOLS.iter().find(|tool| tool.query == query)
+}
+
+pub(super) fn search_topic(query: &str) -> Option<&'static Tool> {
+    let lower = query.to_ascii_lowercase();
+    let words = lower.strip_suffix(" command not found").unwrap_or(&lower);
+    if !words.split_whitespace().all(part) {
+        return None;
+    }
+    let key = compact(words);
+    TOOLS.iter().find(|tool| compact(tool.name) == key)
 }
 
 #[derive(Serialize)]

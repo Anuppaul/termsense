@@ -11,7 +11,7 @@ const EXTERNALLY_MANAGED: &str =
 #[derive(Clone, Copy)]
 pub(super) struct OfficialDoc {
     pub(super) url: &'static str,
-    markers: &'static [&'static str],
+    pub(super) markers: &'static [&'static str],
     pub(super) guidance: &'static str,
     pub(super) verification: Option<&'static str>,
 }
@@ -48,6 +48,9 @@ impl OfficialResult {
 }
 
 fn document(issue: &str, query: &str) -> Option<OfficialDoc> {
+    if let Some(plan) = super::resolution::for_issue(issue) {
+        return Some(plan.doc);
+    }
     if issue == "shell.command_not_found" {
         let tool = super::command_lookup::public_tool(query)?;
         return Some(OfficialDoc {
@@ -130,23 +133,11 @@ fn document(issue: &str, query: &str) -> Option<OfficialDoc> {
             guidance: "Use Git's configuration query mode to identify which file supplies the setting, then compare its value with the requested integer type.",
             verification: None,
         },
-        ("python.module_missing", _) => OfficialDoc {
-            url: "https://docs.python.org/3/library/venv.html",
-            markers: &["virtual environment"],
-            guidance: "Compare the active Python interpreter and its virtual environment.",
-            verification: None,
-        },
         ("python.externally_managed", _) => OfficialDoc {
             url: EXTERNALLY_MANAGED,
             markers: &["externally-managed"],
             guidance: "Review the distribution-managed Python environment and virtual environment guidance.",
             verification: None,
-        },
-        ("docker.daemon_unavailable", _) => OfficialDoc {
-            url: "https://docs.docker.com/reference/cli/docker/context/show/",
-            markers: &["docker context show"],
-            guidance: "docker context show inspects the active Docker context.",
-            verification: Some("docker context show"),
         },
         _ => return None,
     })
@@ -189,7 +180,14 @@ pub(super) fn official(
     let directory = research_cache::location()?;
     let mut cache = research_cache::Cache::open(&directory, "official-docs")?;
     let now = research::timestamp().ok()?;
-    match cache.lookup("official-docs", doc.url, now) {
+    // Bind cached evidence to the marker set and diagnostic, including
+    // documents that serve more than one issue.
+    let identity = if let Some(plan) = issue.and_then(super::resolution::for_issue) {
+        format!("{}|{}|{}", doc.url, plan.issue, doc.markers.join("|"))
+    } else {
+        doc.url.to_string()
+    };
+    match cache.lookup("official-docs", &identity, now) {
         research_cache::Lookup::Hit(report) => {
             if report["results"][0]["url"].as_str() != Some(doc.url) {
                 return None;
@@ -249,7 +247,7 @@ pub(super) fn official(
         }
         record
     });
-    let _ = cache.store("official-docs", doc.url, now, report.as_ref(), retry);
+    let _ = cache.store("official-docs", &identity, now, report.as_ref(), retry);
     matched.then(|| OfficialResult::new(doc, content, isolated_install))
 }
 

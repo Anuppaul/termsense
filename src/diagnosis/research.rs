@@ -109,6 +109,7 @@ impl Resolver for PublicResolver {
                     | "api.stackexchange.com"
                     | "api.search.brave.com"
                     | "api.mwmbl.org"
+                    | "nodejs.org"
                     | "git-scm.com"
                     | "docs.python.org"
                     | "docs.docker.com"

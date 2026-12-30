@@ -63,6 +63,8 @@ class LiveResearch(unittest.TestCase):
             self.assertFalse(report["repair_executed"])
             print("LIVE search", [(r["provider"], r["status"], len(r["results"]))
                                   for r in report["providers"]], flush=True)
+            self.assertEqual(report["solution"]["manual"]["issue"], "python.module_missing")
+            self.assertIn("sys.prefix", report["solution"]["manual"]["check"])
             return report["providers"][0]
         live = search()
         self.assertEqual(live["provider"], "mwmbl")
@@ -93,4 +95,38 @@ class LiveResearch(unittest.TestCase):
         if "Official documentation:" not in out:
             self.skipTest("Python documentation unavailable")
         self.assertIn("https://docs.python.org/3/library/venv.html", out)
+        self.assertIn("Conditional solution:", out)
+        self.assertIn("Verify:", out)
         print("LIVE import failure with private identifier withheld and official source", flush=True)
+
+    def test_documented_spelling_search(self):
+        result = subprocess.run([BIN, "search", "--approve", "--json", "NVIDIA", "SMI"],
+                                env=self.env, text=True, capture_output=True, timeout=12, check=True)
+        data = json.loads(result.stdout)
+        self.assertEqual(data["spelling"]["command"], "nvidia-smi")
+        self.assertTrue(data["spelling"]["source"].startswith("https://docs.nvidia.com/"))
+        print("LIVE reviewed search returned nvidia-smi with official evidence", flush=True)
+
+    def test_command_failure_and_repair_verification(self):
+        subprocess.run([BIN, "research-policy", "web"], env=self.env, check=True)
+        code, out = shell_output("bash", f"{BIN} run -- python3 --versoin", offline=False, **self.env)
+        self.assertEqual(code, 2, out)
+        self.assertIn("python3 --version", out)
+        self.assertNotIn("Searching the web", out)
+        # This is a predeclared check. Never execute text extracted from a result.
+        good = subprocess.run(["python3", "--version"], env=self.env, text=True,
+                              capture_output=True, check=True, timeout=3)
+        self.assertIn("Python 3", good.stdout)
+        print("LIVE rejected option exit 2, independent python3 --version exit 0", flush=True)
+
+    def test_real_missing_path(self):
+        subprocess.run([BIN, "research-policy", "web"], env=self.env, check=True)
+        code, out = shell_output("bash", f"{BIN} run -- ls /termsense-no-such-fixture-private",
+                                 offline=False, **self.env)
+        self.assertEqual(code, 2, out)
+        self.assertIn("Searching the web", out)
+        self.assertIn("Conditional solution:", out)
+        self.assertIn("path_resolution.7.en.html", out)
+        for path in self.cache.glob("*.json"):
+            self.assertNotIn("termsense-no-such-fixture-private", path.read_text())
+        print("LIVE missing file exit 2, checked path_resolution(7), private operand withheld", flush=True)

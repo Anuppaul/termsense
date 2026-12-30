@@ -43,6 +43,7 @@ pub mod research;
 mod research_assessment;
 mod research_cache;
 pub mod research_policy;
+mod resolution;
 pub mod retrieval;
 pub mod runtime_context;
 mod runtime_evidence;

@@ -507,6 +507,7 @@ fn run_query_with_context(
             && assessment.option_claims.is_empty()
             && assessment.procedures.is_empty()
             && assessment.isolated_install_source.is_none()
+            && !(official.is_some() && issue.and_then(super::resolution::for_issue).is_some())
         {
             terminal_capture::line(
                 if results.is_empty() && official.is_none() && general.is_empty() {
@@ -516,9 +517,20 @@ fn run_query_with_context(
                 },
             );
         }
+        if assessment.conflicting_sources.is_empty() {
+            for lead in &general {
+                if let Some(check) = lead.check {
+                    terminal_capture::human_line("  Source-backed manual check:", check, width);
+                }
+                let kind = if lead.content_verified { "Compatible webpage" } else { "Unverified web lead" };
+                terminal_capture::line(&format!("  {kind}: {}", lead.url));
+            }
+        }
         if let Some(result) = &official {
             terminal_capture::line(&format!("  Official documentation: {}", result.doc.url));
-            if assessment.conflicting_sources.is_empty() {
+            if assessment.conflicting_sources.is_empty()
+                && !super::resolution::display(issue, result.doc, width)
+            {
                 terminal_capture::human_line("  Documented check:", result.doc.guidance, width);
             }
         }
@@ -583,7 +595,7 @@ fn run_query_with_context(
         {
             if let Some(tool) = super::command_lookup::public_tool(query) {
                 terminal_capture::line(&format!("  Documented executable: {}", tool.name));
-            } else {
+            } else if !super::resolution::display(issue, doc, width) {
                 terminal_capture::human_line("  Documented check:", doc.guidance, width);
             }
             if doc.verification.is_some()
@@ -627,6 +639,8 @@ fn run_query_with_context(
         );
     } else if official.is_some() && super::command_lookup::public_tool(query).is_some() {
         terminal_capture::line("  Web research: spelling supported by official documentation.");
+    } else if official.is_some() && issue.and_then(super::resolution::for_issue).is_some() {
+        terminal_capture::line("  Web research: relevant documentation found. Confirm the local condition first.");
     } else if official.is_none() && general.is_empty() {
         terminal_capture::line(
             "  Web research: no verified solution found; follow the local diagnostic steps above.",
