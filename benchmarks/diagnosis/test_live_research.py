@@ -158,11 +158,21 @@ class LiveResearch(unittest.TestCase):
             print("LIVE unfamiliar rejection", executable, typo, status,
                   "independent fix", corrected, good.returncode, flush=True)
         # Read a newly discovered real public manual, rather than a catalog card.
+        self.env["TERMSENSE_WEBPAGE_TIMEOUT_MS"] = "5000"
         data = subprocess.run([BIN, "command-knowledge", "wc", "--official"], env=self.env,
                               text=True, capture_output=True, timeout=12)
         self.assertEqual(data.returncode, 0, data.stderr)
         report = json.loads(data.stdout)["official_evidence"]
         self.assertTrue(report["network_attempted"])
+        if not report["documents"]:
+            # Independently inspect HTTP status, not the extracted solution.
+            import urllib.request
+            try:
+                with urllib.request.urlopen("https://manpages.debian.org/bookworm/coreutils/wc.1.en.html",
+                                            timeout=5) as page:
+                    print("LIVE independent HTTP", page.status, page.geturl(), flush=True)
+            except OSError as error:
+                print("LIVE independent HTTP unavailable", str(error)[:120], flush=True)
         self.assertTrue(any("manpages.debian.org/bookworm/coreutils/wc.1.en.html" in doc["location"]
                             and doc["option_count"] > 0 for doc in report["documents"]), report)
         print("LIVE dynamic manual extraction", report["documents"], flush=True)

@@ -160,6 +160,7 @@ fn load_page(
     root: &PublicPageUrl,
     url: &PublicPageUrl,
     network_attempted: &mut bool,
+    failures: &mut Vec<String>,
 ) -> Option<LoadedPage> {
     // Both the cache and HTTP paths require a current destination grant.
     let access = PageBudget::authorize(url).ok()?;
@@ -190,13 +191,16 @@ fn load_page(
     let fetched =
         match budget.fetch_with_redirect_scope(&access, |target| url_under_root(root, target)) {
             Ok(page) => page,
-            Err(
-                super::dynamic_fetch::FetchError::Budget
-                | super::dynamic_fetch::FetchError::Unauthorized,
-            ) => return None,
-            Err(_) => {
-                if let Some(cache) = &mut cache {
-                    let _ = cache.store(DOC_BUCKET, url.as_str(), now, None, 0);
+            Err(error) => {
+                failures.push(error.to_string());
+                if !matches!(
+                    error,
+                    super::dynamic_fetch::FetchError::Budget
+                        | super::dynamic_fetch::FetchError::Unauthorized
+                ) {
+                    if let Some(cache) = &mut cache {
+                        let _ = cache.store(DOC_BUCKET, url.as_str(), now, None, 0);
+                    }
                 }
                 return None;
             }
@@ -207,6 +211,7 @@ fn load_page(
     }
     let page = dynamic_reason::extract_html(std::str::from_utf8(&fetched.body).ok()?);
     if page.text.is_empty() {
+        failures.push("No visible text in public webpage.".into());
         return None;
     }
     // Only let complete normalized prose contribute to repair reasoning.
@@ -260,6 +265,7 @@ struct Document {
 struct OfficialEvidence {
     documents: Vec<Document>,
     network_attempted: bool,
+    failures: Vec<String>,
     #[serde(skip)]
     claims: Vec<OptionClaim>,
     #[serde(skip)]
@@ -352,8 +358,13 @@ fn official_evidence(knowledge: &CommandKnowledge, root: &PublicPageUrl) -> Offi
         if !visited.insert(url.as_str().to_owned()) {
             continue;
         }
-        let Some(loaded) = load_page(&mut budget, root, &url, &mut evidence.network_attempted)
-        else {
+        let Some(loaded) = load_page(
+            &mut budget,
+            root,
+            &url,
+            &mut evidence.network_attempted,
+            &mut evidence.failures,
+        ) else {
             continue;
         };
         let LoadedPage {
