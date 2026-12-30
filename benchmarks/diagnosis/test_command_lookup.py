@@ -72,6 +72,8 @@ class CommandLookup(unittest.TestCase):
             self.assertEqual(result["candidate"], name)
             self.assertIsNone(result["query"])
             self.assertTrue(result["installed"])
+        self.assertEqual(self.lookup("TUNDRA_METRICS")["candidate"], "tundra-metrics")
+        self.assertEqual(self.lookup("tundra-mterics")["candidate"], "tundra-metrics")
         self.add("tundra_metrics")
         self.assertIsNone(self.lookup("tundra", "metrics")["candidate"])
         self.add("acme")
@@ -91,6 +93,17 @@ class CommandLookup(unittest.TestCase):
             report = self.lookup(*words)
             self.assertIsNone(report["query"])
             self.assertIsNone(report["candidate"])
+
+    def test_unknown_public_search_is_bounded_and_interactive_only(self):
+        for words in (("example", "--token=PRIVATE"), ("example", "/tmp/path"), ("x", "y"),
+                      ("example", "tool", "more", "arguments")):
+            output = self.invoke("fix", "--search", "--", *words).stderr
+            self.assertIn("without arguments", output)
+            self.assertNotIn("Searching the web", output)
+            self.assertNotIn("PRIVATE", output)
+        output = self.invoke("fix", "--search", "--", "example", "tool").stderr
+        self.assertIn("no search evidence", output)
+        self.assertNotIn("Searching the web", output)
 
     def test_status_and_evidence_must_match(self):
         for status, text, expected in [(127, "bash: nvidia: command not found", True),

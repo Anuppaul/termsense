@@ -292,6 +292,9 @@ fn safe_link(url: &str) -> bool {
 fn relevant(query: &str, issue: Option<&str>, title: &str, body: &str) -> bool {
     let title = title.to_lowercase();
     let body = body.to_lowercase();
+    if !super::command_lookup::topic_matches(query, &title) {
+        return false;
+    }
     let contains = research_assessment::contains_phrase;
     match issue {
         Some(issue) => {
@@ -542,6 +545,20 @@ mod tests {
             assert_eq!(document("", query).unwrap().url, url);
             assert!(document("", &format!("{query} private context")).is_none());
         }
+    }
+
+    #[test]
+    fn command_documents_require_the_exact_topic_and_visible_evidence() {
+        let issue = "shell.command_not_found";
+        let query = "nvidia-smi command not found Linux";
+        let doc = document(issue, query).unwrap();
+        let good = b"<h1>NVIDIA-SMI</h1><p>NVIDIA System Management Interface</p>";
+        let hidden = b"<script>nvidia-smi</script><p>System Management Interface</p>";
+        assert!(document_matches(doc, good));
+        assert!(!document_matches(doc, hidden));
+        assert!(document(issue, "nvidia-smi private").is_none());
+        assert!(!relevant(query, Some(issue), "other command not found", "nvidia-smi"));
+        assert!(relevant(query, Some(issue), "nvidia-smi command not found", ""));
     }
 
     #[test]

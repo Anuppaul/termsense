@@ -15,7 +15,7 @@ const SESSION_ENV: &str = "TERMSENSE_RESEARCH_SESSION";
 const WEBPAGE_SESSION_ENV: &str = "TERMSENSE_RESEARCH_WEBPAGE_SESSION";
 const OFFLINE_ENV: &str = "TERMSENSE_RESEARCH_OFFLINE";
 const MAX_SETTINGS_BYTES: u64 = 1024;
-const SCOPE_DESCRIPTION: &str = "Only fixed public error categories from supported commands are sent, such as a Git error or a Python exception class. Raw terminal output, arguments, paths, usernames, URLs, credentials and environment values stay local, except the optional Brave Search API key sent only to Brave when explicitly enabled with `research-policy auto`.";
+const SCOPE_DESCRIPTION: &str = "Automatic research sends fixed public error categories and documented tool names, such as a Git error or a Python exception class. Raw terminal output, arguments, paths, usernames, URLs, credentials and environment values stay local, except the optional Brave Search API key sent only to Brave when explicitly enabled with `research-policy auto`. Manual searches for uncatalogued split names require an exact foreground confirmation.";
 
 fn provider_label(provider: Provider) -> &'static str {
     match provider {
@@ -118,7 +118,6 @@ pub(super) struct Authorization {
 }
 
 impl Authorization {
-    #[cfg(test)]
     pub(super) fn provider(&self) -> Provider {
         self.provider.expect("single-provider authorization")
     }
@@ -179,6 +178,33 @@ fn authorize_in(
     query: &str,
     ask: impl FnOnce(Provider, &str) -> bool,
 ) -> Option<Authorization> {
+    authorize_request(path, token, query, ask, false)
+}
+
+// Dynamic names require a fresh, exact-query approval even under a standing grant.
+pub(super) fn review_name(
+    query: &str,
+    ask: impl FnOnce(Provider, &str) -> bool,
+) -> Option<Authorization> {
+    if offline_override() {
+        return None;
+    }
+    authorize_request(
+        &policy_dir().ok()?,
+        std::env::var(SESSION_ENV).ok().as_deref(),
+        query,
+        ask,
+        true,
+    )
+}
+
+fn authorize_request(
+    path: &Path,
+    token: Option<&str>,
+    query: &str,
+    ask: impl FnOnce(Provider, &str) -> bool,
+    review: bool,
+) -> Option<Authorization> {
     let lock = match take_lock(path, libc::LOCK_SH | libc::LOCK_NB, false) {
         Ok(lock) => lock,
         Err(error) if error.kind() == ErrorKind::NotFound => {
@@ -199,6 +225,8 @@ fn authorize_in(
     let mode = session.map_or(mode, Mode::Persistent);
     let provider = match mode {
         Mode::Offline => return None,
+        Mode::Automatic | Mode::PublicAutomatic if review => Provider::AskUbuntu,
+        Mode::Persistent(provider) if review => provider,
         Mode::Automatic | Mode::PublicAutomatic => {
             return Some(Authorization {
                 provider: None,
@@ -630,6 +658,20 @@ mod tests {
         assert!(authorize_webpage_in(path, Some(&renewed), host).is_some());
         assert!(authorize_webpage_in(path, Some(&token), host).is_none());
         assert!(authorize_in(path, None, QUERY, |_, _| panic!("unexpected prompt")).is_none());
+    }
+
+    #[test]
+    fn reviewed_names_never_inherit_silent_access() {
+        let dir = TestDirectory::new();
+        let query = "example-tool command not found";
+        let decide = |allow| authorize_request(&dir.0, None, query, |_, q| allow && q == query, true);
+        assert!(decide(false).is_none());
+        assert_eq!(decide(true).unwrap().provider(), Provider::AskUbuntu);
+        replace_mode(&dir.0, Mode::Persistent(Provider::Github)).unwrap();
+        assert!(decide(false).is_none());
+        assert_eq!(decide(true).unwrap().provider(), Provider::Github);
+        replace_mode(&dir.0, Mode::Offline).unwrap();
+        assert!(decide(true).is_none());
     }
 
     #[test]

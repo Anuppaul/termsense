@@ -185,6 +185,26 @@ pub(super) fn with_page_progress<T: Send>(work: impl FnOnce() -> T + Send) -> Op
     value
 }
 
+pub(super) fn reviewed_name(query: &str) -> Option<(research::Provider, serde_json::Value)> {
+    if !is_foreground_terminal() {
+        return None;
+    }
+    let guard = InterruptGuard::install()?;
+    let grant = research_policy::review_name(query, |provider, query| {
+        terminal_capture::line("  Approved searches use the private research cache.");
+        prompt(provider, query, terminal_capture::terminal_width())
+    })?;
+    if INTERRUPTED.load(Ordering::Relaxed) {
+        return None;
+    }
+    drop(guard);
+    let provider = grant.provider();
+    let result = with_page_progress(|| {
+        research::automatic(provider, query, Instant::now() + research::AUTOMATIC_TIMEOUT)
+    })??;
+    Some((provider, result.report))
+}
+
 type Attempt<'a> = (research::Provider, &'a str, research::ResearchResult);
 
 // The two Stack Exchange sites share a cache bucket and rate-limit scope.
@@ -537,7 +557,11 @@ fn run_query_with_context(
             .as_ref()
             .is_some_and(|finding| finding.kind == research_assessment::FindingKind::Conflicting)
         {
-            terminal_capture::human_line("  Documented check:", doc.guidance, width);
+            if let Some(tool) = super::command_lookup::public_tool(query) {
+                terminal_capture::line(&format!("  Documented executable: {}", tool.name));
+            } else {
+                terminal_capture::human_line("  Documented check:", doc.guidance, width);
+            }
             if doc.verification.is_some()
                 && finding.as_ref().is_some_and(|finding| {
                     finding.kind == research_assessment::FindingKind::Corroborating
@@ -577,6 +601,8 @@ fn run_query_with_context(
             width,
             local_verification,
         );
+    } else if official.is_some() && super::command_lookup::public_tool(query).is_some() {
+        terminal_capture::line("  Web research: spelling supported by official documentation.");
     } else if official.is_none() && general.is_empty() {
         terminal_capture::line(
             "  Web research: no verified solution found; follow the local diagnostic steps above.",

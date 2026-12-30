@@ -416,7 +416,7 @@ fn provider_host(provider: Provider) -> &'static str {
     }
 }
 
-fn canonical_source(provider: Provider, url: &str, kind: &str) -> bool {
+pub(super) fn canonical_source(provider: Provider, url: &str, kind: &str) -> bool {
     if url.len() > 768 {
         return false;
     }
@@ -518,6 +518,9 @@ fn assess_candidate<'e>(
     }
     let title_lower = title.to_lowercase();
     let body_lower = body.to_lowercase();
+    if !super::command_lookup::topic_matches(query, &title_lower) {
+        return None;
+    }
     let related = match issue {
         Some(id) => symptom_markers(id)
             .iter()

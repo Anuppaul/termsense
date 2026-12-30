@@ -81,6 +81,22 @@ TermSense: The command could not locate the requested path or one of its parent 
 
 These excerpts omit native command output and other evidence lines for readability. Corrections are suggestions, not command execution. A sufficiently supported local syntax correction avoids online research.
 
+### When the shell splits a command name
+
+```console
+$ termsense fix -- NVIDIA SMI
+  Likely cause: Use a hyphen instead of a space and keep the command lowercase.
+  Suggested command: nvidia-smi
+  Evidence: an executable with this name is on PATH.
+  Verify (manual): command -v -- nvidia-smi
+  Suggested solution:
+    nvidia-smi
+```
+
+This example assumes the NVIDIA utility is installed. If it is absent, TermSense explains how to check the driver utilities. A spelling match cannot establish GPU or driver health. The automatic command-not-found hook and `termsense run -- NVIDIA SMI` preserve exit status 127. The `fix` command inspects a name without running it. Use `termsense fix --json -- NVIDIA SMI` for an offline report.
+
+For documented tools, `termsense fix --search -- NVIDIA SMI` requests public evidence under your current research policy. For an unknown split name, pass only two or three public alphabetic name parts. TermSense asks for approval of the exact query in the foreground, even with automatic research enabled. Approved queries and results use the private research cache. Two distinct matching reports are required for a tentative spelling. Never enter private identifiers into a public search.
+
 ## How it works
 
 ![Diagnostic flow: native failure, local evidence, eligible authorized research, manual guidance or abstention](assets/termsense-diagnostic-flow.svg)
@@ -117,7 +133,7 @@ termsense --version
 termsense doctor
 ```
 
-Open a new interactive terminal after installing. Bash with the distribution startup files and Fish activate automatically. The security-fixed local package has Debian revision `0.2.0~rc.1-12`; packaging for the documentation/notice update uses revision `0.2.0~rc.1-13`. The CLI version remains `0.2.0-rc.1`. Reopen the terminal after upgrading. If `termsense doctor` reports a different executable earlier on PATH, inspect and back up the old installation before removing it from PATH. The doctor never deletes a file.
+Open a new interactive terminal after installing. Bash with the distribution startup files and Fish activate automatically. This branch builds Debian revision `0.2.0~rc.1-14`. The CLI version remains `0.2.0-rc.1`. Reopen the terminal after upgrading. If `termsense doctor` reports a different executable earlier on PATH, inspect and back up the old installation before removing it from PATH. The doctor never deletes a file.
 
 For a portable install, extract `termsense_0.2.0-rc.1_linux_amd64.tar.gz` and run `./termsense-0.2.0-rc.1-linux-amd64/termsense --version`. You can place the executable on your PATH with `install -Dm755 termsense-0.2.0-rc.1-linux-amd64/termsense "$HOME/.local/bin/termsense"`. Keep the extracted `shell/` adapters where you can source them. From a source checkout, `bash scripts/install.sh` installs under `~/.local` by default. Avoid unintentionally shadowing a Debian installation.
 
@@ -187,7 +203,7 @@ For explicit public documentation research, export the token from `termsense res
 
 A fresh install enables local diagnosis and public-source research automatically in supported interactive terminals. An eligible failure prints its local explanation first, then starts the search. Installation and successful commands do not trigger research.
 
-For command-not-found errors, TermSense checks installed executables for nearby spellings and uses recognized arguments to confirm a correction. A sufficiently supported correction is shown without a web lookup. TermSense also checks supported command syntax failures, such as `git stats` and `python3 --versoin`, against the original arguments and native error. It suggests one compatible correction and leaves execution to you. If local evidence is insufficient, research uses a fixed error category after the native shell suggestions. The router searches public GitHub Issues alongside the more relevant of Stack Overflow and Ask Ubuntu. If that Stack Exchange site has no usable finding, the other site can be tried within the same two-second transport deadline. TermSense also checks a fixed official-documentation catalog, displays search progress and merges compatible evidence with the local explanation. Accepted Stack Exchange answers are checked against the local symptom. A second fixed query may be attempted if the first search returns no usable finding.
+For command-not-found errors, TermSense checks installed executables for nearby spellings and uses recognized arguments to confirm a correction. A sufficiently supported correction is shown without a web lookup. TermSense also checks supported command syntax failures, such as `git stats` and `python3 --versoin`, against the original arguments and native error. It suggests one compatible correction and leaves execution to you. For a recognized missing tool the automatic query includes its documented name. Other unresolved names use a fixed error category after the native shell suggestions. The router searches public GitHub Issues alongside the more relevant of Stack Overflow and Ask Ubuntu. If that Stack Exchange site has no usable finding, the other site can be tried within the same two-second transport deadline. TermSense also checks a fixed official-documentation catalog, displays search progress and merges compatible evidence with the local explanation. Accepted Stack Exchange answers are checked against the local symptom. A second fixed query may be attempted if the first search returns no usable finding.
 
 Existing exact-query, session and persistent single-provider settings retain their scope, and earlier offline decisions stay offline. Settings from older unsupported scopes stay inactive. To explicitly enable extended automatic routing, run `termsense research-policy auto`. Extended mode also uses Brave Search if `TERMSENSE_BRAVE_API_KEY` is configured. Run `termsense research-policy revoke` to turn research off, or set `TERMSENSE_RESEARCH_OFFLINE=1` for a command or shell.
 

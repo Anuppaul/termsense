@@ -36,7 +36,7 @@ enum Command {
         /// Print the offline command-name lookup as JSON.
         #[arg(long, conflicts_with = "search")]
         json: bool,
-        /// Request documentation for a recognized public tool under the current terminal policy.
+        /// Look up a catalog tool or review an exact public name query in the foreground.
         #[arg(long)]
         search: bool,
         #[arg(required = true, last = true)]

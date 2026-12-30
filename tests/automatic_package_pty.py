@@ -145,6 +145,10 @@ def exercise(shell, purge, ubuntu):
 
 
 def exercise_typo(shell):
+    status, output = shell_output(shell, "NVIDIA SMI")
+    assert status == 127 and output.count("TermSense:") == 1, output
+    assert "nvidia-smi" in output and "hyphen" in output, output
+    assert "Searching the web" not in output, output
     status, output = shell_output(shell, "gti status", offline=False)
     assert status == 127 and output.count("TermSense:") == 1, output
     assert "Adjacent character transposition detected." in output, output
@@ -276,6 +280,15 @@ def exercise_research_policy():
         status, fish = shell_output("fish", command, offline=False, **paths)
         assert status == 128 and "Searching the web" in fish and "Research consent:" not in fish, fish
         policy("ask", "github")
+        status, output = shell_output("bash", "NVIDIA SMI --token=PRIVATE", offline=False,
+                                      answer="no", **paths)
+        consent = " ".join(output.partition("Research consent:")[2].split())
+        assert status == 127 and "nvidia-smi command not found Linux" in consent, output
+        assert "PRIVATE" not in consent and "Searching the web" not in output, output
+        status, output = shell_output("bash", "termsense fix --search -- example tool",
+                                      offline=False, answer="no", **paths)
+        assert status == 0 and "example-tool command not found" in output, output
+        assert "Searching the web" not in output, output
         declined = captured(answer="no")
         assert declined.index("Git could not find") < declined.index("Research consent:")
         assert "git not a git repository" in declined and "GitHub Issues" in declined

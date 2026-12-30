@@ -155,3 +155,12 @@ With an explicit observation root, a failed `tar -tf` member listing can identif
 ### Output conflicts
 
 The original failure remains a `resource_conflict` in the context and observed failure. If scoped metadata confirms separate regular input and output files for a supported non-overwriting compression, exclusive copy or hard-link operation, the repair plan identifies the incompatible destination as `invalid_input`. The `occupied_output` field names the file to preserve. Without that evidence, the report keeps the conflict unresolved. A file may have changed since the command failed.
+
+## Executable name recovery
+
+Debian revision `0.2.0~rc.1-14` adds `termsense fix [--json | --search] -- NAME [PART ...]`. The normal and JSON modes work offline. A successful inspection can yield no candidate. Check the JSON `candidate` field and `reason`. The `installed` field means an executable file was found on PATH, without testing its dependencies. The command is never executed by inspection.
+
+- Resolve up to four leading parts with a space replaced by a hyphen, underscore, dot or no separator. Check lowercase variants against up to 64 PATH directories. A matching first executable or competing spellings suppresses a speculative join.
+- The built-in documentation catalog covers nvidia-smi, systemctl, journalctl, kubectl and lspci even when absent. Generic PATH matching works for other installed programs. Only recognized arguments can appear in a suggested invocation. Review any omitted arguments separately.
+- The automatic shell hook requires a native lookup failure. The explicit run path checks for a missing bare executable. A file with a missing interpreter is a distinct error. Saved diagnostic input requires exit 127 and an exact supported single-line missing-command message.
+- Only manual `fix --search` accepts an uncatalogued public query. Use two or three ASCII alphabetic words of 2–16 letters each, with no flags or paths. An interactive prompt previews the hyphenated form and the selected provider. The default is Ask Ubuntu. Offline mode, revocation, cancellation and a declined prompt block this lookup. A single spelling must occur in both title and content on at least two distinct provider records. Different links to one question count once. This is a lead for local verification. It does not establish installation, package identity or trust.
