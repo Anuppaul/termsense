@@ -859,11 +859,15 @@ fn run_with_capture(args: &[OsString], syntax: bool, observation_root: Option<&P
         .spawn()
     {
         Ok(child) => child,
-        Err(error) if error.kind() == io::ErrorKind::NotFound
-            && !program.is_empty() && executable == program
-            && !std::env::var_os("PATH").is_some_and(|path| {
-                std::env::split_paths(&path).take(64).any(|dir| dir.join(program).exists())
-            }) =>
+        Err(error)
+            if error.kind() == io::ErrorKind::NotFound
+                && !program.is_empty()
+                && executable.as_os_str() == std::ffi::OsStr::new(program)
+                && !std::env::var_os("PATH").is_some_and(|path| {
+                    std::env::split_paths(&path)
+                        .take(64)
+                        .any(|dir| dir.join(program).exists())
+                }) =>
         {
             explain_missing(args);
             return 127;

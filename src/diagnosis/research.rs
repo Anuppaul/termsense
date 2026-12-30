@@ -113,6 +113,10 @@ impl Resolver for PublicResolver {
                     | "docs.docker.com"
                     | "doc.rust-lang.org"
                     | "packaging.python.org"
+                    | "docs.nvidia.com"
+                    | "www.freedesktop.org"
+                    | "manpages.debian.org"
+                    | "kubernetes.io"
             )
         ) || uri.scheme_str() != Some("https")
         {

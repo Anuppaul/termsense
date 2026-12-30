@@ -562,7 +562,11 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                 };
             return Ok(ExitCode::from(status));
         }
-        Command::Fix { json, search, command } => {
+        Command::Fix {
+            json,
+            search,
+            command,
+        } => {
             diagnosis::command_lookup::inspect(&command, json, search);
         }
         Command::ShellMissing { command } => {

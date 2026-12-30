@@ -77,7 +77,8 @@ impl Lookup {
         let mut argv = vec![name.clone()];
         if let [arg] = rest {
             if matches!(arg.to_str(), Some("--help" | "--version"))
-                || (name == "nvidia-smi" && matches!(arg.to_str(), Some("-L" | "--list-gpus" | "-q")))
+                || (name == "nvidia-smi"
+                    && matches!(arg.to_str(), Some("-L" | "--list-gpus" | "-q")))
             {
                 argv.push(arg.to_string_lossy().into_owned());
             }
@@ -86,7 +87,10 @@ impl Lookup {
             "missing"
         } else if used > 1 {
             "split"
-        } else if words[0].to_str().is_some_and(|s| s.eq_ignore_ascii_case(&name)) {
+        } else if words[0]
+            .to_str()
+            .is_some_and(|s| s.eq_ignore_ascii_case(&name))
+        {
             "case"
         } else {
             "separator"
@@ -106,16 +110,23 @@ impl Lookup {
 }
 
 fn compact(name: &str) -> String {
-    name.bytes().filter(u8::is_ascii_alphanumeric).map(|b| char::from(b.to_ascii_lowercase())).collect()
+    name.bytes()
+        .filter(u8::is_ascii_alphanumeric)
+        .map(|b| char::from(b.to_ascii_lowercase()))
+        .collect()
 }
 
 fn part(name: &str) -> bool {
-    (1..=64).contains(&name.len()) && name.as_bytes()[0].is_ascii_alphanumeric()
-        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
+    (1..=64).contains(&name.len())
+        && name.as_bytes()[0].is_ascii_alphanumeric()
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
 }
 
 fn on_path(dirs: &[PathBuf], name: &str) -> bool {
-    dirs.iter().any(|dir| command_typo::executable(&dir.join(name)))
+    dirs.iter()
+        .any(|dir| command_typo::executable(&dir.join(name)))
 }
 
 // Keep work bounded regardless of PATH size. Only the executable prefix is
@@ -127,7 +138,9 @@ fn find(words: &[OsString]) -> Lookup {
     };
     let path = std::env::var_os("PATH").unwrap_or_default();
     let dirs: Vec<_> = std::env::split_paths(&path).take(65).collect();
-    if dirs.len() > 64 { return unknown(); }
+    if dirs.len() > 64 {
+        return unknown();
+    }
     if on_path(&dirs, first) {
         return Lookup::empty("already_executable");
     }
@@ -138,11 +151,17 @@ fn find(words: &[OsString]) -> Lookup {
         let Some(raw) = word.to_str() else { break };
         let token = if i == 1 && raw == "-smi" && first.eq_ignore_ascii_case("nvidia") {
             "smi"
-        } else { raw };
-        if !part(token) || (i > 0 && token.len() < 2) { break; }
+        } else {
+            raw
+        };
+        if !part(token) || (i > 0 && token.len() < 2) {
+            break;
+        }
         prefix.push(token.to_ascii_lowercase());
         let joined = prefix.concat();
-        if joined.len() > 64 { break; }
+        if joined.len() > 64 {
+            break;
+        }
         let key = compact(&joined);
         if let Some(tool) = TOOLS.iter().find(|t| compact(t.name) == key) {
             catalog = Some((tool, i + 1));
@@ -154,13 +173,19 @@ fn find(words: &[OsString]) -> Lookup {
             }
         }
         if let Some((tool, n)) = catalog {
-            if n == i + 1 { variants.push(tool.name.to_owned()); }
+            if n == i + 1 {
+                variants.push(tool.name.to_owned());
+            }
         }
         variants.sort_unstable();
         variants.dedup();
         for name in variants {
-            if name.len() < 4 || name == first || !on_path(&dirs, &name) { continue; }
-            if found.is_some() { return Lookup::empty("ambiguous"); }
+            if name.len() < 4 || name == first || !on_path(&dirs, &name) {
+                continue;
+            }
+            if found.is_some() {
+                return Lookup::empty("ambiguous");
+            }
             found = Some((name, i + 1));
         }
     }
@@ -178,12 +203,15 @@ fn find(words: &[OsString]) -> Lookup {
 
 pub(super) fn from_failure(status: u8, words: &[OsString], stderr: &str) -> Option<Lookup> {
     let name = words.first()?.to_str()?;
-    if status != 127 || !part(name) { return None; }
+    if status != 127 || !part(name) {
+        return None;
+    }
     let text = stderr.strip_suffix('\n').unwrap_or(stderr);
     if text != format!("bash: {name}: command not found")
         && text != format!("zsh: command not found: {name}")
         && text != format!("fish: Unknown command: {name}")
-        && text != format!("{name}: command not found") {
+        && text != format!("{name}: command not found")
+    {
         return None;
     }
     let result = find(words);
@@ -192,12 +220,18 @@ pub(super) fn from_failure(status: u8, words: &[OsString], stderr: &str) -> Opti
 }
 
 fn explain(result: &Lookup, search: bool) {
-    let Some(name) = &result.candidate else { return };
+    let Some(name) = &result.candidate else {
+        return;
+    };
     let change = match result.reason {
         "missing" => "The spelling matches the documented command.",
         "case" => "Linux command names are case-sensitive. Use the spelling shown below.",
-        "split" if name.contains('-') => "Use a hyphen instead of a space and keep the command lowercase.",
-        "split" => "The shell split one executable name into separate words. Use the spelling below.",
+        "split" if name.contains('-') => {
+            "Use a hyphen instead of a space and keep the command lowercase."
+        }
+        "split" => {
+            "The shell split one executable name into separate words. Use the spelling below."
+        }
         _ => "Check the punctuation and case in the executable name.",
     };
     line(&format!("  Likely cause: {change}"));
@@ -211,23 +245,38 @@ fn explain(result: &Lookup, search: bool) {
     if result.omitted_arguments {
         line("  Additional arguments omitted. Review them separately before use.");
     } else if result.reason != "missing" {
-        line(if result.installed { "  Suggested solution:" } else { "  After installation (manual):" });
-        line(&format!("    {}",result.suggested_argv.join(" ")));
+        line(if result.installed {
+            "  Suggested solution:"
+        } else {
+            "  After installation (manual):"
+        });
+        line(&format!("    {}", result.suggested_argv.join(" ")));
     }
     if let Some(tool) = result.query.and_then(public_tool) {
         if !result.installed {
-            super::terminal_capture::human_line("  Next:",tool.guidance,super::terminal_capture::terminal_width());
+            super::terminal_capture::human_line(
+                "  Next:",
+                tool.guidance,
+                super::terminal_capture::terminal_width(),
+            );
             line(&format!("  Reference (built in): {}", tool.url));
         }
         if search {
-            super::terminal_research::run_query(tool.query,Some("shell.command_not_found"),super::terminal_capture::terminal_width(),None);
+            super::terminal_research::run_query(
+                tool.query,
+                Some("shell.command_not_found"),
+                super::terminal_capture::terminal_width(),
+                None,
+            );
         }
     }
 }
 
 pub(super) fn render(words: &[OsString]) -> bool {
     let result = find(words);
-    if result.candidate.is_none() { return false; }
+    if result.candidate.is_none() {
+        return false;
+    }
     explain(&result, !result.installed);
     true
 }
@@ -235,9 +284,12 @@ pub(super) fn render(words: &[OsString]) -> bool {
 pub fn inspect(words: &[OsString], json: bool, search: bool) {
     let result = find(words);
     if json {
-        println!("{}",serde_json::to_string(&result).expect("serializable command lookup"));
+        println!(
+            "{}",
+            serde_json::to_string(&result).expect("serializable command lookup")
+        );
     } else if result.candidate.is_some() {
-        explain(&result,search);
+        explain(&result, search);
     } else {
         match result.reason {
             "already_executable" => line("TermSense: the executable already exists. Check its arguments or required interpreter."),
