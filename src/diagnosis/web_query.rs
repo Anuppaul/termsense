@@ -188,6 +188,17 @@ pub(super) fn query_for_syntax(
 // Exact-query and single-provider grants never silently authorize it.
 pub(super) fn refined_query(query: &str) -> Option<&'static str> {
     match query {
+        "nvidia-smi command not found Linux" => {
+            Some("nvidia-smi command not found NVIDIA driver utilities Ubuntu")
+        }
+        "kubectl command not found Linux" => Some("kubectl command not found Linux client PATH"),
+        "systemctl command not found Linux" => {
+            Some("systemctl command not found Linux systemd container")
+        }
+        "journalctl command not found Linux" => {
+            Some("journalctl command not found systemd journal")
+        }
+        "lspci command not found Linux" => Some("lspci command not found Linux pciutils"),
         "git not a git repository" => {
             Some("git repository root working tree fatal not a git repository")
         }
@@ -224,6 +235,10 @@ pub(super) fn repair_route(
         let issue = "python.externally_managed";
         return query_for_issue(&context.executable, issue)
             .map(|query| (Cow::Borrowed(query), Some(issue)));
+    }
+    if context.native_finding == Some(super::dynamic_reason::NativeFinding::GitRepositoryMissing) {
+        let issue = "git.repository_missing";
+        return query_for_issue("git", issue).map(|query| (Cow::Borrowed(query), Some(issue)));
     }
     let message = stderr.to_ascii_lowercase();
     let issue = match context.category {

@@ -251,3 +251,20 @@ fn existing_resource_is_distinguished_from_service_and_port_conflicts() {
     );
     assert_eq!(report.trace.len(), 1);
 }
+
+#[test]
+fn follow_up_requires_authorized_and_complete_path_evidence() {
+    let root = Workspace::new();
+    let error = "No such file or directory";
+    let observe = |name, grant, budget| root.observe(name, error, grant, budget);
+    let entry = observe("notes", true, 4).filesystem_follow_up().unwrap();
+    let absent = observe("missing/notes", true, 4);
+    let parent = absent.filesystem_follow_up().unwrap();
+    assert_ne!(entry, parent);
+    assert!(entry.0.contains("final name"));
+    assert!(parent.0.contains("directory chain"));
+    assert!(observe("notes", false, 4).filesystem_follow_up().is_none());
+    assert!(observe("notes", true, 1).filesystem_follow_up().is_none());
+    fs::write(root.0.join("notes"), "present").unwrap();
+    assert!(observe("notes", true, 4).filesystem_follow_up().is_none());
+}

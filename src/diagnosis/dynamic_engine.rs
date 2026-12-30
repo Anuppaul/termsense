@@ -160,6 +160,7 @@ fn load_page(
     root: &PublicPageUrl,
     url: &PublicPageUrl,
     network_attempted: &mut bool,
+    failures: &mut Vec<String>,
 ) -> Option<LoadedPage> {
     // Both the cache and HTTP paths require a current destination grant.
     let access = PageBudget::authorize(url).ok()?;
@@ -190,13 +191,17 @@ fn load_page(
     let fetched =
         match budget.fetch_with_redirect_scope(&access, |target| url_under_root(root, target)) {
             Ok(page) => page,
-            Err(
-                super::dynamic_fetch::FetchError::Budget
-                | super::dynamic_fetch::FetchError::Unauthorized,
-            ) => return None,
-            Err(_) => {
-                if let Some(cache) = &mut cache {
-                    let _ = cache.store(DOC_BUCKET, url.as_str(), now, None, 0);
+            Err(error) => {
+                failures.push(error.to_string());
+                if !matches!(
+                    error,
+                    super::dynamic_fetch::FetchError::Budget
+                        | super::dynamic_fetch::FetchError::Deadline
+                        | super::dynamic_fetch::FetchError::Unauthorized
+                ) {
+                    if let Some(cache) = &mut cache {
+                        let _ = cache.store(DOC_BUCKET, url.as_str(), now, None, 0);
+                    }
                 }
                 return None;
             }
@@ -207,6 +212,7 @@ fn load_page(
     }
     let page = dynamic_reason::extract_html(std::str::from_utf8(&fetched.body).ok()?);
     if page.text.is_empty() {
+        failures.push("No visible text in public webpage.".into());
         return None;
     }
     // Only let complete normalized prose contribute to repair reasoning.
@@ -260,6 +266,7 @@ struct Document {
 struct OfficialEvidence {
     documents: Vec<Document>,
     network_attempted: bool,
+    failures: Vec<String>,
     #[serde(skip)]
     claims: Vec<OptionClaim>,
     #[serde(skip)]
@@ -333,8 +340,8 @@ fn official_evidence(knowledge: &CommandKnowledge, root: &PublicPageUrl) -> Offi
     let timeout = std::env::var("TERMSENSE_WEBPAGE_TIMEOUT_MS")
         .ok()
         .and_then(|value| value.parse::<u64>().ok())
-        .filter(|value| (250..=5_000).contains(value))
-        .map_or(research::AUTOMATIC_TIMEOUT, Duration::from_millis);
+        .filter(|value| (250..=20_000).contains(value))
+        .map_or(Duration::from_secs(5), Duration::from_millis);
     let deadline = Instant::now() + timeout;
     let mut budget = PageBudget::new(deadline, PAGE_LIMIT);
     let mut queue = vec![root.clone()];
@@ -352,8 +359,13 @@ fn official_evidence(knowledge: &CommandKnowledge, root: &PublicPageUrl) -> Offi
         if !visited.insert(url.as_str().to_owned()) {
             continue;
         }
-        let Some(loaded) = load_page(&mut budget, root, &url, &mut evidence.network_attempted)
-        else {
+        let Some(loaded) = load_page(
+            &mut budget,
+            root,
+            &url,
+            &mut evidence.network_attempted,
+            &mut evidence.failures,
+        ) else {
             continue;
         };
         let LoadedPage {
@@ -364,6 +376,21 @@ fn official_evidence(knowledge: &CommandKnowledge, root: &PublicPageUrl) -> Offi
         } = loaded;
         if !content.insert(page.fingerprint.clone()) {
             continue;
+        }
+        if final_url.host() == "manpages.ubuntu.com" {
+            // The Ubuntu URL is command-specific, not package-specific. Reject
+            // an alternative implementation's manual (e.g. GNU versus uutils).
+            let provider = page.ubuntu_package.as_deref();
+            let package = knowledge
+                .package
+                .as_deref()
+                .and_then(|value| value.split(':').next());
+            if provider.is_none() || provider != package {
+                evidence.failures.push(
+                    "Ubuntu manual package identity did not match installed ownership.".into(),
+                );
+                continue;
+            }
         }
         let compatibility = dynamic_reason::page_version_compatibility(
             name,
@@ -473,18 +500,75 @@ fn installed_environment() -> Option<String> {
     )
 }
 
-fn authorized_root(knowledge: &CommandKnowledge) -> Result<PublicPageUrl, String> {
-    let root = knowledge
+// Derive a public distribution manual from trusted installed package metadata,
+/// never from operands, arbitrary stderr, or an executable-provided URL.
+fn distribution_manual(knowledge: &CommandKnowledge) -> Option<PublicPageUrl> {
+    let system = super::system_context::local().ok()?;
+    distribution_manual_for(
+        knowledge,
+        system.os.as_deref()?,
+        system.os_version.as_deref()?,
+    )
+}
+
+fn distribution_manual_for(
+    knowledge: &CommandKnowledge,
+    os: &str,
+    version: &str,
+) -> Option<PublicPageUrl> {
+    let suite = match (os, version) {
+        ("debian", version) if version.split('.').next() == Some("12") => "bookworm",
+        ("debian", version) if version.split('.').next() == Some("13") => "trixie",
+        ("ubuntu", "20.04") => "focal",
+        ("ubuntu", "22.04") => "jammy",
+        ("ubuntu", "24.04") => "noble",
+        ("ubuntu", "26.04") => "resolute",
+        _ => return None,
+    };
+    let package = knowledge.package.as_deref()?.split(':').next()?;
+    let name = std::path::Path::new(&knowledge.requested)
+        .file_name()?
+        .to_str()?;
+    let valid = |word: &str| {
+        !word.is_empty()
+            && word.len() <= 64
+            && word.as_bytes()[0].is_ascii_alphanumeric()
+            && word
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"+.-_".contains(&byte))
+    };
+    if !valid(package)
+        || !valid(name)
+        || knowledge.version.is_none()
+        || !knowledge.documentation.iter().any(|path| {
+            path.file_name()
+                .and_then(|file| file.to_str())
+                .is_some_and(|file| file == format!("{name}.1.gz") || file == format!("{name}.1"))
+        })
+    {
+        return None;
+    }
+    let url = if os == "ubuntu" {
+        format!("https://manpages.ubuntu.com/manpages/{suite}/man1/{name}.1.html")
+    } else {
+        format!("https://manpages.debian.org/{suite}/{package}/{name}.1.en.html")
+    };
+    PublicPageUrl::parse(&url).ok()
+}
+
+fn available_root(knowledge: &CommandKnowledge) -> Option<PublicPageUrl> {
+    knowledge
         .official_root
         .as_deref()
         .and_then(|url| PublicPageUrl::parse(url).ok())
-        .ok_or("no package-verified HTTPS documentation root was discovered")?;
-    if !PageBudget::authorized(&root) {
-        return Err(
-            "No active webpage-session grant for the verified documentation origin.".into(),
-        );
-    }
-    Ok(root)
+        .filter(PageBudget::authorized)
+        .or_else(|| distribution_manual(knowledge).filter(PageBudget::authorized))
+}
+
+fn authorized_root(knowledge: &CommandKnowledge) -> Result<PublicPageUrl, String> {
+    available_root(knowledge).ok_or_else(|| {
+        "No active webpage-session grant for a package-verified documentation origin.".into()
+    })
 }
 
 pub fn inspect(executable: &str, official: bool) -> Result<serde_json::Value, String> {
@@ -511,7 +595,7 @@ fn investigate_failure(
     stderr: &str,
     knowledge: Option<&CommandKnowledge>,
     observation_root: Option<&std::path::Path>,
-    plan: Option<&super::repair_local::RepairReport>,
+    plan: Option<&mut super::repair_local::RepairReport>,
     syntax: &SolutionDecision,
 ) -> ActiveOutcome {
     if (!(1..128).contains(&context.status)
@@ -531,7 +615,7 @@ fn investigate_failure(
             runtime: None,
         };
     }
-    if let Some(action) = plan.and_then(active_repairs::from_local_repair) {
+    if let Some(action) = plan.as_deref().and_then(active_repairs::from_local_repair) {
         return ActiveOutcome {
             investigation: None,
             action: Some(action),
@@ -566,6 +650,19 @@ fn investigate_failure(
         })
         .flatten()
         .filter(|action| action.corroborated_by(&investigation));
+    let scoped = plan.filter(|plan| plan.safety.observation_authorized && plan.recovery.is_none());
+    if let Some(plan) = scoped {
+        if let Some(detail) = investigation.missing_kind(context) {
+            plan.category = super::repair_local::ReportCategory::Detail(detail);
+        }
+        let follow_up = investigation.filesystem_follow_up();
+        if let Some((instruction, verify)) = follow_up.filter(|_| action.is_none()) {
+            if let Some(check) = plan.required_diagnostic_checks.first_mut() {
+                check.instruction = instruction;
+                plan.post_repair_verification = Some(verify);
+            }
+        }
+    }
     ActiveOutcome {
         investigation: Some(investigation),
         action,
@@ -578,6 +675,7 @@ pub fn inspect_failure(
     command: &[OsString],
     official: bool,
     observation_root: Option<&std::path::Path>,
+    repair_input: &[String],
 ) -> Result<serde_json::Value, String> {
     use std::io::Read;
     let (executable, arguments) = command.split_first().ok_or("executable is required")?;
@@ -609,6 +707,9 @@ pub fn inspect_failure(
             .and_then(|knowledge| knowledge.version.as_deref()),
         installed_environment().as_deref(),
     );
+    let mut recovery =
+        super::recovery::recognize(&mut context, &stderr, knowledge.as_ref(), observation_root);
+    super::recovery::supply(&context, recovery.as_mut(), repair_input, observation_root)?;
     let web = if official
         && !matches!(
             context.category,
@@ -647,6 +748,21 @@ pub fn inspect_failure(
             }
         }
     }
+    if web_repair.as_ref().is_some_and(authoritative_web_conflict) {
+        decision = SolutionDecision::Abstain(dynamic_reason::Abstention::Conflicting);
+    }
+    super::native_repair::refine(
+        &mut decision,
+        &context,
+        &stderr,
+        knowledge.as_ref(),
+        observation_root,
+        plan.as_mut(),
+    );
+    super::recovery::apply(recovery, &mut decision, plan.as_mut());
+    if !repair_input.is_empty() && !matches!(decision, SolutionDecision::Recommend(_)) {
+        return Err("The proposed edit could not be supported by the evidence".into());
+    }
     if matches!(decision, SolutionDecision::Recommend(_)) {
         context.missing_evidence.clear();
     }
@@ -655,7 +771,7 @@ pub fn inspect_failure(
         &stderr,
         knowledge.as_ref(),
         observation_root,
-        plan.as_ref(),
+        plan.as_mut(),
         &decision,
     );
     if web_repair.as_ref().is_some_and(authoritative_web_conflict) {
@@ -677,6 +793,7 @@ pub fn inspect_failure(
         "investigation": active.investigation,
         "manual_action": active.action,
         "runtime_evidence": active.runtime,
+        "command_lookup": super::command_lookup::from_failure(status,command,&stderr),
         "diagnostic_command": diagnostic_command,
         "official_evidence": web,
         "web_repair_evidence": web_repair,
@@ -713,8 +830,12 @@ fn label(context: &ErrorContext) -> &'static str {
     }
 }
 
-fn report_identity(knowledge: &CommandKnowledge, context: &ErrorContext) {
-    terminal_capture::line(&format!("TermSense: {}.", label(context)));
+fn report_identity(knowledge: &CommandKnowledge, context: &ErrorContext, recognized: bool) {
+    if let Some(guide) = context.native_guidance {
+        terminal_capture::line(&format!("TermSense: {}", guide.symptom));
+    } else {
+        terminal_capture::line(&format!("TermSense: {}.", label(context)));
+    }
     if let (Some(package), Some(version)) = (&knowledge.package, &knowledge.version) {
         let path = local_source(&knowledge.executable);
         terminal_capture::line(&format!(
@@ -736,8 +857,10 @@ fn report_identity(knowledge: &CommandKnowledge, context: &ErrorContext) {
             super::evidence_text::clean(code, 32, false)
         ));
     }
-    if let Some(cause) = &context.hypothesis {
-        terminal_capture::line(&format!("  Possible cause: {cause}"));
+    if !recognized && context.native_guidance.is_none() {
+        if let Some(cause) = &context.hypothesis {
+            terminal_capture::line(&format!("  Possible cause: {cause}"));
+        }
     }
 }
 
@@ -745,8 +868,15 @@ fn portable_command(executable: &str, args: &[String]) -> Option<String> {
     std::iter::once(executable)
         .chain(args.iter().map(String::as_str))
         .map(|word| {
-            // Quoting of embedded backslashes differs in the supported shells.
-            if word.contains('\\') || word.is_empty() {
+            // Permit only a generated literal capture followed by one back reference.
+            let capture = executable == "grep"
+                && word
+                    .strip_prefix('(')
+                    .and_then(|s| s.strip_suffix(r")\1"))
+                    .is_some_and(|s| {
+                        !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+                    });
+            if (word.contains('\\') && !capture) || word.is_empty() {
                 return None;
             }
             let quoted = terminal_capture::shell_word(word)?;
@@ -810,6 +940,26 @@ fn render_repair_plan(
                 format!("{} currently has {available_bytes} available bytes and {available_inodes} available inodes.", display(path_or_parent)),
         };
         terminal_capture::line(&format!("  Observed after failure: {summary}"));
+    }
+    if let Some(recovery) = &plan.recovery {
+        if let Some(path) = &recovery.occupied_output {
+            terminal_capture::line(&format!(
+                "  Observed after failure: {} is already a regular file. Keep it intact.",
+                display(path)
+            ));
+        }
+        terminal_capture::line(&format!("  Confirm first: {}", recovery.required_input));
+        if !recovery.repair_input_keys.is_empty() {
+            let fields = recovery.repair_input_keys.join(", ");
+            let scope = if recovery.repair_input_requires_scope {
+                " --observe-root DIR"
+            } else {
+                ""
+            };
+            terminal_capture::line(&format!(
+                "  For saved stderr, use dynamic-diagnose{scope} with --repair-input KEY=VALUE for {fields}."
+            ));
+        }
     }
     for check in &plan.required_diagnostic_checks {
         if has_conditional_solution && check.instruction == GENERIC_NATIVE_CHECK {
@@ -918,7 +1068,11 @@ fn render_repair_plan(
             ));
         }
     }
-    if plan.manual_repair.is_none() && !has_active_action && !has_conditional_solution {
+    if plan.recovery.is_none()
+        && plan.manual_repair.is_none()
+        && !has_active_action
+        && !has_conditional_solution
+    {
         terminal_capture::line("  Insufficient compatible evidence for a manual repair.");
     }
 }
@@ -1050,6 +1204,7 @@ pub(super) fn render(
     status: u8,
     stderr: &str,
     observation_root: Option<&std::path::Path>,
+    recovery_only: bool,
 ) -> bool {
     let started = Instant::now();
     let timing_enabled = std::env::var_os("TERMSENSE_RESEARCH_TIMINGS").as_deref()
@@ -1065,7 +1220,9 @@ pub(super) fn render(
     if matches!(
         context.category,
         ErrorCategory::Success | ErrorCategory::ExpectedNonMatch
-    ) || (context.category == ErrorCategory::Unknown && (stderr.is_empty() || status >= 128))
+    ) || (context.category == ErrorCategory::Unknown
+        && ((stderr.is_empty() && !matches!(executable, "unzip" | "patch"))
+            || (status >= 128 && !(status == 255 && executable == "perl"))))
     {
         return false;
     }
@@ -1074,8 +1231,15 @@ pub(super) fn render(
     let Some(knowledge) = dynamic_knowledge::discover(executable) else {
         return false;
     };
+    let recovery =
+        super::recovery::recognize(&mut context, stderr, Some(&knowledge), observation_root);
+    let recognized = recovery.is_some();
+    if recovery_only && !recognized {
+        return false;
+    }
     let public_query = super::web_query::repair_route(&context, Some(&knowledge), stderr);
     if context.category == ErrorCategory::Unknown
+        && !recognized
         && public_query.is_none()
         && (observation_root.is_none() || context.resource.is_none())
     {
@@ -1088,24 +1252,41 @@ pub(super) fn render(
     };
     timing(timing_enabled, discovery_stage, discovery.elapsed());
     context.record_installed_environment(knowledge.version.clone(), installed_environment());
+    let mut claims = local_claims(&knowledge);
+    let mut decision = resolve(&context, Some(&knowledge), &claims);
+    let mut plan =
+        super::repair_local::assess(&context, stderr, Some(&knowledge), observation_root);
+    super::native_repair::refine(
+        &mut decision,
+        &context,
+        stderr,
+        Some(&knowledge),
+        observation_root,
+        plan.as_mut(),
+    );
+    super::recovery::apply(recovery, &mut decision, plan.as_mut());
+    // Preserve the existing unscoped guidance path for ambiguous arguments.
+    if !recognized
+        && context.native_guidance.is_some()
+        && observation_root.is_none()
+        && matches!(decision, SolutionDecision::Abstain(_))
+    {
+        return false;
+    }
     if super::repair_web::externally_managed(executable, arguments, status, stderr) {
         terminal_capture::line(
             "TermSense: pip refused to install into an externally managed Python environment.",
         );
     } else {
-        report_identity(&knowledge, &context);
+        report_identity(&knowledge, &context, recognized);
     }
-    let mut plan =
-        super::repair_local::assess(&context, stderr, Some(&knowledge), observation_root);
-    let mut claims = local_claims(&knowledge);
-    let mut decision = resolve(&context, Some(&knowledge), &claims);
     let active_start = Instant::now();
     let mut active = investigate_failure(
         &context,
         stderr,
         Some(&knowledge),
         observation_root,
-        plan.as_ref(),
+        plan.as_mut(),
         &decision,
     );
     let supported_cause = active
@@ -1139,14 +1320,10 @@ pub(super) fn render(
 
     if matches!(decision, SolutionDecision::Abstain(_))
         && active.action.is_none()
+        && !recognized
         && terminal_research::is_foreground_terminal()
     {
-        if let Some(root) = knowledge
-            .official_root
-            .as_deref()
-            .and_then(|url| PublicPageUrl::parse(url).ok())
-            .filter(PageBudget::authorized)
-        {
+        if let Some(root) = available_root(&knowledge) {
             let research_start = Instant::now();
             if let Some(evidence) =
                 terminal_research::with_page_progress(|| official_evidence(&knowledge, &root))
@@ -1195,6 +1372,13 @@ pub(super) fn render(
                     scope,
                 ));
                 timing(timing_enabled, "web_public", research_start.elapsed());
+            } else if let Some((query, issue)) = public_query.as_ref() {
+                terminal_research::run_query(
+                    query.as_ref(),
+                    *issue,
+                    terminal_capture::terminal_width(),
+                    None,
+                );
             }
         }
     }
@@ -1202,6 +1386,7 @@ pub(super) fn render(
         apply_web_conflict(plan, &web_repair);
     }
     if authoritative_web_conflict(&web_repair) {
+        decision = SolutionDecision::Abstain(dynamic_reason::Abstention::Conflicting);
         active.action = None;
     }
     if active.action.is_none()
@@ -1219,7 +1404,9 @@ pub(super) fn render(
     match decision {
         SolutionDecision::Recommend(repair) => {
             if let Some(command) = portable_command(executable, &repair.argv) {
-                terminal_capture::line(&format!("  Interpretation: {}", repair.root_cause));
+                if recognized || context.native_guidance.is_none() {
+                    terminal_capture::line(&format!("  Interpretation: {}", repair.root_cause));
+                }
                 terminal_capture::line("  Suggested solution (manual):");
                 terminal_capture::line(&format!("    {command}"));
                 for source in repair.sources {
@@ -1283,6 +1470,31 @@ pub(super) fn render(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn distribution_manual_requires_package_owned_section_one_and_known_release() {
+        let mut knowledge = CommandKnowledge::identity("wc", "/usr/bin/coreutils".into());
+        knowledge.package = Some("rust-coreutils".into());
+        knowledge.version = Some("0.10.0".into());
+        assert!(distribution_manual_for(&knowledge, "ubuntu", "26.04").is_none());
+        knowledge
+            .documentation
+            .push("/usr/share/man/man1/wc.1.gz".into());
+        assert_eq!(
+            distribution_manual_for(&knowledge, "ubuntu", "26.04")
+                .unwrap()
+                .as_str(),
+            "https://manpages.ubuntu.com/manpages/resolute/man1/wc.1.html"
+        );
+        assert_eq!(
+            distribution_manual_for(&knowledge, "ubuntu", "24.04")
+                .unwrap()
+                .as_str(),
+            "https://manpages.ubuntu.com/manpages/noble/man1/wc.1.html"
+        );
+        assert!(distribution_manual_for(&knowledge, "ubuntu", "99.99").is_none());
+        assert!(distribution_manual_for(&knowledge, "fedora", "43").is_none());
+    }
 
     #[test]
     fn official_links_stay_under_the_installed_metadata_project() {

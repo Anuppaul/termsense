@@ -65,7 +65,7 @@ fn argument_context(command: &str, arguments: &[OsString]) -> Option<&'static st
     }
 }
 
-fn executable(path: &Path) -> bool {
+pub(super) fn executable(path: &Path) -> bool {
     if !fs::metadata(path).is_ok_and(|metadata| metadata.is_file()) {
         return false;
     }

@@ -185,6 +185,30 @@ pub(super) fn with_page_progress<T: Send>(work: impl FnOnce() -> T + Send) -> Op
     value
 }
 
+pub(super) fn reviewed_name(query: &str) -> Option<(research::Provider, serde_json::Value)> {
+    if !is_foreground_terminal() {
+        return None;
+    }
+    let guard = InterruptGuard::install()?;
+    let grant = research_policy::review_name(query, |provider, query| {
+        terminal_capture::line("  Approved searches use the private research cache.");
+        prompt(provider, query, terminal_capture::terminal_width())
+    })?;
+    if INTERRUPTED.load(Ordering::Relaxed) {
+        return None;
+    }
+    drop(guard);
+    let provider = grant.provider();
+    let result = with_page_progress(|| {
+        research::automatic(
+            provider,
+            query,
+            Instant::now() + research::AUTOMATIC_TIMEOUT,
+        )
+    })??;
+    Some((provider, result.report))
+}
+
 type Attempt<'a> = (research::Provider, &'a str, research::ResearchResult);
 
 // The two Stack Exchange sites share a cache bucket and rate-limit scope.
@@ -317,6 +341,26 @@ fn run_query_with_context(
     let memory = memory::configured_path();
     let facts = research_assessment::LocalEvidence::collect(issue, memory.as_deref());
     let mut progress = Progress::start(width);
+    // For a documented command spelling, a matching official page is enough.
+    // Do not start unrelated provider requests once the spelling is verified.
+    if grant.is_automatic()
+        && repair_scope.is_none()
+        && super::command_lookup::public_tool(query).is_some()
+    {
+        if let Some(result) = super::web_discovery::official(issue, query, deadline) {
+            drop(progress);
+            if !INTERRUPTED.load(Ordering::Relaxed) {
+                terminal_capture::line(&format!("  Official documentation: {}", result.doc.url));
+                if let Some(tool) = super::command_lookup::public_tool(query) {
+                    terminal_capture::line(&format!("  Documented executable: {}", tool.name));
+                }
+                terminal_capture::line(
+                    "  Web research: spelling supported by official documentation.",
+                );
+            }
+            return super::repair_web::Assessment::default();
+        }
+    }
     let (results, official, general) = std::thread::scope(|scope| {
         // The final worker dropping its sender wakes the renderer immediately,
         // including when every provider returns from cache before the first frame.
@@ -329,6 +373,19 @@ fn run_query_with_context(
                 .spawn_scoped(scope, move || {
                     let _working = working;
                     super::web_discovery::official(issue, query, deadline)
+                })
+                .ok()
+        } else {
+            None
+        };
+        let index = if grant.allow_index {
+            let working = working.clone();
+            let facts = &facts;
+            std::thread::Builder::new()
+                .name("termsense-index".into())
+                .spawn_scoped(scope, move || {
+                    let _working = working;
+                    super::web_search::discover(query, issue, facts, deadline)
                 })
                 .ok()
         } else {
@@ -380,9 +437,16 @@ fn run_query_with_context(
             .flatten()
             .collect::<Vec<_>>();
         let official = official.and_then(|worker| worker.join().ok()).flatten();
-        let general = general
+        let mut general = general
             .and_then(|worker| worker.join().ok())
             .unwrap_or_default();
+        if let Some(leads) = index.and_then(|worker| worker.join().ok()) {
+            for lead in leads {
+                if !general.iter().any(|other| other.url == lead.url) {
+                    general.push(lead);
+                }
+            }
+        }
         (results, official, general)
     });
     drop(progress);
@@ -463,6 +527,7 @@ fn run_query_with_context(
             && assessment.option_claims.is_empty()
             && assessment.procedures.is_empty()
             && assessment.isolated_install_source.is_none()
+            && !(official.is_some() && issue.and_then(super::resolution::for_issue).is_some())
         {
             terminal_capture::line(
                 if results.is_empty() && official.is_none() && general.is_empty() {
@@ -472,9 +537,28 @@ fn run_query_with_context(
                 },
             );
         }
+        if assessment.conflicting_sources.is_empty() {
+            for lead in general
+                .iter()
+                .filter(|lead| lead.content_verified || official.is_none())
+                .take(2)
+            {
+                if let Some(check) = lead.check {
+                    terminal_capture::human_line("  Source-backed manual check:", check, width);
+                }
+                let kind = if lead.content_verified {
+                    "Compatible webpage"
+                } else {
+                    "Unverified web lead"
+                };
+                terminal_capture::line(&format!("  {kind}: {}", lead.url));
+            }
+        }
         if let Some(result) = &official {
             terminal_capture::line(&format!("  Official documentation: {}", result.doc.url));
-            if assessment.conflicting_sources.is_empty() {
+            if assessment.conflicting_sources.is_empty()
+                && !super::resolution::display(issue, result.doc, width)
+            {
                 terminal_capture::human_line("  Documented check:", result.doc.guidance, width);
             }
         }
@@ -537,7 +621,11 @@ fn run_query_with_context(
             .as_ref()
             .is_some_and(|finding| finding.kind == research_assessment::FindingKind::Conflicting)
         {
-            terminal_capture::human_line("  Documented check:", doc.guidance, width);
+            if let Some(tool) = super::command_lookup::public_tool(query) {
+                terminal_capture::line(&format!("  Documented executable: {}", tool.name));
+            } else if !super::resolution::display(issue, doc, width) {
+                terminal_capture::human_line("  Documented check:", doc.guidance, width);
+            }
             if doc.verification.is_some()
                 && finding.as_ref().is_some_and(|finding| {
                     finding.kind == research_assessment::FindingKind::Corroborating
@@ -550,7 +638,11 @@ fn run_query_with_context(
             }
         }
     }
-    for lead in &general {
+    for lead in general
+        .iter()
+        .filter(|lead| lead.content_verified || official.is_none())
+        .take(2)
+    {
         if let Some(check) = lead.check {
             terminal_capture::human_line("  Source-backed manual check:", check, width);
         }
@@ -576,6 +668,12 @@ fn run_query_with_context(
             results.iter().all(|(_, _, result)| result.cached),
             width,
             local_verification,
+        );
+    } else if official.is_some() && super::command_lookup::public_tool(query).is_some() {
+        terminal_capture::line("  Web research: spelling supported by official documentation.");
+    } else if official.is_some() && issue.and_then(super::resolution::for_issue).is_some() {
+        terminal_capture::line(
+            "  Web research: relevant documentation found. Confirm the local condition first.",
         );
     } else if official.is_none() && general.is_empty() {
         terminal_capture::line(

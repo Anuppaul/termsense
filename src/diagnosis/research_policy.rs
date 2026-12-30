@@ -15,7 +15,7 @@ const SESSION_ENV: &str = "TERMSENSE_RESEARCH_SESSION";
 const WEBPAGE_SESSION_ENV: &str = "TERMSENSE_RESEARCH_WEBPAGE_SESSION";
 const OFFLINE_ENV: &str = "TERMSENSE_RESEARCH_OFFLINE";
 const MAX_SETTINGS_BYTES: u64 = 1024;
-const SCOPE_DESCRIPTION: &str = "Only fixed public error categories from supported commands are sent, such as a Git error or a Python exception class. Raw terminal output, arguments, paths, usernames, URLs, credentials and environment values stay local, except the optional Brave Search API key sent only to Brave when explicitly enabled with `research-policy auto`.";
+const SCOPE_DESCRIPTION: &str = "Automatic research sends fixed public error categories and documented tool names, such as a Git error or a Python exception class. Raw terminal output, arguments, paths, usernames, URLs, credentials and environment values stay local, except the optional Brave Search API key sent only to Brave when explicitly enabled with `research-policy auto`. Manual searches for uncatalogued split names require an exact foreground confirmation.";
 
 fn provider_label(provider: Provider) -> &'static str {
     match provider {
@@ -33,6 +33,7 @@ enum Mode {
     Persistent(Provider),
     Automatic,
     PublicAutomatic,
+    Web,
 }
 
 #[derive(PartialEq, Eq, Serialize, Deserialize)]
@@ -49,6 +50,8 @@ pub enum PolicyCommand {
     Status,
     /// Authorize automatic selection of the supported public research sites.
     Auto,
+    /// Add the keyless Mwmbl web index to automatic public research.
+    Web,
     /// Ask before sending each exact automatic query.
     Ask {
         #[arg(value_enum, default_value = "ask-ubuntu")]
@@ -77,15 +80,16 @@ pub enum PolicyCommand {
         #[arg(value_enum)]
         provider: Provider,
     },
-    /// Print a session token authorizing retrieval from one public HTTPS origin.
+    /// Print session tokens authorizing retrieval from up to three exact public HTTPS origins.
     #[command(long_about = concat!(
-        "Authorize read-only public HTML retrieval from one exact HTTPS origin for this shell. ",
+        "Authorize read-only public HTML retrieval from up to three exact HTTPS origins for this shell. ",
         "Only grant access to an origin whose pages may be retrieved. No subdomains are included. ",
         "Export the token in TERMSENSE_RESEARCH_WEBPAGE_SESSION. Revoke with research-policy revoke."
     ))]
     WebpageSession {
-        /// HTTPS origin without a path, query, or fragment.
-        origin: String,
+        /// HTTPS origins without a path, query, or fragment.
+        #[arg(required = true, num_args = 1..=3)]
+        origin: Vec<String>,
     },
     /// Revoke automatic research grants and return to offline mode.
     #[command(visible_alias = "offline")]
@@ -114,11 +118,11 @@ impl Drop for PolicyLock {
 pub(super) struct Authorization {
     provider: Option<Provider>,
     allow_general_search: bool,
+    pub(super) allow_index: bool,
     _lock: PolicyLock,
 }
 
 impl Authorization {
-    #[cfg(test)]
     pub(super) fn provider(&self) -> Provider {
         self.provider.expect("single-provider authorization")
     }
@@ -179,6 +183,33 @@ fn authorize_in(
     query: &str,
     ask: impl FnOnce(Provider, &str) -> bool,
 ) -> Option<Authorization> {
+    authorize_request(path, token, query, ask, false)
+}
+
+// Dynamic names require a fresh, exact-query approval even under a standing grant.
+pub(super) fn review_name(
+    query: &str,
+    ask: impl FnOnce(Provider, &str) -> bool,
+) -> Option<Authorization> {
+    if offline_override() {
+        return None;
+    }
+    authorize_request(
+        &policy_dir().ok()?,
+        std::env::var(SESSION_ENV).ok().as_deref(),
+        query,
+        ask,
+        true,
+    )
+}
+
+fn authorize_request(
+    path: &Path,
+    token: Option<&str>,
+    query: &str,
+    ask: impl FnOnce(Provider, &str) -> bool,
+    review: bool,
+) -> Option<Authorization> {
     let lock = match take_lock(path, libc::LOCK_SH | libc::LOCK_NB, false) {
         Ok(lock) => lock,
         Err(error) if error.kind() == ErrorKind::NotFound => {
@@ -199,10 +230,13 @@ fn authorize_in(
     let mode = session.map_or(mode, Mode::Persistent);
     let provider = match mode {
         Mode::Offline => return None,
-        Mode::Automatic | Mode::PublicAutomatic => {
+        Mode::Web | Mode::Automatic | Mode::PublicAutomatic if review => Provider::AskUbuntu,
+        Mode::Persistent(provider) if review => provider,
+        Mode::Web | Mode::Automatic | Mode::PublicAutomatic => {
             return Some(Authorization {
                 provider: None,
-                allow_general_search: mode == Mode::Automatic,
+                allow_general_search: matches!(mode, Mode::Automatic | Mode::Web),
+                allow_index: mode == Mode::Web,
                 _lock: lock,
             })
         }
@@ -210,6 +244,7 @@ fn authorize_in(
             return Some(Authorization {
                 provider: Some(provider),
                 allow_general_search: false,
+                allow_index: false,
                 _lock: lock,
             })
         }
@@ -227,6 +262,7 @@ fn authorize_in(
     Some(Authorization {
         provider: Some(provider),
         allow_general_search: false,
+        allow_index: false,
         _lock: lock,
     })
 }
@@ -247,6 +283,9 @@ impl PolicyCommand {
                         (Mode::PublicAutomatic, None) => {
                             println!("Automatic public-source research is on. {PUBLIC_SOURCES}")
                         }
+                        (Mode::Web, None) => println!(
+                            "Keyless web search is on. {PUBLIC_SOURCES} Uses Mwmbl and optionally configured Brave Search."
+                        ),
                         (Mode::Automatic, None) => println!(
                             "Automatic research is authorized. {PUBLIC_SOURCES} Uses Brave Search when configured."
                         ),
@@ -262,6 +301,11 @@ impl PolicyCommand {
                 println!("{SCOPE_DESCRIPTION}");
                 println!("Public webpage retrieval requires a separate origin grant from `termsense research-policy webpage-session`.");
                 println!("Set {OFFLINE_ENV}=1 to go offline in this shell.");
+                println!("Revoke grants with `termsense research-policy revoke`.");
+            }
+            Self::Web => {
+                replace_mode(&path, Mode::Web)?;
+                println!("Keyless web search enabled. {PUBLIC_SOURCES} Also searches Mwmbl and optionally configured Brave Search.");
                 println!("Revoke grants with `termsense research-policy revoke`.");
             }
             Self::Auto => {
@@ -297,17 +341,24 @@ impl PolicyCommand {
                 println!("{token}");
             }
             Self::WebpageSession { origin } => {
-                let url = super::dynamic_fetch::PublicPageUrl::parse(&origin)
-                    .map_err(|error| error.to_string())?;
-                if !url.is_origin() {
-                    return Err("Pass only the HTTPS origin, without a webpage path.".into());
+                let mut hosts = std::collections::BTreeSet::new();
+                for value in origin {
+                    let url = super::dynamic_fetch::PublicPageUrl::parse(&value)
+                        .map_err(|error| error.to_string())?;
+                    if !url.is_origin() {
+                        return Err("Pass only HTTPS origins, without a webpage path.".into());
+                    }
+                    hosts.insert(url.host().to_owned());
                 }
-                let token = webpage_session_in(&path, url.host())?;
+                let tokens = hosts
+                    .iter()
+                    .map(|host| webpage_session_in(&path, host))
+                    .collect::<Result<Vec<_>, _>>()?;
                 eprintln!(
-                    "Webpage retrieval authorized for https://{}. Export the token in {WEBPAGE_SESSION_ENV} in this shell.",
-                    url.host()
+                    "Webpage retrieval authorized for {}. Export the token in {WEBPAGE_SESSION_ENV} in this shell.",
+                    hosts.into_iter().map(|host| format!("https://{host}")).collect::<Vec<_>>().join(", ")
                 );
-                println!("{token}");
+                println!("{}", tokens.join(","));
             }
             Self::Revoke => {
                 replace_mode(&path, Mode::Offline)?;
@@ -316,6 +367,14 @@ impl PolicyCommand {
         }
         Ok(())
     }
+}
+
+pub(super) fn web_enabled() -> bool {
+    !offline_override()
+        && matches!(
+            policy_dir().and_then(|path| current_mode(&path)),
+            Ok((Mode::Web, None))
+        )
 }
 
 fn offline_override() -> bool {
@@ -513,10 +572,14 @@ fn authorize_webpage_in(
     token: Option<&str>,
     host: &str,
 ) -> Option<WebpageAuthorization> {
-    let (token_host, signature) = token?.split_once(':')?;
-    if token_host != host {
+    let tokens = token?;
+    if tokens.len() > 1024 || tokens.split(',').count() > 3 {
         return None;
     }
+    let signature = tokens.split(',').find_map(|token| {
+        let (token_host, signature) = token.split_once(':')?;
+        (token_host == host).then_some(signature)
+    })?;
     let lock = take_lock(path, libc::LOCK_SH | libc::LOCK_NB, false).ok()?;
     let settings = read_settings(path).ok()??;
     if settings.scope != PUBLIC_SCOPE_VERSION {
@@ -620,16 +683,37 @@ mod tests {
         assert!(authorize_webpage_in(path, Some(&token), "other.example.org").is_none());
         assert!(authorize_webpage_in(path, Some(&token), host).is_some());
         assert!(session_provider(&read_settings(path).unwrap().unwrap(), &token).is_none());
+        let other = webpage_session_in(path, "other.example.org").unwrap();
+        let combined = format!("{token},{other}");
+        assert!(authorize_webpage_in(path, Some(&combined), host).is_some());
+        assert!(authorize_webpage_in(path, Some(&combined), "other.example.org").is_some());
+        assert!(authorize_webpage_in(path, Some(&combined), "child.docs.example.org").is_none());
         let authorization = authorize_webpage_in(path, Some(&token), host).unwrap();
         assert!(take_lock(path, libc::LOCK_EX | libc::LOCK_NB, false).is_err());
         drop(authorization);
 
         replace_mode(path, Mode::Offline).unwrap();
         assert!(authorize_webpage_in(path, Some(&token), host).is_none());
+        assert!(authorize_webpage_in(path, Some(&combined), "other.example.org").is_none());
         let renewed = webpage_session_in(path, host).unwrap();
         assert!(authorize_webpage_in(path, Some(&renewed), host).is_some());
         assert!(authorize_webpage_in(path, Some(&token), host).is_none());
         assert!(authorize_in(path, None, QUERY, |_, _| panic!("unexpected prompt")).is_none());
+    }
+
+    #[test]
+    fn reviewed_names_never_inherit_silent_access() {
+        let dir = TestDirectory::new();
+        let query = "example-tool command not found";
+        let decide =
+            |allow| authorize_request(&dir.0, None, query, |_, q| allow && q == query, true);
+        assert!(decide(false).is_none());
+        assert_eq!(decide(true).unwrap().provider(), Provider::AskUbuntu);
+        replace_mode(&dir.0, Mode::Persistent(Provider::Github)).unwrap();
+        assert!(decide(false).is_none());
+        assert_eq!(decide(true).unwrap().provider(), Provider::Github);
+        replace_mode(&dir.0, Mode::Offline).unwrap();
+        assert!(decide(true).is_none());
     }
 
     #[test]
@@ -640,8 +724,13 @@ mod tests {
             .expect("automatic default on a clean profile");
         assert!(grant.is_automatic());
         assert!(!grant.allows_general_search());
+        assert!(!grant.allow_index);
         drop(grant);
         assert!(read_settings(path).unwrap().is_none());
+        replace_mode(path, Mode::Web).unwrap();
+        let web = authorize_in(path, None, QUERY, |_, _| false).unwrap();
+        assert!(web.allow_index);
+        drop(web);
 
         replace_mode(path, Mode::Ask(Provider::Github)).unwrap();
         assert!(authorize_in(path, None, QUERY, |provider, query| {

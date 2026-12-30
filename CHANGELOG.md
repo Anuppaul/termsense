@@ -2,6 +2,43 @@
 
 - Release policy: the owner approved the model-free diagnostic prerelease without detached publisher signing. CI, RustSec, license review, provenance and SHA-256 verification remain required.
 
+## Debian 0.2.0~rc.1-19
+
+- Normalize unambiguous English cardinal literals from zero to ninety-nine in native find depth and diff context diagnostics; keep ambiguous quantities unresolved.
+- Support operator-confirmed curl route and listener corrections for ordinary DNS names and loopback IPv4, preserving host and scheme and restricting request grammar. Never probe or execute suggested requests.
+- Verify all 25 previously abstained exact-argv cases through independently supplied operator intent and independently executed safe fixture commands; retain the original frozen exact-argv score separately.
+
+## Debian 0.2.0~rc.1-18
+
+- Honor explicit official-manual deadlines across the transport layer (up to 20 seconds), without extending the general search budget. Independently probe Ubuntu HTTPS if retrieval times out.
+- Expand package-verified read-only input grammars for sort, comm, join, fmt, tsort, base32/base64 and stat. Preserve unique scoped near-match and manual-review requirements; reject unknown or output-writing modes.
+
+## Debian 0.2.0~rc.1-17
+
+- Share provider denial/backoff state between explicit and automatic research; surface backoff rather than interpreting it as missing evidence. Keep independent authorized sources available.
+- Reserve bounded page retrieval time after index queries, use five seconds by default for authorized manuals, and compare up to three separately granted origins in parallel.
+- Add reviewed-source comparison, adjacent visible prose/code extraction for exact allowlisted manual checks, source-family deduplication and contradiction withholding.
+- Discover Ubuntu section 1 manuals by installed release and package-owned manual name; require matching published package identity. Add live source comparison and Ubuntu manual verification.
+
+## Debian 0.2.0~rc.1-16
+
+- Stop reviewed search on matching official spelling or conditional resolution documentation; suppress unrelated provider links, and rank general results by topic coverage and source relevance.
+- Retrieve bounded, visible public page content only with an existing exact-origin authorization. Offer corroborated allowlisted manual checks only when distinct source families support the same check; otherwise abstain.
+- Discover distribution manual URLs from verified installed Debian 12/13 package and manual metadata. Preserve local parser validation, version compatibility, privacy and all original exit statuses.
+- Add real Linux native-option failures and independent corrected-command runs to the live CI checks.
+
+## Debian 0.2.0~rc.1-15 — candidate
+
+- Add reviewed multi-provider search and an opt-in keyless Mwmbl index for failed commands. Retain single-provider restrictions, offline operation and revocation.
+- Check reference content before displaying conditional solutions and verification steps. Recover explicit long-option typos and route eligible failures that lack a repair rule.
+- Exercise failed commands, separate live and cached requests and check revocation on the hosted Linux build.
+
+## Debian 0.2.0~rc.1-14 — candidate
+
+- Recover split, miscapitalized and mispunctuated names on lookup failures. Add offline and JSON inspection through `termsense fix`.
+- Target missing-tool research at five public documentation topics. Require foreground review for other explicit split-name queries and reject ambiguous or unrelated evidence.
+- Tune the Rust release profile for distribution size. Add synthetic executable tests and installed shell checks.
+
 ## Debian 0.2.0~rc.1-13 — release preparation
 
 - Update README, compatibility scope, security notes and diagnostic release notes to describe the current implementation and experimental limitations.

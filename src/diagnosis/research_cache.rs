@@ -127,6 +127,10 @@ impl Cache {
         })
     }
 
+    pub(super) fn retry_at(&self, now: u64) -> Option<u64> {
+        (self.state.retry_at > now).then_some(self.state.retry_at)
+    }
+
     pub(super) fn lookup(&self, provider: &str, query: &str, now: u64) -> Lookup {
         if let Some(entry) =
             self.state.entries.iter().find(|entry| {

@@ -4,6 +4,7 @@
 mod active_investigation;
 mod active_repairs;
 mod assertion;
+pub mod command_lookup;
 mod command_syntax;
 mod command_typo;
 pub mod context;
@@ -28,17 +29,21 @@ pub mod local_snapshot;
 pub mod memory;
 mod model_discovery;
 pub mod model_registry;
+mod native_diagnostic;
+mod native_repair;
 pub mod neural;
 pub mod neural_ood;
 pub mod package_context;
 mod probes;
 pub mod reasoning;
+mod recovery;
 mod repair_local;
 mod repair_web;
 pub mod research;
 mod research_assessment;
 mod research_cache;
 pub mod research_policy;
+mod resolution;
 pub mod retrieval;
 pub mod runtime_context;
 mod runtime_evidence;
@@ -53,6 +58,7 @@ pub mod troubleshoot;
 pub mod verification;
 mod web_discovery;
 pub mod web_query;
+pub mod web_search;
 
 use serde::Serialize;
 

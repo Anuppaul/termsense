@@ -394,14 +394,21 @@ fn local_actions(program: &str, issue: &str, args: &[String], text: &str) -> Vec
 
 /// Called after the native shell's command-not-found handler has run.
 pub fn shell_missing(command: &[OsString]) {
-    let program = command.first().and_then(|name| name.to_str());
     if std::env::var_os("TERMSENSE_BYPASS").as_deref() == Some(std::ffi::OsStr::new("1"))
         || std::env::var_os("TERMSENSE_OUTPUT").as_deref() == Some(std::ffi::OsStr::new("quiet"))
         || !super::terminal_research::is_foreground_terminal()
     {
         return;
     }
+    explain_missing(command);
+}
+
+fn explain_missing(command: &[OsString]) {
     line("TermSense: Command not found.");
+    if super::command_lookup::render(command) {
+        return;
+    }
+    let program = command.first().and_then(|name| name.to_str());
     let width = terminal_width();
     if let Some((entered, correction)) = program.and_then(|name| {
         let path = std::env::var_os("PATH")?;
@@ -441,6 +448,11 @@ pub fn shell_missing(command: &[OsString]) {
         line(&format!("  Verify (manual): command -v -- {name}"));
         line(&format!("  Verify (manual): type -a -- {name}"));
         human_line("  Next:", "If neither finds the command, check the intended command's spelling or official installation instructions. Ubuntu's similarly named suggestions are not verified replacements.", width);
+    }
+    if (2..=3).contains(&command.len()) {
+        line(
+            "  For a split public name, review a search with: termsense fix --search -- WORD WORD",
+        );
     }
     super::terminal_research::run_query(
         "Linux shell command not found",
@@ -597,26 +609,62 @@ fn render(
         line("TermSense: stderr is not valid UTF-8; diagnosis withheld.");
         return;
     };
+    let text = if program == "curl" && matches!(status, 3 | 7 | 22) {
+        super::recovery::curl_diagnostic(text).unwrap_or(text)
+    } else {
+        text
+    };
     let Some(visible) = diagnostic_text(text) else {
         line("TermSense: unsupported terminal controls; diagnosis withheld.");
         return;
     };
     let text = visible.as_ref();
-    if syntax && render_syntax_failure(program, arguments, status, text) {
+    if (syntax
+        || (executable == std::ffi::OsStr::new(program)
+            && arguments.len() == 1
+            && arguments[0]
+                .to_str()
+                .is_some_and(|arg| arg.starts_with("--"))))
+        && render_syntax_failure(program, arguments, status, text)
+    {
         return;
     }
     let advanced = std::env::var("TERMSENSE_EXPERIMENTAL").as_deref() == Ok("1");
-    let automatic = syntax || std::env::var("TERMSENSE_AUTO_DIAGNOSIS").as_deref() == Ok("1");
+    let automatic = syntax
+        || std::env::var("TERMSENSE_AUTO_DIAGNOSIS").as_deref() == Ok("1")
+        || (!advanced
+            && super::terminal_research::is_foreground_terminal()
+            && super::research_policy::web_enabled());
     if !advanced
         && executable.to_str().is_some_and(|executable| {
-            (observation_root.is_some()
-                || super::repair_web::externally_managed(executable, arguments, status, text))
+            let parser_rejection = automatic
+                && utf8_arguments(arguments).is_some_and(|argv| {
+                    use super::dynamic_reason::ErrorCategory;
+                    let context = super::dynamic_reason::analyze(
+                        executable,
+                        &argv,
+                        text,
+                        i32::from(status),
+                        None,
+                        None,
+                    );
+                    matches!(
+                        context.category,
+                        ErrorCategory::InvalidOption | ErrorCategory::InvalidSubcommand
+                    ) && context.rejected_argument.is_some()
+                });
+            let normal = observation_root.is_some()
+                || parser_rejection
+                || super::native_diagnostic::detect(program, i32::from(status), text).is_some()
+                || super::repair_web::externally_managed(executable, arguments, status, text);
+            (normal || super::recovery::supported(program))
                 && super::dynamic_engine::render(
                     executable,
                     arguments,
                     status,
                     text,
                     observation_root,
+                    !normal,
                 )
         })
     {
@@ -674,7 +722,14 @@ fn render(
             Outcome::Unknown | Outcome::KnowledgeUnavailable
         )
         && executable.to_str().is_some_and(|executable| {
-            super::dynamic_engine::render(executable, arguments, status, text, observation_root)
+            super::dynamic_engine::render(
+                executable,
+                arguments,
+                status,
+                text,
+                observation_root,
+                false,
+            )
         })
     {
         return;
@@ -701,7 +756,14 @@ fn render(
             };
             line(&format!("TermSense: possible issue: {id} (not confirmed)."));
             let compact = std::env::var("TERMSENSE_OUTPUT").as_deref() == Ok("compact");
-            line(&format!("  {}", next_check(id)));
+            if let Some(guide) = report.native_guidance {
+                line(&format!("  {}", guide.symptom));
+                if compact {
+                    line(&format!("  Check: {}", guide.check));
+                }
+            } else {
+                line(&format!("  {}", next_check(id)));
+            }
             if !compact {
                 for observation in &report.observations {
                     line(&format!("  Local check (current state): {observation}"));
@@ -830,6 +892,19 @@ fn run_with_capture(args: &[OsString], syntax: bool, observation_root: Option<&P
         .spawn()
     {
         Ok(child) => child,
+        Err(error)
+            if error.kind() == io::ErrorKind::NotFound
+                && !program.is_empty()
+                && executable.as_os_str() == std::ffi::OsStr::new(program)
+                && !std::env::var_os("PATH").is_some_and(|path| {
+                    std::env::split_paths(&path)
+                        .take(64)
+                        .any(|dir| dir.join(program).exists())
+                }) =>
+        {
+            explain_missing(args);
+            return 127;
+        }
         Err(error) => return execution_error(error),
     };
     let stderr = child.stderr.take().expect("stderr was configured as piped");

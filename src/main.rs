@@ -31,6 +31,31 @@ enum Command {
         #[arg(required = true, num_args = 1.., trailing_var_arg = true, allow_hyphen_values = true)]
         command: Vec<std::ffi::OsString>,
     },
+    /// Review a public search phrase. No network access without --approve.
+    Search {
+        /// Send only these public words to Mwmbl, GitHub Issues and Stack Exchange.
+        #[arg(long)]
+        approve: bool,
+        /// Print structured provider results and manual checks.
+        #[arg(long)]
+        json: bool,
+        /// Compare these explicitly reviewed public HTTPS pages instead of searching providers.
+        #[arg(long = "source", value_name = "HTTPS_URL")]
+        sources: Vec<String>,
+        #[arg(required = true)]
+        words: Vec<String>,
+    },
+    /// Check a command name without executing it. Local by default.
+    Fix {
+        /// Print the offline command-name lookup as JSON.
+        #[arg(long, conflicts_with = "search")]
+        json: bool,
+        /// Look up a catalog tool or review an exact public name query in the foreground.
+        #[arg(long)]
+        search: bool,
+        #[arg(required = true, last = true)]
+        command: Vec<OsString>,
+    },
     /// Internal shell hook for a native command lookup failure.
     #[command(hide = true)]
     ShellMissing {
@@ -65,6 +90,9 @@ enum Command {
         /// Inspect package-verified documentation using an active webpage-session grant.
         #[arg(long)]
         official: bool,
+        /// Supply one non-secret recovery choice per field. Never runs a repair.
+        #[arg(long, value_name = "KEY=VALUE", conflicts_with = "official")]
+        repair_input: Vec<String>,
         #[arg(required = true, last = true)]
         command: Vec<OsString>,
     },
@@ -548,6 +576,21 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                 };
             return Ok(ExitCode::from(status));
         }
+        Command::Search {
+            approve,
+            json,
+            sources,
+            words,
+        } => {
+            diagnosis::web_search::search(&words.join(" "), approve, json, &sources)?;
+        }
+        Command::Fix {
+            json,
+            search,
+            command,
+        } => {
+            diagnosis::command_lookup::inspect(&command, json, search);
+        }
         Command::ShellMissing { command } => {
             diagnosis::terminal_capture::shell_missing(&command);
         }
@@ -584,6 +627,7 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             status,
             official,
             observe_root,
+            repair_input,
             command,
         } => {
             let observe_root = absolute_observation_root(observe_root.as_deref())?;
@@ -592,6 +636,7 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                 &command,
                 official,
                 observe_root,
+                &repair_input,
             )?;
             println!(
                 "{}",

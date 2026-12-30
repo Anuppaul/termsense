@@ -214,6 +214,15 @@ pub(in crate::diagnosis) fn diagnostic_command(
     }
     let program = context.executable.as_str();
     match context.native_finding {
+        Some(Native::GitRepositoryMissing)
+            if program == "git" && context.argv.first().is_some_and(|arg| !arg.starts_with('-')) =>
+        {
+            Some(DiagnosticCommand::new(
+                &["pwd", "-P"],
+                "Compare the physical working directory with the intended checkout.",
+                ORIGINAL_CONTEXT,
+            ))
+        }
         Some(Native::ChildExecutable) => {
             let [flag, script] = context.argv.as_slice() else { return None };
             let name = script.strip_prefix("exec ")?;

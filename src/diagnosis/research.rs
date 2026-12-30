@@ -108,11 +108,17 @@ impl Resolver for PublicResolver {
                 "api.github.com"
                     | "api.stackexchange.com"
                     | "api.search.brave.com"
+                    | "api.mwmbl.org"
+                    | "nodejs.org"
                     | "git-scm.com"
                     | "docs.python.org"
                     | "docs.docker.com"
                     | "doc.rust-lang.org"
                     | "packaging.python.org"
+                    | "docs.nvidia.com"
+                    | "www.freedesktop.org"
+                    | "manpages.debian.org"
+                    | "kubernetes.io"
             )
         ) || uri.scheme_str() != Some("https")
         {
@@ -211,28 +217,48 @@ fn read_body(response: &mut ureq::http::Response<ureq::Body>) -> Result<Vec<u8>,
 }
 
 fn fetch(url: &str, deadline: Instant) -> Result<Vec<u8>, String> {
-    let remaining = deadline.saturating_duration_since(Instant::now());
-    if remaining.is_zero() {
-        return Err("Research deadline exhausted.".into());
+    // Explicit requests and automatic searches share provider-wide backoff,
+    // including Stack Overflow and Ask Ubuntu. Do not rotate providers to
+    // evade a shared quota and do not hold a terminal open waiting for reset.
+    let bucket = if url.starts_with("https://api.github.com/") {
+        "github"
+    } else {
+        "stack-exchange"
+    };
+    let directory = research_cache::location().ok_or("Private research cache unavailable.")?;
+    let mut cache = Cache::open(&directory, bucket).ok_or("Research provider is busy.")?;
+    let now = timestamp()?;
+    if let Some(retry) = cache.retry_at(now) {
+        return Err(format!(
+            "Research provider backoff active until Unix time {retry}; no request sent."
+        ));
     }
-    let agent = ureq::Agent::with_parts(
-        transport_config(remaining, true),
-        DefaultConnector::new(),
-        PublicResolver::default(),
-    );
-    let mut response = request_with_agent(&agent, url)?;
-    let status = response.status().as_u16();
-    if status == 429 || status == 403 {
+    let response = automatic_fetch(url, deadline)
+        .ok_or("Research response unavailable or deadline exhausted.")?;
+    let now = timestamp()?;
+    let mut retry = response.retry_at;
+    if bucket == "stack-exchange" {
+        if let Ok(bytes) = &response.bytes {
+            retry = retry.max(stack_retry_at(bytes, now));
+        }
+    }
+    if retry > now {
+        cache
+            .store(bucket, "provider-backoff", now, None, retry)
+            .map_err(|_| "Could not persist provider backoff.")?;
+    }
+    if matches!(response.status, 403 | 429) {
         return Err(
             "Research provider denied or rate-limited the request; no automatic retry.".into(),
         );
     }
-    if !(200..300).contains(&status) {
+    if !(200..300).contains(&response.status) {
         return Err(format!(
-            "Research provider returned HTTP {status}; no automatic retry."
+            "Research provider returned HTTP {}; no automatic retry.",
+            response.status
         ));
     }
-    read_body(&mut response)
+    response.bytes
 }
 
 pub(super) struct ResearchResult {
@@ -251,6 +277,54 @@ struct AutomaticResponse {
     response: Option<Duration>,
 }
 
+// Retry-After accepts seconds or an IMF-fixdate (UTC). A malformed date
+// must not become an immediate retry. No network or locale-dependent parsing.
+fn retry_after_at(value: &str, now: u64) -> Option<u64> {
+    if let Ok(seconds) = value.parse::<u64>() {
+        return Some(now.saturating_add(seconds));
+    }
+    let mut fields = value.split_ascii_whitespace();
+    let weekday = fields.next()?;
+    if !["Mon,", "Tue,", "Wed,", "Thu,", "Fri,", "Sat,", "Sun,"].contains(&weekday) {
+        return None;
+    }
+    let day = fields.next()?.parse::<u64>().ok()?;
+    let month_name = fields.next()?;
+    let month = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec"
+        .split_ascii_whitespace()
+        .position(|month| month == month_name)?;
+    let year = fields.next()?.parse::<u64>().ok()?;
+    if !(1970..=9999).contains(&year) {
+        return None;
+    }
+    let mut clock = fields.next()?.split(':');
+    let hour = clock.next()?.parse::<u64>().ok()?;
+    let minute = clock.next()?.parse::<u64>().ok()?;
+    let second = clock.next()?.parse::<u64>().ok()?;
+    if clock.next().is_some()
+        || fields.next() != Some("GMT")
+        || fields.next().is_some()
+        || hour > 23
+        || minute > 59
+        || second > 59
+    {
+        return None;
+    }
+    let leap = year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400));
+    let feb = 28 + u64::from(leap);
+    let lengths = [31, feb, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    if day == 0 || day > lengths[month] {
+        return None;
+    }
+    let before_year = |year: u64| {
+        let previous = year - 1;
+        previous * 365 + previous / 4 - previous / 100 + previous / 400
+    };
+    let days =
+        before_year(year) - before_year(1970) + lengths[..month].iter().sum::<u64>() + day - 1;
+    Some(days * 86400 + hour * 3600 + minute * 60 + second)
+}
+
 fn http_retry_at(headers: &HeaderMap, status: u16, now: u64) -> u64 {
     let header = |name| {
         headers
@@ -259,7 +333,10 @@ fn http_retry_at(headers: &HeaderMap, status: u16, now: u64) -> u64 {
             .parse::<u64>()
             .ok()
     };
-    let retry_after = header("retry-after").map(|seconds| now.saturating_add(seconds));
+    let retry_after = headers
+        .get("retry-after")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| retry_after_at(value, now));
     let reset_at = (header("x-ratelimit-remaining") == Some(0))
         .then(|| header("x-ratelimit-reset"))
         .flatten()
@@ -268,12 +345,11 @@ fn http_retry_at(headers: &HeaderMap, status: u16, now: u64) -> u64 {
         .into_iter()
         .chain(reset_at)
         .max()
-        .unwrap_or_else(|| {
-            if matches!(status, 403 | 429) {
-                now.saturating_add(research_cache::RETRY_DELAY)
-            } else {
-                0
-            }
+        .unwrap_or(0)
+        .max(if matches!(status, 403 | 429) {
+            now.saturating_add(research_cache::RETRY_DELAY)
+        } else {
+            0
         })
 }
 
@@ -340,6 +416,16 @@ pub(super) fn automatic(
     }
     let directory = research_cache::location()?;
     automatic_with(provider, query, &directory, deadline, automatic_fetch)
+}
+
+pub(super) fn provider_backoff(provider: Provider) -> Option<u64> {
+    let directory = research_cache::location()?;
+    let bucket = if matches!(provider, Provider::Github) {
+        "github"
+    } else {
+        "stack-exchange"
+    };
+    Cache::open(&directory, bucket)?.retry_at(timestamp().ok()?)
 }
 
 fn automatic_with(
@@ -720,6 +806,19 @@ mod automatic_tests {
             Instant::now() + AUTOMATIC_TIMEOUT,
             fetch,
         )
+    }
+
+    #[test]
+    fn retry_after_date_and_zero_delay_are_bounded() {
+        assert_eq!(retry_after_at("120", 100), Some(220));
+        let epoch = retry_after_at("Thu, 01 Jan 1970 00:01:00 GMT", 0);
+        let leap = retry_after_at("Tue, 29 Feb 2000 00:00:00 GMT", 0);
+        assert_eq!(epoch, Some(60));
+        assert_eq!(leap, Some(951782400));
+        assert!(retry_after_at("Mon, 29 Feb 2021 00:00:00 GMT", 0).is_none());
+        let mut headers = HeaderMap::new();
+        headers.insert("retry-after", "0".parse().unwrap());
+        assert_eq!(http_retry_at(&headers, 429, 100), 160);
     }
 
     #[test]

@@ -11,7 +11,7 @@ const EXTERNALLY_MANAGED: &str =
 #[derive(Clone, Copy)]
 pub(super) struct OfficialDoc {
     pub(super) url: &'static str,
-    markers: &'static [&'static str],
+    pub(super) markers: &'static [&'static str],
     pub(super) guidance: &'static str,
     pub(super) verification: Option<&'static str>,
 }
@@ -48,6 +48,18 @@ impl OfficialResult {
 }
 
 fn document(issue: &str, query: &str) -> Option<OfficialDoc> {
+    if let Some(plan) = super::resolution::for_issue(issue) {
+        return Some(plan.doc);
+    }
+    if issue == "shell.command_not_found" {
+        let tool = super::command_lookup::public_tool(query)?;
+        return Some(OfficialDoc {
+            url: tool.url,
+            markers: tool.markers,
+            guidance: tool.guidance,
+            verification: None,
+        });
+    }
     Some(match (issue, query) {
         ("rust.type_mismatch", "Rust E0308 mismatched types") => OfficialDoc {
             url: "https://doc.rust-lang.org/error_codes/E0308.html",
@@ -121,23 +133,11 @@ fn document(issue: &str, query: &str) -> Option<OfficialDoc> {
             guidance: "Use Git's configuration query mode to identify which file supplies the setting, then compare its value with the requested integer type.",
             verification: None,
         },
-        ("python.module_missing", _) => OfficialDoc {
-            url: "https://docs.python.org/3/library/venv.html",
-            markers: &["virtual environment"],
-            guidance: "Compare the active Python interpreter and its virtual environment.",
-            verification: None,
-        },
         ("python.externally_managed", _) => OfficialDoc {
             url: EXTERNALLY_MANAGED,
             markers: &["externally-managed"],
             guidance: "Review the distribution-managed Python environment and virtual environment guidance.",
             verification: None,
-        },
-        ("docker.daemon_unavailable", _) => OfficialDoc {
-            url: "https://docs.docker.com/reference/cli/docker/context/show/",
-            markers: &["docker context show"],
-            guidance: "docker context show inspects the active Docker context.",
-            verification: Some("docker context show"),
         },
         _ => return None,
     })
@@ -180,7 +180,14 @@ pub(super) fn official(
     let directory = research_cache::location()?;
     let mut cache = research_cache::Cache::open(&directory, "official-docs")?;
     let now = research::timestamp().ok()?;
-    match cache.lookup("official-docs", doc.url, now) {
+    // Bind cached evidence to the marker set and diagnostic, including
+    // documents that serve more than one issue.
+    let identity = if let Some(plan) = issue.and_then(super::resolution::for_issue) {
+        format!("{}|{}|{}", doc.url, plan.issue, doc.markers.join("|"))
+    } else {
+        doc.url.to_string()
+    };
+    match cache.lookup("official-docs", &identity, now) {
         research_cache::Lookup::Hit(report) => {
             if report["results"][0]["url"].as_str() != Some(doc.url) {
                 return None;
@@ -240,13 +247,13 @@ pub(super) fn official(
         }
         record
     });
-    let _ = cache.store("official-docs", doc.url, now, report.as_ref(), retry);
+    let _ = cache.store("official-docs", &identity, now, report.as_ref(), retry);
     matched.then(|| OfficialResult::new(doc, content, isolated_install))
 }
 
 // Only safe, ordinary HTTPS DNS URLs are rendered. No IP literals, userinfo,
 // ports, query strings, control characters, or arbitrary destinations are used.
-fn safe_link(url: &str) -> bool {
+pub(super) fn safe_link(url: &str) -> bool {
     if url.len() > 768
         || !url.is_ascii()
         || url.bytes().any(|b| b <= 32 || b >= 127)
@@ -283,6 +290,9 @@ fn safe_link(url: &str) -> bool {
 fn relevant(query: &str, issue: Option<&str>, title: &str, body: &str) -> bool {
     let title = title.to_lowercase();
     let body = body.to_lowercase();
+    if !super::command_lookup::topic_matches(query, &title) {
+        return false;
+    }
     let contains = research_assessment::contains_phrase;
     match issue {
         Some(issue) => {
@@ -409,6 +419,16 @@ pub(super) fn general(
         None,
         retry,
     );
+    inspect_links(query, issue, facts, deadline, results)
+}
+
+pub(super) fn inspect_links(
+    query: &str,
+    issue: Option<&str>,
+    facts: &research_assessment::LocalEvidence,
+    deadline: Instant,
+    results: Vec<String>,
+) -> Vec<GeneralLead> {
     let mut budget = super::dynamic_fetch::PageBudget::new(deadline, 1);
     let mut analyzed = false;
     results
@@ -533,6 +553,30 @@ mod tests {
             assert_eq!(document("", query).unwrap().url, url);
             assert!(document("", &format!("{query} private context")).is_none());
         }
+    }
+
+    #[test]
+    fn command_documents_require_the_exact_topic_and_visible_evidence() {
+        let issue = "shell.command_not_found";
+        let query = "nvidia-smi command not found Linux";
+        let doc = document(issue, query).unwrap();
+        let good = b"<h1>NVIDIA-SMI</h1><p>NVIDIA System Management Interface</p>";
+        let hidden = b"<script>nvidia-smi</script><p>System Management Interface</p>";
+        assert!(document_matches(doc, good));
+        assert!(!document_matches(doc, hidden));
+        assert!(document(issue, "nvidia-smi private").is_none());
+        assert!(!relevant(
+            query,
+            Some(issue),
+            "other command not found",
+            "nvidia-smi"
+        ));
+        assert!(relevant(
+            query,
+            Some(issue),
+            "nvidia-smi command not found",
+            ""
+        ));
     }
 
     #[test]
