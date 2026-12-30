@@ -102,14 +102,22 @@ pub(super) fn for_issue(issue: &str) -> Option<&'static Resolution> {
 
 pub(super) fn from_query(query: &str) -> Option<&'static Resolution> {
     let text = query.to_lowercase();
-    let mut matches = CARDS.iter().filter(|card| card.aliases.iter().any(|alias|
-        super::research_assessment::contains_phrase(&text, alias)));
+    let mut matches = CARDS.iter().filter(|card| {
+        card.aliases
+            .iter()
+            .any(|alias| super::research_assessment::contains_phrase(&text, alias))
+    });
     let selected = matches.next()?;
     matches.next().is_none().then_some(selected)
 }
 
 pub(super) fn display(issue: Option<&str>, doc: OfficialDoc, width: usize) -> bool {
-    let Some(card) = issue.and_then(for_issue).filter(|card| card.doc.url == doc.url) else {return false};
+    let Some(card) = issue
+        .and_then(for_issue)
+        .filter(|card| card.doc.url == doc.url)
+    else {
+        return false;
+    };
     super::terminal_capture::line(&format!("  Check (manual): {}", card.check));
     super::terminal_capture::human_line("  Conditional solution:", card.action, width);
     super::terminal_capture::human_line("  Verify:", card.verify, width);
@@ -124,7 +132,7 @@ mod tests {
         assert!(from_query("permission denied and no space left on device").is_none());
         assert!(from_query("WRONG_ENOSPC").is_none());
         for card in CARDS {
-            assert_eq!(from_query(card.aliases[0]).unwrap().issue,card.issue);
+            assert_eq!(from_query(card.aliases[0]).unwrap().issue, card.issue);
             assert!(card.doc.url.starts_with("https://"));
         }
     }

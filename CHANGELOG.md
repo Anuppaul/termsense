@@ -2,6 +2,12 @@
 
 - Release policy: the owner approved the model-free diagnostic prerelease without detached publisher signing. CI, RustSec, license review, provenance and SHA-256 verification remain required.
 
+## Debian 0.2.0~rc.1-15 — candidate
+
+- Add reviewed multi-provider search and an opt-in keyless Mwmbl index for failed commands. Retain single-provider restrictions, offline operation and revocation.
+- Check reference content before displaying conditional solutions and verification steps. Recover explicit long-option typos and route eligible failures that lack a repair rule.
+- Exercise failed commands, separate live and cached requests and check revocation on the hosted Linux build.
+
 ## Debian 0.2.0~rc.1-14 — candidate
 
 - Recover split, miscapitalized and mispunctuated names on lookup failures. Add offline and JSON inspection through `termsense fix`.

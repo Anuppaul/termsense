@@ -46,7 +46,7 @@
 | Local diagnosis | Explains supported native failures and provides context-specific manual checks. |
 | Dynamic command knowledge | Discovers installed Debian-family package identity, versions, and package-owned manuals/completion declarations without executing unknown tools for discovery. |
 | Scoped investigation | Performs bounded, read-only observations only with an explicitly authorized root; withholds unsupported repairs. |
-| Public research | Searches GitHub Issues, Stack Overflow, Ask Ubuntu and fixed official documentation; optional Brave discovery under extended authorization. |
+| Public research | Searches GitHub Issues, Stack Overflow, Ask Ubuntu and fixed official documentation; optional keyless Mwmbl and configured Brave discovery. |
 | Web-backed procedure | Offers the documented, conditional PEP 668 virtual-environment workflow for narrowly supported pip invocations. |
 | Cache and privacy | Reuses eligible private, expiring research evidence; respects offline mode and revocation. |
 | Installation doctor | Reports the active executable, Debian package and distinct PATH matches; never removes duplicate installations. |
@@ -97,6 +97,21 @@ This example assumes the NVIDIA utility is installed. If it is absent, TermSense
 
 For documented tools, `termsense fix --search -- NVIDIA SMI` requests public evidence under your current research policy. For an unknown split name, pass only two or three public alphabetic name parts. TermSense asks for approval of the exact query in the foreground, even with automatic research enabled. Approved queries and results use the private research cache. Two distinct matching reports are required for a tentative spelling. Never enter private identifiers into a public search.
 
+### Search for a solution
+
+```bash
+termsense search --approve python venv
+termsense search --json --approve NVIDIA SMI
+termsense research-policy web
+termsense run -- python3 -c 'import termsense_missing_example'
+```
+
+The first two commands send the public words you enter to [Mwmbl](https://developer.mwmbl.org/), GitHub Issues and Stack Exchange, and check relevant documentation. Omit `--approve` to preview the request. Never put a private path, credential or internal identifier in a public query.
+
+The third command enables the keyless web index for eligible failures. The final command deliberately triggers an import error. Check the interpreter, follow the conditional remedy if it applies, and verify the outcome. No suggested command runs automatically.
+
+A result link is a lead. A conditional solution requires a supported topic and matching visible text on its documentation page. An unavailable provider, an empty result set and a cached response have different meanings. Use `termsense search --json --approve python venv` to inspect each provider's status. Use `termsense research-policy revoke` to turn off network research for these paths.
+
 ## How it works
 
 ![Diagnostic flow: native failure, local evidence, eligible authorized research, manual guidance or abstention](assets/termsense-diagnostic-flow.svg)
@@ -133,7 +148,7 @@ termsense --version
 termsense doctor
 ```
 
-Open a new interactive terminal after installing. Bash with the distribution startup files and Fish activate automatically. This branch builds Debian revision `0.2.0~rc.1-14`. The CLI version remains `0.2.0-rc.1`. Reopen the terminal after upgrading. If `termsense doctor` reports a different executable earlier on PATH, inspect and back up the old installation before removing it from PATH. The doctor never deletes a file.
+Open a new interactive terminal after installing. Bash with the distribution startup files and Fish activate automatically. This branch builds Debian revision `0.2.0~rc.1-15`. The CLI version remains `0.2.0-rc.1`. Reopen the terminal after upgrading. If `termsense doctor` reports a different executable earlier on PATH, inspect and back up the old installation before removing it from PATH. The doctor never deletes a file.
 
 For a portable install, extract `termsense_0.2.0-rc.1_linux_amd64.tar.gz` and run `./termsense-0.2.0-rc.1-linux-amd64/termsense --version`. You can place the executable on your PATH with `install -Dm755 termsense-0.2.0-rc.1-linux-amd64/termsense "$HOME/.local/bin/termsense"`. Keep the extracted `shell/` adapters where you can source them. From a source checkout, `bash scripts/install.sh` installs under `~/.local` by default. Avoid unintentionally shadowing a Debian installation.
 
@@ -205,7 +220,7 @@ A fresh install enables local diagnosis and public-source research automatically
 
 For command-not-found errors, TermSense checks installed executables for nearby spellings and uses recognized arguments to confirm a correction. A sufficiently supported correction is shown without a web lookup. TermSense also checks supported command syntax failures, such as `git stats` and `python3 --versoin`, against the original arguments and native error. It suggests one compatible correction and leaves execution to you. For a recognized missing tool the automatic query includes its documented name. Other unresolved names use a fixed error category after the native shell suggestions. The router searches public GitHub Issues alongside the more relevant of Stack Overflow and Ask Ubuntu. If that Stack Exchange site has no usable finding, the other site can be tried within the same two-second transport deadline. TermSense also checks a fixed official-documentation catalog, displays search progress and merges compatible evidence with the local explanation. Accepted Stack Exchange answers are checked against the local symptom. A second fixed query may be attempted if the first search returns no usable finding.
 
-Existing exact-query, session and persistent single-provider settings retain their scope, and earlier offline decisions stay offline. Settings from older unsupported scopes stay inactive. To explicitly enable extended automatic routing, run `termsense research-policy auto`. Extended mode also uses Brave Search if `TERMSENSE_BRAVE_API_KEY` is configured. Run `termsense research-policy revoke` to turn research off, or set `TERMSENSE_RESEARCH_OFFLINE=1` for a command or shell.
+Existing exact-query, session and persistent single-provider settings retain their scope, and earlier offline decisions stay offline. Settings from older unsupported scopes stay inactive. To explicitly enable extended automatic routing, run `termsense research-policy auto`. To include Mwmbl without an API key, use `termsense research-policy web`. Both extended modes use Brave Search if `TERMSENSE_BRAVE_API_KEY` is configured. Run `termsense research-policy revoke` to turn research off, or set `TERMSENSE_RESEARCH_OFFLINE=1` for a command or shell.
 
 Automatic queries use code-owned public phrases or bounded, corroborated public product names, major/minor versions and allowlisted error codes. Captured text, file and repository paths, module names, command arguments, and credentials stay local, except the optional Brave API key used solely to authenticate to Brave. Retrieved links or manual checks appear only when they pass relevance and compatibility checks. A related report can provide a lead while the local diagnosis abstains. Online findings do not by themselves establish a local root cause, and never execute a repair. Downloaded pages are treated as untrusted evidence.
 

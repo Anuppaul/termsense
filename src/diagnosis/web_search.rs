@@ -222,7 +222,9 @@ pub(super) fn discover(
             Some("storage.allocation_failed") => Some("no space left on device"),
             Some("docker.daemon_unavailable") => Some("docker daemon"),
             Some("network.dns_resolution") => Some("could not resolve host"),
-            Some("shell.command_not_found") => super::command_lookup::public_tool(query).map(|tool| tool.name),
+            Some("shell.command_not_found") => {
+                super::command_lookup::public_tool(query).map(|tool| tool.name)
+            }
             _ => None,
         };
         if let Some(retry) = shorter.filter(|short| *short != query) {
@@ -320,7 +322,8 @@ pub fn search(query: &str, approve: bool, json: bool) -> Result<(), String> {
     let (reports, solution, spelling) = std::thread::scope(|s| {
         let spelling = s.spawn(|| {
             let tool = tool?;
-            let doc = web_discovery::official(Some("shell.command_not_found"), tool.query, deadline)?;
+            let doc =
+                web_discovery::official(Some("shell.command_not_found"), tool.query, deadline)?;
             Some((tool.name, doc.doc.url, doc.doc.guidance))
         });
         let docs = s.spawn(|| {
@@ -345,9 +348,14 @@ pub fn search(query: &str, approve: bool, json: bool) -> Result<(), String> {
                 ..Results::default()
             }),
         );
-        (all, docs.join().ok().flatten(), spelling.join().ok().flatten())
+        (
+            all,
+            docs.join().ok().flatten(),
+            spelling.join().ok().flatten(),
+        )
     });
-    let found = solution.is_some() || spelling.is_some() || reports.iter().any(|r| !r.results.is_empty());
+    let found =
+        solution.is_some() || spelling.is_some() || reports.iter().any(|r| !r.results.is_empty());
     if json {
         println!(
             "{}",
@@ -360,7 +368,10 @@ pub fn search(query: &str, approve: bool, json: bool) -> Result<(), String> {
             println!("Documented command: {name}\nManual check: command -v -- {name}\n{guidance}\nSource: {source}");
         }
         if let Some((plan, source)) = solution {
-            println!("Manual check: {}\nConditional solution: {}\nVerify: {}\nSource: {}", plan.check, plan.action, plan.verify, source);
+            println!(
+                "Manual check: {}\nConditional solution: {}\nVerify: {}\nSource: {}",
+                plan.check, plan.action, plan.verify, source
+            );
         }
         for report in reports {
             println!("{} ({})", report.provider, report.status);
@@ -387,7 +398,12 @@ mod tests {
 
     #[test]
     fn spelling_requires_a_supported_public_topic() {
-        assert_eq!(super::super::command_lookup::search_topic("NVIDIA SMI").unwrap().name, "nvidia-smi");
+        assert_eq!(
+            super::super::command_lookup::search_topic("NVIDIA SMI")
+                .unwrap()
+                .name,
+            "nvidia-smi"
+        );
         assert!(super::super::command_lookup::search_topic("nvidia-smi --token").is_none());
     }
 

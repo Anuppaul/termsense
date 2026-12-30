@@ -164,3 +164,21 @@ Debian revision `0.2.0~rc.1-14` adds `termsense fix [--json | --search] -- NAME 
 - The built-in documentation catalog covers nvidia-smi, systemctl, journalctl, kubectl and lspci even when absent. Generic PATH matching works for other installed programs. Only recognized arguments can appear in a suggested invocation. Review any omitted arguments separately.
 - The automatic shell hook requires a native lookup failure. The explicit run path checks for a missing bare executable. A file with a missing interpreter is a distinct error. Saved diagnostic input requires exit 127 and an exact supported single-line missing-command message.
 - Only manual `fix --search` accepts an uncatalogued public query. Use two or three ASCII alphabetic words of 2–16 letters each, with no flags or paths. An interactive prompt previews the hyphenated form and the selected provider. The default is Ask Ubuntu. Offline mode, revocation, cancellation and a declined prompt block this lookup. A single spelling must occur in both title and content on at least two distinct provider records. Different links to one question count once. This is a lead for local verification. It does not establish installation, package identity or trust.
+
+## Keyless web search and conditional solutions
+
+Revision 15 adds `termsense search [--json] --approve PUBLIC WORDS`. The manual route accepts at most 160 bytes, 20 words and 36 bytes per word. Only public search terms belong here. The input filter blocks common option, path and shell syntax. It cannot recognize every secret. None of the contacts below receives captured stderr.
+
+| Setting | Public contacts added for eligible automatic failures |
+| --- | --- |
+| Fresh defaults | GitHub Issues, Stack Exchange, matching documentation |
+| `research-policy auto` | Configured Brave Search in addition to the defaults |
+| `research-policy web` | Mwmbl in addition to the auto mode providers |
+| Single-provider or session grant | Only the selected provider. Multi-provider manual search is blocked |
+| Revoked or offline | No automatic lookup or manual multi-provider search |
+
+The explicitly approved manual query goes to Mwmbl, GitHub Issues, Stack Overflow and Ask Ubuntu under a shared six-second transport deadline. The keyless index is independent of the Brave key. Automatic lookups have a two-second transport budget. Only code-owned terms may be shortened for automatic retries. Exact manual queries are never rewritten. A private cache stores eligible URLs or normalized public evidence, exact approved queries and retry metadata. Cached evidence expires after 24 hours. Revocation blocks retrieval but does not erase previous cache files.
+
+The index ranks title and content coverage, prefers known documentation domains and deduplicates HTTPS links. Arbitrary search result pages need an independent exact-origin grant. Raw snippets cannot supply a command. Linked accepted answers may contribute a restricted read-only manual check. Topic-specific checks, conditional remedies and outcome verification are maintained in Rust and require matching reference content. Covered topics include Python imports, unavailable APT packages, Docker endpoints, capacity, paths, permissions, read-only mounts, DNS, refused connections, port conflicts, missing systemd units and Node module resolution. A matching document does not prove the condition on the local host.
+
+Run the hosted smoke suite locally after a release build with `TERMSENSE_LIVE_TESTS=1 python3 -m unittest discover -s benchmarks/diagnosis -p test_live_research.py -v`. These tests send fixed public phrases with fresh temporary profiles. They do not access user history. Network availability and provider quotas can change. Inspect skipped tests separately.

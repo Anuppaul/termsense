@@ -522,7 +522,11 @@ fn run_query_with_context(
                 if let Some(check) = lead.check {
                     terminal_capture::human_line("  Source-backed manual check:", check, width);
                 }
-                let kind = if lead.content_verified { "Compatible webpage" } else { "Unverified web lead" };
+                let kind = if lead.content_verified {
+                    "Compatible webpage"
+                } else {
+                    "Unverified web lead"
+                };
                 terminal_capture::line(&format!("  {kind}: {}", lead.url));
             }
         }
@@ -640,7 +644,9 @@ fn run_query_with_context(
     } else if official.is_some() && super::command_lookup::public_tool(query).is_some() {
         terminal_capture::line("  Web research: spelling supported by official documentation.");
     } else if official.is_some() && issue.and_then(super::resolution::for_issue).is_some() {
-        terminal_capture::line("  Web research: relevant documentation found. Confirm the local condition first.");
+        terminal_capture::line(
+            "  Web research: relevant documentation found. Confirm the local condition first.",
+        );
     } else if official.is_none() && general.is_empty() {
         terminal_capture::line(
             "  Web research: no verified solution found; follow the local diagnostic steps above.",

@@ -619,9 +619,12 @@ fn render(
         return;
     };
     let text = visible.as_ref();
-    if (syntax || (executable == std::ffi::OsStr::new(program)
-        && arguments.len() == 1
-        && arguments[0].to_str().is_some_and(|arg| arg.starts_with("--"))))
+    if (syntax
+        || (executable == std::ffi::OsStr::new(program)
+            && arguments.len() == 1
+            && arguments[0]
+                .to_str()
+                .is_some_and(|arg| arg.starts_with("--"))))
         && render_syntax_failure(program, arguments, status, text)
     {
         return;
