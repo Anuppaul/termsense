@@ -340,7 +340,7 @@ fn official_evidence(knowledge: &CommandKnowledge, root: &PublicPageUrl) -> Offi
     let timeout = std::env::var("TERMSENSE_WEBPAGE_TIMEOUT_MS")
         .ok()
         .and_then(|value| value.parse::<u64>().ok())
-        .filter(|value| (250..=5_000).contains(value))
+        .filter(|value| (250..=10_000).contains(value))
         .map_or(Duration::from_secs(5), Duration::from_millis);
     let deadline = Instant::now() + timeout;
     let mut budget = PageBudget::new(deadline, PAGE_LIMIT);
@@ -380,10 +380,7 @@ fn official_evidence(knowledge: &CommandKnowledge, root: &PublicPageUrl) -> Offi
         if final_url.host() == "manpages.ubuntu.com" {
             // The Ubuntu URL is command-specific, not package-specific. Reject
             // an alternative implementation's manual (e.g. GNU versus uutils).
-            let provider = page
-                .text
-                .split_once("Provided by:")
-                .and_then(|(_, rest)| rest.split_whitespace().next());
+            let provider = page.ubuntu_package.as_deref();
             let package = knowledge
                 .package
                 .as_deref()

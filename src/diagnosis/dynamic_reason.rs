@@ -1453,6 +1453,8 @@ struct OptionDefinition {
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 pub(super) struct ExtractedPage {
     pub(super) title: String,
+    #[serde(default)]
+    pub(super) ubuntu_package: Option<String>,
     pub(super) text: String,
     pub(super) sections: Vec<ExtractedSection>,
     pub(super) code_blocks: Vec<String>,
@@ -1722,6 +1724,39 @@ fn extract_preformatted_manual(block: &str, page: &mut ExtractedPage) -> bool {
     true
 }
 
+// Ubuntu's published manpage title metadata is outside its manual body.
+// Read the provider from the visible, structured page-title list, not prose
+// inside the manual. See canonical/ubuntu-manpages-operator manpage.html.
+fn ubuntu_package(document: &Html) -> Option<String> {
+    let selector = "#main-content ul.p-inline-list--middot li.p-inline-list__item";
+    let selector = Selector::parse(selector).expect("static selector");
+    let mut providers = BTreeSet::new();
+    for element in document.select(&selector).take(MAX_NODES) {
+        if !visible_within(element, document.root_element()) {
+            continue;
+        }
+        let label = normalize(&content(element, 512));
+        if let Some(rest) = label.strip_prefix("Provided by:") {
+            let name = rest.split_whitespace().next()?;
+            let package_byte = |b: u8| {
+                b.is_ascii_lowercase() || b.is_ascii_digit() || b"+.-".contains(&b)
+            };
+            if name.len() > 64
+                || !name.as_bytes()[0].is_ascii_alphanumeric()
+                || !name.bytes().all(package_byte)
+            {
+                return None;
+            }
+            providers.insert(name.to_owned());
+        }
+    }
+    if providers.len() == 1 {
+        providers.into_iter().next()
+    } else {
+        None
+    }
+}
+
 pub(super) fn extract_html(html: &str) -> ExtractedPage {
     let mut page = ExtractedPage::default();
     if html.len() > MAX_HTML_BYTES {
@@ -1731,6 +1766,9 @@ pub(super) fn extract_html(html: &str) -> ExtractedPage {
     let select = |value| Selector::parse(value).expect("static HTML selector");
     if let Some(title) = document.select(&select("title")).next() {
         page.title = normalize(&content(title, 512));
+    }
+    if page.title.starts_with("Ubuntu Manpage:") {
+        page.ubuntu_package = ubuntu_package(&document);
     }
     let root = ["main", "[role=main]", "article", "body"]
         .iter()
@@ -2415,5 +2453,28 @@ mod tests {
         assert_eq!(report.category, ErrorCategory::Unknown);
         assert_eq!(report.resource.as_deref(), Some("project.data"));
         assert!(report.hypothesis.is_none());
+    }
+}
+
+#[cfg(test)]
+mod ubuntu_metadata_tests {
+    use super::*;
+
+    #[test]
+    fn reads_title_metadata_outside_manual_body_and_rejects_conflicting_providers() {
+        let head = "<title>Ubuntu Manpage: sample - manual</title>";
+        let title = "<div id='main-content'><ul class='p-inline-list--middot'><li class='p-inline-list__item'>Provided by: <a>sample-utils</a> (Version: 1.2)</li></ul></div>";
+        let manual = "<main><p>Provided by: wrong-package</p><dl><dt>--check</dt><dd>Check the input.</dd></dl></main>";
+        let page = extract_html(&format!("{head}{title}{manual}"));
+        assert_eq!(page.ubuntu_package.as_deref(), Some("sample-utils"));
+        assert_eq!(page.definitions.len(), 1);
+        let second = title.replace("sample-utils", "other-utils");
+        let conflicting = extract_html(&format!("{head}{title}{second}{manual}"));
+        assert!(conflicting.ubuntu_package.is_none());
+        let absent = extract_html(&format!("{head}{manual}"));
+        assert!(absent.ubuntu_package.is_none());
+        let hidden = title.replace("<div ", "<div hidden ");
+        let hidden = extract_html(&format!("{head}{hidden}{manual}"));
+        assert!(hidden.ubuntu_package.is_none());
     }
 }
