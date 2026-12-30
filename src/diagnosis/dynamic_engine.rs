@@ -473,18 +473,41 @@ fn installed_environment() -> Option<String> {
     )
 }
 
-fn authorized_root(knowledge: &CommandKnowledge) -> Result<PublicPageUrl, String> {
-    let root = knowledge
-        .official_root
-        .as_deref()
-        .and_then(|url| PublicPageUrl::parse(url).ok())
-        .ok_or("no package-verified HTTPS documentation root was discovered")?;
-    if !PageBudget::authorized(&root) {
-        return Err(
-            "No active webpage-session grant for the verified documentation origin.".into(),
-        );
+// Derive a public distribution manual from trusted installed package metadata,
+/// never from operands, arbitrary stderr, or an executable-provided URL.
+fn debian_manual(knowledge: &CommandKnowledge) -> Option<PublicPageUrl> {
+    let system = super::system_context::local().ok()?;
+    if system.os.as_deref() != Some("debian") {
+        return None;
     }
-    Ok(root)
+    let suite = match system.os_version.as_deref()?.split('.').next()? {
+        "12" => "bookworm",
+        "13" => "trixie",
+        _ => return None,
+    };
+    let package = knowledge.package.as_deref()?.split(':').next()?;
+    let name = knowledge.executable.file_name()?.to_str()?;
+    let valid = |word: &str| !word.is_empty() && word.len() <= 64
+        && word.as_bytes()[0].is_ascii_alphanumeric()
+        && word.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"+.-_".contains(&byte));
+    if !valid(package) || !valid(name) || knowledge.version.is_none()
+        || !knowledge.documentation.iter().any(|path| {
+            path.file_name().and_then(|file| file.to_str()).is_some_and(|file|
+                file == format!("{name}.1.gz") || file == format!("{name}.1"))
+        }) {
+        return None;
+    }
+    PublicPageUrl::parse(&format!("https://manpages.debian.org/{suite}/{package}/{name}.1.en.html")).ok()
+}
+
+fn available_root(knowledge: &CommandKnowledge) -> Option<PublicPageUrl> {
+    knowledge.official_root.as_deref().and_then(|url| PublicPageUrl::parse(url).ok())
+        .filter(PageBudget::authorized)
+        .or_else(|| debian_manual(knowledge).filter(PageBudget::authorized))
+}
+
+fn authorized_root(knowledge: &CommandKnowledge) -> Result<PublicPageUrl, String> {
+    available_root(knowledge).ok_or_else(|| "No active webpage-session grant for a package-verified documentation origin.".into())
 }
 
 pub fn inspect(executable: &str, official: bool) -> Result<serde_json::Value, String> {
@@ -1239,12 +1262,7 @@ pub(super) fn render(
         && !recognized
         && terminal_research::is_foreground_terminal()
     {
-        if let Some(root) = knowledge
-            .official_root
-            .as_deref()
-            .and_then(|url| PublicPageUrl::parse(url).ok())
-            .filter(PageBudget::authorized)
-        {
+        if let Some(root) = available_root(&knowledge) {
             let research_start = Instant::now();
             if let Some(evidence) =
                 terminal_research::with_page_progress(|| official_evidence(&knowledge, &root))

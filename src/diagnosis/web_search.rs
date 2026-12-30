@@ -4,7 +4,7 @@ use super::{research, research_assessment, research_cache, research_policy, web_
 use research::Provider;
 use serde::Serialize;
 use serde_json::{json, Value};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
 
 const INDEX: &str = "mwmbl";
@@ -18,11 +18,13 @@ pub(super) struct Results {
     checks: Vec<Check>,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 struct Check {
     command: String,
     purpose: &'static str,
     source: String,
+    #[serde(skip)]
+    evidence: String,
 }
 
 fn terms(s: &str) -> BTreeSet<String> {
@@ -53,6 +55,13 @@ fn terms(s: &str) -> BTreeSet<String> {
 
 fn score(query: &str, title: &str, body: &str, url: &str) -> Option<usize> {
     if title.len() > 2000 || body.len() > 8000 || !web_discovery::safe_link(url) {
+        return None;
+    }
+    let label = format!("{title} {url}").to_ascii_lowercase();
+    if ["benchmark", " review", "/review-", "-review-", "topology", "-output/", "/gallery/", "/images/"]
+        .iter().any(|marker| label.contains(marker))
+        && !["benchmark", "review", "topology", "output"].iter().any(|word| terms(query).contains(*word))
+    {
         return None;
     }
     let keywords = terms(query);
@@ -132,9 +141,11 @@ fn rank(
         .collect();
     ranked.sort_by_key(|item| std::cmp::Reverse(item.0));
     let mut seen = BTreeSet::new();
+    let mut hosts = BTreeSet::new();
     ranked
         .into_iter()
-        .filter(|(_, url)| seen.insert(url.trim_end_matches('/')))
+        .filter(|(_, url)| seen.insert(url.trim_end_matches('/'))
+            && url.split('/').nth(2).is_some_and(|host| hosts.insert(host)))
         .take(LIMIT)
         .map(|(_, url)| url.to_string())
         .collect()
@@ -150,7 +161,7 @@ fn index(
     let mut cache = research_cache::Cache::open(&directory, INDEX)?;
     let now = research::timestamp().ok()?;
     let key = format!(
-        "{}|{query}",
+        "v2|{}|{query}",
         issue.unwrap_or(if facts.is_some() { "auto" } else { "manual" })
     );
     let mut result = Results {
@@ -271,23 +282,76 @@ fn community(provider: Provider, query: &str, deadline: Instant) -> Results {
                 && item["is_accepted"].as_bool() == Some(true)
                 && item["score"].as_i64().is_some_and(|n| n > 0)
             {
-                for check in super::solutions::extract_checks(body) {
-                    if check.command.split_whitespace().count() > 3
-                        || check.command.starts_with("apt-cache policy ")
-                        || result.checks.iter().any(|old| old.command == check.command)
-                    {
-                        continue;
+                for check in extract_page_checks(body, url) {
+                    if !result.checks.iter().any(|old| old.command == check.command) {
+                        result.checks.push(check);
                     }
-                    result.checks.push(Check {
-                        command: check.command,
-                        purpose: check.purpose,
-                        source: url.into(),
-                    });
                 }
             }
         }
     }
     result
+}
+
+/// Visible webpage content is evidence only. A matching directive must occur
+/// on a relevant page, and a second distinct source must corroborate it.
+fn page_checks(query: &str, urls: &[String], deadline: Instant) -> Vec<Check> {
+    let mut budget = super::dynamic_fetch::PageBudget::new(deadline, 3);
+    let facts = research_assessment::LocalEvidence::collect(None, None);
+    let mut checks = Vec::new();
+    for link in urls {
+        let Ok(url) = super::dynamic_fetch::PublicPageUrl::parse(link) else { continue };
+        let Ok(access) = super::dynamic_fetch::PageBudget::authorize(&url) else { continue };
+        let Ok(page) = budget.fetch(&access) else { continue };
+        let Ok(html) = std::str::from_utf8(&page.body) else { continue };
+        let doc = super::dynamic_reason::extract_html(html);
+        if !facts.compatible_web(&doc.title, &doc.text)
+            || score(query, &doc.title, &doc.text.chars().take(2000).collect::<String>(), &page.url).is_none()
+        { continue; }
+        checks.extend(extract_page_checks(&doc.text, &page.url));
+    }
+    checks
+}
+
+fn extract_page_checks(text: &str, url: &str) -> Vec<Check> {
+    let lower = text.to_ascii_lowercase();
+    if ["do not run", "don't run", "never run", "do not use", "don't use", "instead of running"]
+        .iter().any(|marker| lower.contains(marker)) {
+        return Vec::new();
+    }
+    let directives = super::solutions::evidence_clauses(text)
+        .filter(|clause| ["run ", "use ", "try ", "check with ", "verify with "]
+            .iter().any(|prefix| clause.to_ascii_lowercase().starts_with(prefix)))
+        .collect::<Vec<_>>().join("\n");
+    super::solutions::extract_checks(&directives).into_iter()
+        .filter(|check| !check.command.starts_with("apt-cache policy "))
+        .map(|check| Check { command: check.command, purpose: check.purpose, source: url.to_owned(), evidence: directives.split_whitespace().collect::<Vec<_>>().join(" ") })
+        .collect()
+}
+
+#[derive(Serialize)]
+struct Synthesis {
+    check: String,
+    purpose: &'static str,
+    sources: Vec<String>,
+}
+
+fn synthesize(checks: impl IntoIterator<Item = Check>) -> Option<Synthesis> {
+    let mut groups = BTreeMap::<String, (&'static str, BTreeMap<String, (String, String)>)>::new();
+    for item in checks {
+        let Some(host) = item.source.split('/').nth(2) else { continue };
+        if !web_discovery::safe_link(&item.source) { continue; }
+        // Stack Exchange sites are one source family.
+        let family = if matches!(host, "stackoverflow.com" | "askubuntu.com") { "stack-exchange" } else { host };
+        let group = groups.entry(item.command).or_insert((item.purpose, BTreeMap::new()));
+        if !group.1.values().any(|(_, evidence)| evidence == &item.evidence) {
+            group.1.entry(family.to_owned()).or_insert((item.source, item.evidence));
+        }
+    }
+    let mut confirmed = groups.into_iter().filter(|(_, (_, sources))| sources.len() >= 2);
+    let (check, (purpose, sources)) = confirmed.next()?;
+    if confirmed.next().is_some() { return None; }
+    Some(Synthesis { check, purpose, sources: sources.into_values().map(|(source, _)| source).take(2).collect() })
 }
 
 fn valid(query: &str) -> bool {
@@ -317,20 +381,30 @@ pub fn search(query: &str, approve: bool, json: bool) -> Result<(), String> {
         .filter(|grant| grant.is_automatic())
         .ok_or("Web search blocked by offline or single-provider policy.")?;
     let deadline = Instant::now() + Duration::from_secs(6);
+    let doc_deadline = deadline.min(Instant::now() + Duration::from_secs(2));
     let topic = super::resolution::from_query(query);
     let tool = super::command_lookup::search_topic(query);
-    let (reports, solution, spelling) = std::thread::scope(|s| {
-        let spelling = s.spawn(|| {
-            let tool = tool?;
-            let doc =
-                web_discovery::official(Some("shell.command_not_found"), tool.query, deadline)?;
-            Some((tool.name, doc.doc.url, doc.doc.guidance))
-        });
-        let docs = s.spawn(|| {
-            let plan = topic?;
-            let result = web_discovery::official(Some(plan.issue), query, deadline)?;
-            Some((plan, result.doc.url))
-        });
+    let spelling = tool.and_then(|tool| {
+        web_discovery::official(Some("shell.command_not_found"), tool.query, doc_deadline)?;
+        Some((tool.name, tool.url, tool.guidance))
+    });
+    let solution = topic.and_then(|plan| {
+        let result = web_discovery::official(Some(plan.issue), query, doc_deadline)?;
+        Some((plan, result.doc.url))
+    });
+    if spelling.is_some() || solution.is_some() {
+        if json {
+            println!("{}", json!({"providers": [], "found":true,"repair_executed":false,"stopped_early":true,
+                "spelling": spelling.map(|(name,source,guidance)| json!({"command":name,"source":source,"guidance":guidance})),
+                "solution": solution.map(|(plan,source)| json!({"source":source,"manual":plan}))}));
+        } else if let Some((name, source, guidance)) = spelling {
+            println!("Documented command: {name}\nManual check: command -v -- {name}\n{guidance}\nSource: {source}");
+        } else if let Some((plan, source)) = solution {
+            println!("Manual check: {}\nConditional solution: {}\nVerify: {}\nSource: {}",plan.check,plan.action,plan.verify,source);
+        }
+        return Ok(());
+    }
+    let reports = std::thread::scope(|s| {
         let web = s.spawn(|| index(query, None, None, deadline));
         let github = s.spawn(|| community(Provider::Github, query, deadline));
         let mut all = vec![community(Provider::StackOverflow, query, deadline)];
@@ -348,45 +422,23 @@ pub fn search(query: &str, approve: bool, json: bool) -> Result<(), String> {
                 ..Results::default()
             }),
         );
-        (
-            all,
-            docs.join().ok().flatten(),
-            spelling.join().ok().flatten(),
-        )
+        all
     });
-    let found =
-        solution.is_some() || spelling.is_some() || reports.iter().any(|r| !r.results.is_empty());
+    let links: Vec<_> = reports.iter().flat_map(|report| report.results.iter().cloned()).collect();
+    let pages = page_checks(query, &links, deadline);
+    let synthesis = synthesize(reports.iter().flat_map(|report| report.checks.iter().cloned()).chain(pages));
+    let found = !links.is_empty();
     if json {
-        println!(
-            "{}",
-            json!({"providers": reports, "found": found, "repair_executed":false,
-                "spelling": spelling.map(|(name,source,guidance)| json!({"command":name, "source":source,"guidance":guidance})),
-                "solution": solution.map(|(plan,source)| json!({"source":source, "manual":plan}))})
-        );
+        println!("{}",json!({"providers": reports, "found":found, "repair_executed":false,
+            "stopped_early":false,"spelling":null,"solution":null,"corroborated_check":synthesis}));
+    } else if let Some(check) = synthesis {
+        println!("Corroborated manual check: {}\n{}\nVerify: compare the result with the original failure.",check.check,check.purpose);
+        for source in check.sources { println!("Source: {source}"); }
     } else {
-        if let Some((name, source, guidance)) = spelling {
-            println!("Documented command: {name}\nManual check: command -v -- {name}\n{guidance}\nSource: {source}");
-        }
-        if let Some((plan, source)) = solution {
-            println!(
-                "Manual check: {}\nConditional solution: {}\nVerify: {}\nSource: {}",
-                plan.check, plan.action, plan.verify, source
-            );
-        }
-        for report in reports {
-            println!("{} ({})", report.provider, report.status);
-            for url in report.results {
-                println!("  Lead: {url}");
-            }
-            for check in report.checks {
-                println!(
-                    "  Manual check: {}\n  {}\n  Source: {}",
-                    check.command, check.purpose, check.source
-                );
-            }
-        }
-        if !found {
-            println!("No matching public evidence found.");
+        println!("No verified solution yet. Inspect the local error before changing anything.");
+        let mut seen = BTreeSet::new();
+        for link in links.iter().filter(|url| url.split('/').nth(2).is_some_and(|host| seen.insert(host))).take(2) {
+            println!("Relevant lead (unverified): {link}");
         }
     }
     Ok(())
@@ -395,6 +447,17 @@ pub fn search(query: &str, approve: bool, json: bool) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn synthesis_requires_two_distinct_directives_and_abstains_on_conflicts() {
+        let one = extract_page_checks("Run df -h to inspect disk space.", "https://a.example.org/a");
+        let duplicate = extract_page_checks("Run df -h to inspect disk space.", "https://b.example.org/b");
+        assert!(synthesize(one.clone().into_iter().chain(duplicate)).is_none());
+        let two = extract_page_checks("Use df -h to view available filesystem space.", "https://c.example.org/c");
+        assert_eq!(synthesize(one.into_iter().chain(two)).unwrap().check, "df -h");
+        assert!(extract_page_checks("Do not run df -h. Run df -h.", "https://a.example.org/a").is_empty());
+        assert!(extract_page_checks("df -h", "https://a.example.org/a").is_empty());
+    }
 
     #[test]
     fn spelling_requires_a_supported_public_topic() {
@@ -410,6 +473,7 @@ mod tests {
     #[test]
     fn rank_by_coverage_and_authority_without_unrelated_or_duplicate_links() {
         let data = json!({"results":[
+            {"title":"nvidia-smi command not found Linux benchmark review","content":"command not found", "url":"https://example.org/review-foo"},
             {"title":"NVIDIA driver command not found Linux","content":"command not found", "url":"https://example.org/wrong"},
             {"title":"nvidia-smi command not found Linux","content":"CUDA","url":"https://example.org/q#foo"},
             {"title":"nvidia-smi command not found Linux","content":"CUDA","url":"https://docs.nvidia.com/a"},

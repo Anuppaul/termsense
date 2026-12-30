@@ -341,6 +341,21 @@ fn run_query_with_context(
     let memory = memory::configured_path();
     let facts = research_assessment::LocalEvidence::collect(issue, memory.as_deref());
     let mut progress = Progress::start(width);
+    // For a documented command spelling, a matching official page is enough.
+    // Do not start unrelated provider requests once the spelling is verified.
+    if grant.is_automatic() && repair_scope.is_none() && super::command_lookup::public_tool(query).is_some() {
+        if let Some(result) = super::web_discovery::official(issue, query, deadline) {
+            drop(progress);
+            if !INTERRUPTED.load(Ordering::Relaxed) {
+                terminal_capture::line(&format!("  Official documentation: {}", result.doc.url));
+                if let Some(tool) = super::command_lookup::public_tool(query) {
+                    terminal_capture::line(&format!("  Documented executable: {}", tool.name));
+                }
+                terminal_capture::line("  Web research: spelling supported by official documentation.");
+            }
+            return super::repair_web::Assessment::default();
+        }
+    }
     let (results, official, general) = std::thread::scope(|scope| {
         // The final worker dropping its sender wakes the renderer immediately,
         // including when every provider returns from cache before the first frame.
@@ -518,7 +533,7 @@ fn run_query_with_context(
             );
         }
         if assessment.conflicting_sources.is_empty() {
-            for lead in &general {
+            for lead in general.iter().filter(|lead| lead.content_verified || official.is_none()).take(2) {
                 if let Some(check) = lead.check {
                     terminal_capture::human_line("  Source-backed manual check:", check, width);
                 }
@@ -614,7 +629,7 @@ fn run_query_with_context(
             }
         }
     }
-    for lead in &general {
+    for lead in general.iter().filter(|lead| lead.content_verified || official.is_none()).take(2) {
         if let Some(check) = lead.check {
             terminal_capture::human_line("  Source-backed manual check:", check, width);
         }
