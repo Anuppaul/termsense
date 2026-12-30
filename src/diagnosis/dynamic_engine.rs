@@ -487,27 +487,44 @@ fn debian_manual(knowledge: &CommandKnowledge) -> Option<PublicPageUrl> {
     };
     let package = knowledge.package.as_deref()?.split(':').next()?;
     let name = knowledge.executable.file_name()?.to_str()?;
-    let valid = |word: &str| !word.is_empty() && word.len() <= 64
-        && word.as_bytes()[0].is_ascii_alphanumeric()
-        && word.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"+.-_".contains(&byte));
-    if !valid(package) || !valid(name) || knowledge.version.is_none()
+    let valid = |word: &str| {
+        !word.is_empty()
+            && word.len() <= 64
+            && word.as_bytes()[0].is_ascii_alphanumeric()
+            && word
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"+.-_".contains(&byte))
+    };
+    if !valid(package)
+        || !valid(name)
+        || knowledge.version.is_none()
         || !knowledge.documentation.iter().any(|path| {
-            path.file_name().and_then(|file| file.to_str()).is_some_and(|file|
-                file == format!("{name}.1.gz") || file == format!("{name}.1"))
-        }) {
+            path.file_name()
+                .and_then(|file| file.to_str())
+                .is_some_and(|file| file == format!("{name}.1.gz") || file == format!("{name}.1"))
+        })
+    {
         return None;
     }
-    PublicPageUrl::parse(&format!("https://manpages.debian.org/{suite}/{package}/{name}.1.en.html")).ok()
+    PublicPageUrl::parse(&format!(
+        "https://manpages.debian.org/{suite}/{package}/{name}.1.en.html"
+    ))
+    .ok()
 }
 
 fn available_root(knowledge: &CommandKnowledge) -> Option<PublicPageUrl> {
-    knowledge.official_root.as_deref().and_then(|url| PublicPageUrl::parse(url).ok())
+    knowledge
+        .official_root
+        .as_deref()
+        .and_then(|url| PublicPageUrl::parse(url).ok())
         .filter(PageBudget::authorized)
         .or_else(|| debian_manual(knowledge).filter(PageBudget::authorized))
 }
 
 fn authorized_root(knowledge: &CommandKnowledge) -> Result<PublicPageUrl, String> {
-    available_root(knowledge).ok_or_else(|| "No active webpage-session grant for a package-verified documentation origin.".into())
+    available_root(knowledge).ok_or_else(|| {
+        "No active webpage-session grant for a package-verified documentation origin.".into()
+    })
 }
 
 pub fn inspect(executable: &str, official: bool) -> Result<serde_json::Value, String> {

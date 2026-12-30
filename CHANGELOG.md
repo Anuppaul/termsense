@@ -2,6 +2,13 @@
 
 - Release policy: the owner approved the model-free diagnostic prerelease without detached publisher signing. CI, RustSec, license review, provenance and SHA-256 verification remain required.
 
+## Debian 0.2.0~rc.1-16
+
+- Stop reviewed search on matching official spelling or conditional resolution documentation; suppress unrelated provider links, and rank general results by topic coverage and source relevance.
+- Retrieve bounded, visible public page content only with an existing exact-origin authorization. Offer corroborated allowlisted manual checks only when distinct source families support the same check; otherwise abstain.
+- Discover distribution manual URLs from verified installed Debian 12/13 package and manual metadata. Preserve local parser validation, version compatibility, privacy and all original exit statuses.
+- Add real Linux native-option failures and independent corrected-command runs to the live CI checks.
+
 ## Debian 0.2.0~rc.1-15 — candidate
 
 - Add reviewed multi-provider search and an opt-in keyless Mwmbl index for failed commands. Retain single-provider restrictions, offline operation and revocation.

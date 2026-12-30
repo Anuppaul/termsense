@@ -58,9 +58,21 @@ fn score(query: &str, title: &str, body: &str, url: &str) -> Option<usize> {
         return None;
     }
     let label = format!("{title} {url}").to_ascii_lowercase();
-    if ["benchmark", " review", "/review-", "-review-", "topology", "-output/", "/gallery/", "/images/"]
-        .iter().any(|marker| label.contains(marker))
-        && !["benchmark", "review", "topology", "output"].iter().any(|word| terms(query).contains(*word))
+    if [
+        "benchmark",
+        " review",
+        "/review-",
+        "-review-",
+        "topology",
+        "-output/",
+        "/gallery/",
+        "/images/",
+    ]
+    .iter()
+    .any(|marker| label.contains(marker))
+        && !["benchmark", "review", "topology", "output"]
+            .iter()
+            .any(|word| terms(query).contains(*word))
     {
         return None;
     }
@@ -144,8 +156,10 @@ fn rank(
     let mut hosts = BTreeSet::new();
     ranked
         .into_iter()
-        .filter(|(_, url)| seen.insert(url.trim_end_matches('/'))
-            && url.split('/').nth(2).is_some_and(|host| hosts.insert(host)))
+        .filter(|(_, url)| {
+            seen.insert(url.trim_end_matches('/'))
+                && url.split('/').nth(2).is_some_and(|host| hosts.insert(host))
+        })
         .take(LIMIT)
         .map(|(_, url)| url.to_string())
         .collect()
@@ -262,6 +276,7 @@ fn community(provider: Provider, query: &str, deadline: Instant) -> Results {
         return result;
     };
     result.status = if report.cached { "cache" } else { "live" };
+    let facts = research_assessment::LocalEvidence::collect(None, None);
     if let Some(items) = report.report["results"].as_array() {
         for item in items.iter().take(LIMIT) {
             let (Some(url), Some(title), Some(body), Some(kind)) = (
@@ -274,6 +289,7 @@ fn community(provider: Provider, query: &str, deadline: Instant) -> Results {
             };
             if !research_assessment::canonical_source(provider, url, kind)
                 || score(query, title, body, url).is_none()
+                || !facts.compatible_web(title, body)
             {
                 continue;
             }
@@ -300,14 +316,24 @@ fn page_checks(query: &str, urls: &[String], deadline: Instant) -> Vec<Check> {
     let facts = research_assessment::LocalEvidence::collect(None, None);
     let mut checks = Vec::new();
     for link in urls {
-        let Ok(url) = super::dynamic_fetch::PublicPageUrl::parse(link) else { continue };
-        let Ok(access) = super::dynamic_fetch::PageBudget::authorize(&url) else { continue };
-        let Ok(page) = budget.fetch(&access) else { continue };
-        let Ok(html) = std::str::from_utf8(&page.body) else { continue };
+        let Ok(url) = super::dynamic_fetch::PublicPageUrl::parse(link) else {
+            continue;
+        };
+        let Ok(access) = super::dynamic_fetch::PageBudget::authorize(&url) else {
+            continue;
+        };
+        let Ok(page) = budget.fetch(&access) else {
+            continue;
+        };
+        let Ok(html) = std::str::from_utf8(&page.body) else {
+            continue;
+        };
         let doc = super::dynamic_reason::extract_html(html);
         if !facts.compatible_web(&doc.title, &doc.text)
-            || score(query, &doc.title, &doc.text.chars().take(2000).collect::<String>(), &page.url).is_none()
-        { continue; }
+            || score(query, &doc.title, &doc.text, &page.url).is_none()
+        {
+            continue;
+        }
         checks.extend(extract_page_checks(&doc.text, &page.url));
     }
     checks
@@ -315,17 +341,36 @@ fn page_checks(query: &str, urls: &[String], deadline: Instant) -> Vec<Check> {
 
 fn extract_page_checks(text: &str, url: &str) -> Vec<Check> {
     let lower = text.to_ascii_lowercase();
-    if ["do not run", "don't run", "never run", "do not use", "don't use", "instead of running"]
-        .iter().any(|marker| lower.contains(marker)) {
+    if [
+        "do not run",
+        "don't run",
+        "never run",
+        "do not use",
+        "don't use",
+        "instead of running",
+    ]
+    .iter()
+    .any(|marker| lower.contains(marker))
+    {
         return Vec::new();
     }
     let directives = super::solutions::evidence_clauses(text)
-        .filter(|clause| ["run ", "use ", "try ", "check with ", "verify with "]
-            .iter().any(|prefix| clause.to_ascii_lowercase().starts_with(prefix)))
-        .collect::<Vec<_>>().join("\n");
-    super::solutions::extract_checks(&directives).into_iter()
+        .filter(|clause| {
+            ["run ", "use ", "try ", "check with ", "verify with "]
+                .iter()
+                .any(|prefix| clause.to_ascii_lowercase().starts_with(prefix))
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    super::solutions::extract_checks(&directives)
+        .into_iter()
         .filter(|check| !check.command.starts_with("apt-cache policy "))
-        .map(|check| Check { command: check.command, purpose: check.purpose, source: url.to_owned(), evidence: directives.split_whitespace().collect::<Vec<_>>().join(" ") })
+        .map(|check| Check {
+            command: check.command,
+            purpose: check.purpose,
+            source: url.to_owned(),
+            evidence: directives.split_whitespace().collect::<Vec<_>>().join(" "),
+        })
         .collect()
 }
 
@@ -339,19 +384,48 @@ struct Synthesis {
 fn synthesize(checks: impl IntoIterator<Item = Check>) -> Option<Synthesis> {
     let mut groups = BTreeMap::<String, (&'static str, BTreeMap<String, (String, String)>)>::new();
     for item in checks {
-        let Some(host) = item.source.split('/').nth(2) else { continue };
-        if !web_discovery::safe_link(&item.source) { continue; }
+        let Some(host) = item.source.split('/').nth(2) else {
+            continue;
+        };
+        if !web_discovery::safe_link(&item.source) {
+            continue;
+        }
         // Stack Exchange sites are one source family.
-        let family = if matches!(host, "stackoverflow.com" | "askubuntu.com") { "stack-exchange" } else { host };
-        let group = groups.entry(item.command).or_insert((item.purpose, BTreeMap::new()));
-        if !group.1.values().any(|(_, evidence)| evidence == &item.evidence) {
-            group.1.entry(family.to_owned()).or_insert((item.source, item.evidence));
+        let family = if matches!(host, "stackoverflow.com" | "askubuntu.com") {
+            "stack-exchange"
+        } else {
+            host
+        };
+        let group = groups
+            .entry(item.command)
+            .or_insert((item.purpose, BTreeMap::new()));
+        if !group
+            .1
+            .values()
+            .any(|(_, evidence)| evidence == &item.evidence)
+        {
+            group
+                .1
+                .entry(family.to_owned())
+                .or_insert((item.source, item.evidence));
         }
     }
-    let mut confirmed = groups.into_iter().filter(|(_, (_, sources))| sources.len() >= 2);
+    let mut confirmed = groups
+        .into_iter()
+        .filter(|(_, (_, sources))| sources.len() >= 2);
     let (check, (purpose, sources)) = confirmed.next()?;
-    if confirmed.next().is_some() { return None; }
-    Some(Synthesis { check, purpose, sources: sources.into_values().map(|(source, _)| source).take(2).collect() })
+    if confirmed.next().is_some() {
+        return None;
+    }
+    Some(Synthesis {
+        check,
+        purpose,
+        sources: sources
+            .into_values()
+            .map(|(source, _)| source)
+            .take(2)
+            .collect(),
+    })
 }
 
 fn valid(query: &str) -> bool {
@@ -394,13 +468,19 @@ pub fn search(query: &str, approve: bool, json: bool) -> Result<(), String> {
     });
     if spelling.is_some() || solution.is_some() {
         if json {
-            println!("{}", json!({"providers": [], "found":true,"repair_executed":false,"stopped_early":true,
+            println!(
+                "{}",
+                json!({"providers": [], "found":true,"repair_executed":false,"stopped_early":true,"corroborated_check":null,
                 "spelling": spelling.map(|(name,source,guidance)| json!({"command":name,"source":source,"guidance":guidance})),
-                "solution": solution.map(|(plan,source)| json!({"source":source,"manual":plan}))}));
+                "solution": solution.map(|(plan,source)| json!({"source":source,"manual":plan}))})
+            );
         } else if let Some((name, source, guidance)) = spelling {
             println!("Documented command: {name}\nManual check: command -v -- {name}\n{guidance}\nSource: {source}");
         } else if let Some((plan, source)) = solution {
-            println!("Manual check: {}\nConditional solution: {}\nVerify: {}\nSource: {}",plan.check,plan.action,plan.verify,source);
+            println!(
+                "Manual check: {}\nConditional solution: {}\nVerify: {}\nSource: {}",
+                plan.check, plan.action, plan.verify, source
+            );
         }
         return Ok(());
     }
@@ -424,20 +504,37 @@ pub fn search(query: &str, approve: bool, json: bool) -> Result<(), String> {
         );
         all
     });
-    let links: Vec<_> = reports.iter().flat_map(|report| report.results.iter().cloned()).collect();
+    let links: Vec<_> = reports
+        .iter()
+        .flat_map(|report| report.results.iter().cloned())
+        .collect();
     let pages = page_checks(query, &links, deadline);
-    let synthesis = synthesize(reports.iter().flat_map(|report| report.checks.iter().cloned()).chain(pages));
+    let synthesis = synthesize(
+        reports
+            .iter()
+            .flat_map(|report| report.checks.iter().cloned())
+            .chain(pages),
+    );
     let found = !links.is_empty();
     if json {
-        println!("{}",json!({"providers": reports, "found":found, "repair_executed":false,
-            "stopped_early":false,"spelling":null,"solution":null,"corroborated_check":synthesis}));
+        println!(
+            "{}",
+            json!({"providers": reports, "found":found, "repair_executed":false,
+            "stopped_early":false,"spelling":null,"solution":null,"corroborated_check":synthesis})
+        );
     } else if let Some(check) = synthesis {
         println!("Corroborated manual check: {}\n{}\nVerify: compare the result with the original failure.",check.check,check.purpose);
-        for source in check.sources { println!("Source: {source}"); }
+        for source in check.sources {
+            println!("Source: {source}");
+        }
     } else {
         println!("No verified solution yet. Inspect the local error before changing anything.");
         let mut seen = BTreeSet::new();
-        for link in links.iter().filter(|url| url.split('/').nth(2).is_some_and(|host| seen.insert(host))).take(2) {
+        for link in links
+            .iter()
+            .filter(|url| url.split('/').nth(2).is_some_and(|host| seen.insert(host)))
+            .take(2)
+        {
             println!("Relevant lead (unverified): {link}");
         }
     }
@@ -450,12 +547,27 @@ mod tests {
 
     #[test]
     fn synthesis_requires_two_distinct_directives_and_abstains_on_conflicts() {
-        let one = extract_page_checks("Run df -h to inspect disk space.", "https://a.example.org/a");
-        let duplicate = extract_page_checks("Run df -h to inspect disk space.", "https://b.example.org/b");
+        let one = extract_page_checks(
+            "Run df -h to inspect disk space.",
+            "https://a.example.org/a",
+        );
+        let duplicate = extract_page_checks(
+            "Run df -h to inspect disk space.",
+            "https://b.example.org/b",
+        );
         assert!(synthesize(one.clone().into_iter().chain(duplicate)).is_none());
-        let two = extract_page_checks("Use df -h to view available filesystem space.", "https://c.example.org/c");
-        assert_eq!(synthesize(one.into_iter().chain(two)).unwrap().check, "df -h");
-        assert!(extract_page_checks("Do not run df -h. Run df -h.", "https://a.example.org/a").is_empty());
+        let two = extract_page_checks(
+            "Use df -h to view available filesystem space.",
+            "https://c.example.org/c",
+        );
+        assert_eq!(
+            synthesize(one.into_iter().chain(two)).unwrap().check,
+            "df -h"
+        );
+        assert!(
+            extract_page_checks("Do not run df -h. Run df -h.", "https://a.example.org/a")
+                .is_empty()
+        );
         assert!(extract_page_checks("df -h", "https://a.example.org/a").is_empty());
     }
 
