@@ -637,7 +637,24 @@ fn render(
             && super::research_policy::web_enabled());
     if !advanced
         && executable.to_str().is_some_and(|executable| {
+            let parser_rejection = automatic
+                && utf8_arguments(arguments).is_some_and(|argv| {
+                    use super::dynamic_reason::ErrorCategory;
+                    let context = super::dynamic_reason::analyze(
+                        executable,
+                        &argv,
+                        text,
+                        i32::from(status),
+                        None,
+                        None,
+                    );
+                    matches!(
+                        context.category,
+                        ErrorCategory::InvalidOption | ErrorCategory::InvalidSubcommand
+                    ) && context.rejected_argument.is_some()
+                });
             let normal = observation_root.is_some()
+                || parser_rejection
                 || super::native_diagnostic::detect(program, i32::from(status), text).is_some()
                 || super::repair_web::externally_managed(executable, arguments, status, text);
             (normal || super::recovery::supported(program))

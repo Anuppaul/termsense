@@ -106,7 +106,7 @@ termsense research-policy web
 termsense run -- python3 -c 'import termsense_missing_example'
 ```
 
-The first two commands send the public words you enter to [Mwmbl](https://developer.mwmbl.org/), GitHub Issues and Stack Exchange, and check relevant documentation. Omit `--approve` to preview the request. Never put a private path, credential or internal identifier in a public query.
+The first two commands check matching official documentation first. If it establishes a supported answer, search stops; otherwise they send the public words you enter to [Mwmbl](https://developer.mwmbl.org/), GitHub Issues and Stack Exchange, and check relevant documentation. Omit `--approve` to preview the request. Never put a private path, credential or internal identifier in a public query.
 
 The third command enables the keyless web index for eligible failures. The final command deliberately triggers an import error. Check the interpreter, follow the conditional remedy if it applies, and verify the outcome. No suggested command runs automatically.
 
@@ -148,7 +148,7 @@ termsense --version
 termsense doctor
 ```
 
-Open a new interactive terminal after installing. Bash with the distribution startup files and Fish activate automatically. This branch builds Debian revision `0.2.0~rc.1-15`. The CLI version remains `0.2.0-rc.1`. Reopen the terminal after upgrading. If `termsense doctor` reports a different executable earlier on PATH, inspect and back up the old installation before removing it from PATH. The doctor never deletes a file.
+Open a new interactive terminal after installing. Bash with the distribution startup files and Fish activate automatically. This branch builds Debian revision `0.2.0~rc.1-16`. The CLI version remains `0.2.0-rc.1`. Reopen the terminal after upgrading. If `termsense doctor` reports a different executable earlier on PATH, inspect and back up the old installation before removing it from PATH. The doctor never deletes a file.
 
 For a portable install, extract `termsense_0.2.0-rc.1_linux_amd64.tar.gz` and run `./termsense-0.2.0-rc.1-linux-amd64/termsense --version`. You can place the executable on your PATH with `install -Dm755 termsense-0.2.0-rc.1-linux-amd64/termsense "$HOME/.local/bin/termsense"`. Keep the extracted `shell/` adapters where you can source them. From a source checkout, `bash scripts/install.sh` installs under `~/.local` by default. Avoid unintentionally shadowing a Debian installation.
 
@@ -212,7 +212,7 @@ The structured report includes an `investigation` graph when a deeper diagnosis 
 
 When a correction needs your input, look for `repair_reasoning.recovery.repair_input_keys`. For example, if the intended search depth is two, repeat the same saved diagnosis with `--repair-input depth=2`. Use only non-secret values. If `repair_input_requires_scope` is true, supply an authorized absolute directory with `--observe-root` for read-only metadata checks. Review any suggested command before running it. [Supported choices and examples](docs/COMPATIBILITY.md#supplying-a-missing-choice)
 
-For explicit public documentation research, export the token from `termsense research-policy webpage-session https://HOST` as `TERMSENSE_RESEARCH_WEBPAGE_SESSION`, then use `termsense command-knowledge PROGRAM --official` or `termsense dynamic-diagnose --official --status CODE -- PROGRAM ARGS` with the captured stderr on stdin. Use the verified documentation origin in the local knowledge report. The grant covers only that HTTPS origin. The usual offline switch and policy revocation also cover these requests. Official discovery defaults to a two-second budget. Set `TERMSENSE_WEBPAGE_TIMEOUT_MS` from 250 to 5000 to change that budget.
+For explicit public documentation research, export the token from `termsense research-policy webpage-session https://HOST` as `TERMSENSE_RESEARCH_WEBPAGE_SESSION`, then use `termsense command-knowledge PROGRAM --official` or `termsense dynamic-diagnose --official --status CODE -- PROGRAM ARGS` with the captured stderr on stdin. Use the verified documentation origin in the local knowledge report. For Debian 12 and 13, the package-owned section 1 manual can also be discovered through `https://manpages.debian.org` when that origin is separately authorized. General search extracts bounded visible page prose only under an existing exact-origin grant; distinct compatible source families must agree before a corroborated allowlisted check is displayed. Otherwise links remain unverified leads. The grant covers only that HTTPS origin. The usual offline switch and policy revocation also cover these requests. Official discovery defaults to a two-second budget. Set `TERMSENSE_WEBPAGE_TIMEOUT_MS` from 250 to 5000 to change that budget.
 
 ## Add live evidence to automatic diagnosis
 
