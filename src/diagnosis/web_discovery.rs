@@ -255,7 +255,7 @@ pub(super) fn official(
 
 // Only safe, ordinary HTTPS DNS URLs are rendered. No IP literals, userinfo,
 // ports, query strings, control characters, or arbitrary destinations are used.
-fn safe_link(url: &str) -> bool {
+pub(super) fn safe_link(url: &str) -> bool {
     if url.len() > 768
         || !url.is_ascii()
         || url.bytes().any(|b| b <= 32 || b >= 127)
@@ -421,6 +421,16 @@ pub(super) fn general(
         None,
         retry,
     );
+    inspect_links(query, issue, facts, deadline, results)
+}
+
+pub(super) fn inspect_links(
+    query: &str,
+    issue: Option<&str>,
+    facts: &research_assessment::LocalEvidence,
+    deadline: Instant,
+    results: Vec<String>,
+) -> Vec<GeneralLead> {
     let mut budget = super::dynamic_fetch::PageBudget::new(deadline, 1);
     let mut analyzed = false;
     results

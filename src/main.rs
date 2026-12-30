@@ -31,6 +31,17 @@ enum Command {
         #[arg(required = true, num_args = 1.., trailing_var_arg = true, allow_hyphen_values = true)]
         command: Vec<std::ffi::OsString>,
     },
+    /// Review a public search phrase. No network access without --approve.
+    Search {
+        /// Send only these public words to Mwmbl, GitHub Issues and Stack Exchange.
+        #[arg(long)]
+        approve: bool,
+        /// Print structured provider results and manual checks.
+        #[arg(long)]
+        json: bool,
+        #[arg(required = true)]
+        words: Vec<String>,
+    },
     /// Check a command name without executing it. Local by default.
     Fix {
         /// Print the offline command-name lookup as JSON.
@@ -561,6 +572,9 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                     diagnosis::terminal_capture::run(&command, observe_root)
                 };
             return Ok(ExitCode::from(status));
+        }
+        Command::Search { approve, json, words } => {
+            diagnosis::web_search::search(&words.join(" "), approve, json)?;
         }
         Command::Fix {
             json,

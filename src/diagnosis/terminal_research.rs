@@ -358,6 +358,19 @@ fn run_query_with_context(
         } else {
             None
         };
+        let index = if grant.allow_index {
+            let working = working.clone();
+            let facts = &facts;
+            std::thread::Builder::new()
+                .name("termsense-index".into())
+                .spawn_scoped(scope, move || {
+                    let _working = working;
+                    super::web_search::discover(query, issue, facts, deadline)
+                })
+                .ok()
+        } else {
+            None
+        };
         let general = if grant.allows_general_search() {
             let working = working.clone();
             let facts = &facts;
@@ -404,9 +417,16 @@ fn run_query_with_context(
             .flatten()
             .collect::<Vec<_>>();
         let official = official.and_then(|worker| worker.join().ok()).flatten();
-        let general = general
+        let mut general = general
             .and_then(|worker| worker.join().ok())
             .unwrap_or_default();
+        if let Some(leads) = index.and_then(|worker| worker.join().ok()) {
+            for lead in leads {
+                if !general.iter().any(|other| other.url == lead.url) {
+                    general.push(lead);
+                }
+            }
+        }
         (results, official, general)
     });
     drop(progress);

@@ -33,6 +33,7 @@ enum Mode {
     Persistent(Provider),
     Automatic,
     PublicAutomatic,
+    Web,
 }
 
 #[derive(PartialEq, Eq, Serialize, Deserialize)]
@@ -49,6 +50,8 @@ pub enum PolicyCommand {
     Status,
     /// Authorize automatic selection of the supported public research sites.
     Auto,
+    /// Add the keyless Mwmbl web index to automatic public research.
+    Web,
     /// Ask before sending each exact automatic query.
     Ask {
         #[arg(value_enum, default_value = "ask-ubuntu")]
@@ -114,6 +117,7 @@ impl Drop for PolicyLock {
 pub(super) struct Authorization {
     provider: Option<Provider>,
     allow_general_search: bool,
+    pub(super) allow_index: bool,
     _lock: PolicyLock,
 }
 
@@ -225,12 +229,13 @@ fn authorize_request(
     let mode = session.map_or(mode, Mode::Persistent);
     let provider = match mode {
         Mode::Offline => return None,
-        Mode::Automatic | Mode::PublicAutomatic if review => Provider::AskUbuntu,
+        Mode::Web | Mode::Automatic | Mode::PublicAutomatic if review => Provider::AskUbuntu,
         Mode::Persistent(provider) if review => provider,
-        Mode::Automatic | Mode::PublicAutomatic => {
+        Mode::Web | Mode::Automatic | Mode::PublicAutomatic => {
             return Some(Authorization {
                 provider: None,
-                allow_general_search: mode == Mode::Automatic,
+                allow_general_search: matches!(mode, Mode::Automatic | Mode::Web),
+                allow_index: mode == Mode::Web,
                 _lock: lock,
             })
         }
@@ -238,6 +243,7 @@ fn authorize_request(
             return Some(Authorization {
                 provider: Some(provider),
                 allow_general_search: false,
+                allow_index: false,
                 _lock: lock,
             })
         }
@@ -255,6 +261,7 @@ fn authorize_request(
     Some(Authorization {
         provider: Some(provider),
         allow_general_search: false,
+        allow_index: false,
         _lock: lock,
     })
 }
@@ -275,6 +282,9 @@ impl PolicyCommand {
                         (Mode::PublicAutomatic, None) => {
                             println!("Automatic public-source research is on. {PUBLIC_SOURCES}")
                         }
+                        (Mode::Web, None) => println!(
+                            "Keyless web search is on. {PUBLIC_SOURCES} Uses Mwmbl and optionally configured Brave Search."
+                        ),
                         (Mode::Automatic, None) => println!(
                             "Automatic research is authorized. {PUBLIC_SOURCES} Uses Brave Search when configured."
                         ),
@@ -290,6 +300,11 @@ impl PolicyCommand {
                 println!("{SCOPE_DESCRIPTION}");
                 println!("Public webpage retrieval requires a separate origin grant from `termsense research-policy webpage-session`.");
                 println!("Set {OFFLINE_ENV}=1 to go offline in this shell.");
+                println!("Revoke grants with `termsense research-policy revoke`.");
+            }
+            Self::Web => {
+                replace_mode(&path, Mode::Web)?;
+                println!("Keyless web search enabled. {PUBLIC_SOURCES} Also searches Mwmbl and optionally configured Brave Search.");
                 println!("Revoke grants with `termsense research-policy revoke`.");
             }
             Self::Auto => {
@@ -683,8 +698,13 @@ mod tests {
             .expect("automatic default on a clean profile");
         assert!(grant.is_automatic());
         assert!(!grant.allows_general_search());
+        assert!(!grant.allow_index);
         drop(grant);
         assert!(read_settings(path).unwrap().is_none());
+        replace_mode(path, Mode::Web).unwrap();
+        let web = authorize_in(path, None, QUERY, |_, _| false).unwrap();
+        assert!(web.allow_index);
+        drop(web);
 
         replace_mode(path, Mode::Ask(Provider::Github)).unwrap();
         assert!(authorize_in(path, None, QUERY, |provider, query| {
