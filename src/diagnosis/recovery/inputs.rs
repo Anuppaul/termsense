@@ -47,7 +47,10 @@ fn curl(args: &[String], code: i32, text: &str) -> Option<Recovery> {
     }
     let last = super::curl_diagnostic(text)?;
     match code {
-        3 if last == "curl: (3) URL rejected: Port number was not a decimal number between 0 and 65535"
+        3 if matches!(last,
+            "curl: (3) URL rejected: Port number was not a decimal number between 0 and 65535"
+            | "curl: (3) URL using bad/illegal format or missing URL")
+            && super::review::endpoint(args).is_some()
             && authority.rsplit_once(':')?.1.parse::<u16>().is_err() =>
         {
             Some(Recovery::new(
@@ -64,7 +67,11 @@ fn curl(args: &[String], code: i32, text: &str) -> Option<Recovery> {
                 (authority, if url.starts_with("https://") { 443 } else { 80 })
             };
             let prefix = format!("curl: (7) Failed to connect to {host} port {port} after ");
-            let elapsed = last.strip_prefix(&prefix)?.strip_suffix(" ms: Could not connect to server")?;
+            let message = last.strip_prefix(&prefix)?;
+            let (elapsed, cause) = message.split_once(" ms: ")?;
+            if !matches!(cause, "Could not connect to server" | "Couldn't connect to server" | "Connection refused") {
+                return None;
+            }
             elapsed.parse::<u64>().ok()?;
             Some(Recovery::new(
                 "curl.connection", NetworkFailure, "Expected listener address, namespace and port",
@@ -85,6 +92,32 @@ fn curl(args: &[String], code: i32, text: &str) -> Option<Recovery> {
     }
 }
 
+fn certificate_error(text: &str, file: &str) -> bool {
+    if text == format!("Could not find certificate from {file}") {
+        return true;
+    }
+    let Some(rest) = text.strip_prefix(&format!("Could not read certificate from {file}\n")) else {
+        return false;
+    };
+    let mut lines = rest.lines();
+    while let Some(line) = lines.next() {
+        if line == "Unable to load certificate" {
+            return lines.next().is_none();
+        }
+        let Some((id, reason)) = line.split_once(":error:") else {
+            return false;
+        };
+        if id.is_empty()
+            || !id.bytes().all(|b| b.is_ascii_hexdigit())
+            || !reason.contains(":STORE routines:")
+            || !reason.contains(":unsupported:")
+        {
+            return false;
+        }
+    }
+    false
+}
+
 fn trust_error(text: &str, file: &str) -> bool {
     let mut lines = text.lines();
     if lines.next() != Some(format!("Error loading file {file}").as_str()) {
@@ -102,7 +135,8 @@ fn trust_error(text: &str, file: &str) -> bool {
         {
             return false;
         }
-        found |= reason.contains(":no certificate found:");
+        found |= reason.contains(":no certificate found:")
+            || reason.contains(":no certificate or crl found:");
     }
     found
 }
@@ -161,7 +195,10 @@ pub(super) fn recognize(ctx: &ErrorContext, text: &str, root: Option<&Path>) -> 
             Some(plan)
         }
         ("jq", 3, [filter, ..]) if filter.starts_with('$') && simple(&filter[1..])
-            && text == format!("jq: error: {filter} is not defined at <top-level>, line 1:\n{filter}\njq: 1 compile error") =>
+            && text.lines().map(str::trim_end).eq([
+                format!("jq: error: {filter} is not defined at <top-level>, line 1:").as_str(),
+                filter.as_str(), "jq: 1 compile error"
+            ]) =>
         {
             Some(Recovery::new(
                 "jq.variable", InvalidInput, "Variable value and JSON type",
@@ -170,7 +207,8 @@ pub(super) fn recognize(ctx: &ErrorContext, text: &str, root: Option<&Path>) -> 
             ))
         }
         ("openssl", 1, [mode, flag, file, output]) if mode == "x509" && flag == "-in"
-            && output == "-noout" && operand(file) && text == format!("Could not find certificate from {file}") =>
+            && output == "-noout" && operand(file)
+            && certificate_error(text, file) =>
         {
             Some(Recovery::new(
                 "openssl.certificate", InvalidInput, "Intended public certificate and encoding",

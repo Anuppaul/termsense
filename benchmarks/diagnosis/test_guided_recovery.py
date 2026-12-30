@@ -73,7 +73,7 @@ class GuidedRecovery(unittest.TestCase):
                 before = visible_state(root)
                 chosen = {key: next(expand([value], values)) for key, value in fields.items()}
                 result = diagnose(root, settings, command, native, chosen)
-                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.returncode, 0, (result.stderr, native.stderr))
                 report = json.loads(result.stdout)
                 self.assertFalse(report["repair_executed"])
                 self.assertFalse(report["network_used"])

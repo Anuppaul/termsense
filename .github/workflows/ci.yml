@@ -44,7 +44,7 @@ jobs:
         run: |
           rustup component add rustfmt clippy
           apt-get update
-          apt-get install -y --no-install-recommends zsh fish python3-numpy openssl
+          apt-get install -y --no-install-recommends zsh fish python3-numpy openssl jq
           printf '%s\n' 'path-include=/usr/share/man/man1/*' 'path-include=/usr/share/doc/*/copyright' > /etc/dpkg/dpkg.cfg.d/zz-termsense-test-docs
           apt-get install -y --no-install-recommends --reinstall coreutils
       - name: Verify source and packages

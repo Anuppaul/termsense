@@ -42,7 +42,7 @@ fn copy(args: &[String]) -> Option<(&str, &str, &str)> {
 
 // Only one GET URL and explicitly reviewed transport flags. Preserve the
 // origin; do not accept credentials, redirects, query strings or proxy settings.
-fn endpoint(args: &[String]) -> Option<(&str, &str, Option<&str>, &str)> {
+pub(super) fn endpoint(args: &[String]) -> Option<(&str, &str, Option<&str>, &str)> {
     let (url, flags) = args.split_last()?;
     let mut flags = flags.iter();
     while let Some(flag) = flags.next() {
