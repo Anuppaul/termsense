@@ -148,7 +148,7 @@ termsense --version
 termsense doctor
 ```
 
-Open a new interactive terminal after installing. Bash with the distribution startup files and Fish activate automatically. This branch builds Debian revision `0.2.0~rc.1-17`. The CLI version remains `0.2.0-rc.1`. Reopen the terminal after upgrading. If `termsense doctor` reports a different executable earlier on PATH, inspect and back up the old installation before removing it from PATH. The doctor never deletes a file.
+Open a new interactive terminal after installing. Bash with the distribution startup files and Fish activate automatically. This branch builds Debian revision `0.2.0~rc.1-19`. The CLI version remains `0.2.0-rc.1`. Reopen the terminal after upgrading. If `termsense doctor` reports a different executable earlier on PATH, inspect and back up the old installation before removing it from PATH. The doctor never deletes a file.
 
 For a portable install, extract `termsense_0.2.0-rc.1_linux_amd64.tar.gz` and run `./termsense-0.2.0-rc.1-linux-amd64/termsense --version`. You can place the executable on your PATH with `install -Dm755 termsense-0.2.0-rc.1-linux-amd64/termsense "$HOME/.local/bin/termsense"`. Keep the extracted `shell/` adapters where you can source them. From a source checkout, `bash scripts/install.sh` installs under `~/.local` by default. Avoid unintentionally shadowing a Debian installation.
 

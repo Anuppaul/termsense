@@ -40,31 +40,58 @@ fn copy(args: &[String]) -> Option<(&str, &str, &str)> {
     .then_some((src, dest, option))
 }
 
-// Preserve scheme, host, path or port, and all transport options. Do not
-// accept credentials, arbitrary URLs, redirects, queries or proxy settings.
-fn endpoint(args: &[String]) -> Option<(&str, &str, &str)> {
-    let [proxy, all, rest @ .., url] = args else {
-        return None;
-    };
-    if proxy != "--noproxy"
-        || all != "*"
-        || !(rest.is_empty()
-            || matches!(rest, [flag] if flag == "--fail" || flag == "-f")
-            || matches!(rest, [flag, n] if flag == "--connect-timeout" && digits(n)))
-    {
-        return None;
+// Only one GET URL and explicitly reviewed transport flags. Preserve the
+// origin; do not accept credentials, redirects, query strings or proxy settings.
+fn endpoint(args: &[String]) -> Option<(&str, &str, Option<&str>, &str)> {
+    let (url, flags) = args.split_last()?;
+    let mut flags = flags.iter();
+    while let Some(flag) = flags.next() {
+        match flag.as_str() {
+            "--fail" | "-f" | "--silent" | "-s" | "--show-error" | "-S" | "--fail-with-body" => {}
+            "--noproxy" if flags.next()?.as_str() == "*" => {}
+            "--connect-timeout" | "--max-time"
+                if flags.next()?.parse::<u32>().is_ok_and(|n| (1..=300).contains(&n)) => {}
+            _ => return None,
+        }
     }
     let (scheme, address) = url.split_once("://")?;
     let (authority, route) = address.split_once('/').unwrap_or((address, ""));
-    let (host, port) = authority.split_once(':')?;
+    let (host, port) = authority
+        .split_once(':')
+        .map_or((authority, None), |(host, port)| (host, Some(port)));
     if !matches!(scheme, "http" | "https")
-        || !host.parse::<std::net::Ipv4Addr>().ok()?.is_loopback()
-        || !digits(port)
-        || (!route.is_empty() && (!operand(route) || route.contains(' ')))
+        || !valid_host(host)
+        || port.is_some_and(|p| !digits(p))
+        || !valid_route(route)
     {
         return None;
     }
-    Some((scheme, host, port))
+    Some((scheme, host, port, route))
+}
+
+fn valid_host(host: &str) -> bool {
+    if let Ok(ip) = host.parse::<std::net::Ipv4Addr>() {
+        return ip.is_loopback();
+    }
+    // Reject ambiguous numeric IP spellings and local/private DNS suffixes.
+    let Some((_, tld)) = host.rsplit_once('.') else {
+        return false;
+    };
+    host.len() <= 253
+        && tld.len() >= 2
+        && tld.bytes().all(|b| b.is_ascii_alphabetic())
+        && !matches!(tld.to_ascii_lowercase().as_str(), "local" | "localhost" | "internal" | "lan" | "home" | "test" | "invalid" | "onion")
+        && host.split('.').all(|label| {
+            !label.is_empty()
+                && label.len() <= 63
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+                && label.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        })
+}
+
+fn valid_route(route: &str) -> bool {
+    route.is_empty() || (operand(route) && !route.contains(' '))
 }
 
 pub(super) fn keys(issue: &str, args: &[String]) -> &'static [&'static str] {
@@ -236,26 +263,28 @@ pub(super) fn edit(
             "Check the reviewed patch against the selected file without applying it."
         }
         "curl.connection" | "curl.port" | "curl.http_not_found" => {
-            let (scheme, host, port) = endpoint(argv)?;
-            let url = argv.last()?;
+            let (scheme, host, port, route) = endpoint(argv)?;
             let new_url = if plan.issue == "curl.http_not_found" {
-                let route = value.strip_prefix('/')?;
-                if !route.is_empty() && (!operand(route) || route.contains(' ')) {
+                let new_route = value.strip_prefix('/')?;
+                if !valid_route(new_route)
+                    || port.is_some_and(|p| !p.parse::<u16>().is_ok_and(|n| n > 0))
+                {
                     return None;
                 }
-                if port.parse::<u16>().ok()? == 0 {
-                    return None;
-                }
-                format!("{scheme}://{host}:{port}{value}")
+                let authority = port.map_or_else(|| host.to_owned(), |p| format!("{host}:{p}"));
+                format!("{scheme}://{authority}{value}")
             } else {
                 let number = value.parse::<u16>().ok()?;
-                if !digits(value) || number == 0 || port.parse::<u16>().ok() == Some(number) {
+                let default = if scheme == "https" { 443 } else { 80 };
+                let original = port.map_or(Some(default), |p| p.parse::<u16>().ok());
+                if !digits(value) || number == 0 || original == Some(number) {
                     return None;
                 }
-                url.replacen(&format!(":{port}"), &format!(":{number}"), 1)
+                let suffix = argv.last()?.split_once("://")?.1.contains('/');
+                format!("{scheme}://{host}:{number}{}{route}", if suffix { "/" } else { "" })
             };
             *argv.last_mut()? = new_url;
-            "Request the confirmed loopback service only after checking its identity. This may contact a different local application."
+            "Request the confirmed host and route only after reviewing the service identity, curl configuration and transport options. Confirm the expected status and content."
         }
         _ => return None,
     };

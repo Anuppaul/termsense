@@ -9,6 +9,30 @@ fn positive(s: &str) -> bool {
     s.bytes().all(|b| b.is_ascii_digit()) && s.parse::<u32>().is_ok_and(|n| n > 0)
 }
 
+// Unambiguous English cardinal literals only. Never guess quantities such
+// as "few", or rewrite an unrelated argument.
+fn cardinal(value: &str) -> Option<u32> {
+    const UNITS: [&str; 20] = [
+        "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
+        "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen",
+        "eighteen", "nineteen",
+    ];
+    const TENS: [&str; 8] = [
+        "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety",
+    ];
+    let lower = value.to_ascii_lowercase();
+    if let Some(n) = UNITS.iter().position(|s| *s == lower.as_str()) {
+        return Some(n as u32);
+    }
+    let (tens, unit) = lower.split_once('-').unwrap_or((&lower, ""));
+    let tens = (TENS.iter().position(|s| *s == tens)? as u32 + 2) * 10;
+    if unit.is_empty() && !lower.ends_with('-') {
+        return Some(tens);
+    }
+    let unit = UNITS[1..10].iter().position(|s| *s == unit)? as u32 + 1;
+    Some(tens + unit)
+}
+
 fn awk(script: &str, status: i32, text: &str) -> Option<Recovery> {
     if status != 2 {
         return None;
@@ -163,14 +187,20 @@ pub(super) fn recognize(context: &ErrorContext, text: &str) -> Option<Recovery> 
             ).replace(args, 0, &script[..1], "Quit on the first input line. Uppercase Q suppresses its output."))
         }
         ("awk", status, [script]) => awk(script, status, text),
-        ("find", 1, [_, option, value]) if guide == Some("find.depth")
+        ("find", 1, [root, option, value]) if guide == Some("find.depth")
+            && (root == "." || operand(root)) && matches!(option.as_str(), "-mindepth" | "-maxdepth")
             && line == format!("find: Expected a positive decimal integer argument to {option}, but got '{value}'") =>
         {
-            Some(Recovery::new(
+            let plan = Recovery::new(
                 "find.depth", InvalidInput, "Intended search depth",
                 "Supply a decimal depth. The starting point is depth 0 and its immediate children are at depth 1.",
                 "Check one item at the boundary and one item just outside the intended search depth.",
-            ))
+            );
+            Some(if let Some(n) = cardinal(value) {
+                plan.replace(args, 2, &n.to_string(), "Use the literal cardinal value as a decimal search depth.")
+            } else {
+                plan
+            })
         }
         ("find", 1, [_, option, value]) if guide == Some("find.file_type")
             && option == "-type" && line == format!("find: Unknown argument to -type: {value}") =>
@@ -190,14 +220,20 @@ pub(super) fn recognize(context: &ErrorContext, text: &str) -> Option<Recovery> 
                 "Compare the chosen field with the ordinary stat output for that same path.",
             ))
         }
-        ("diff", 2, [flag, count, _, _]) if flag == "-U" && guide == Some("diff.context_length")
+        ("diff", 2, [flag, count, left, right]) if flag == "-U" && guide == Some("diff.context_length")
+            && operand(left) && operand(right)
             && line == format!("diff: invalid context length '{count}'") =>
         {
-            Some(Recovery::new(
+            let plan = Recovery::new(
                 "diff.context_length", InvalidInput, "Number of surrounding lines",
                 "Use a nonnegative integer after -U. Plain -u uses the default context length.",
                 "Check the lines on each side of a change. Exit 1 means differences were found and exit 2 indicates trouble.",
-            ))
+            );
+            Some(if let Some(n) = cardinal(count) {
+                plan.replace(args, 1, &n.to_string(), "Compare the original files with the literal cardinal number of context lines.")
+            } else {
+                plan
+            })
         }
         ("diff", 2, [style, format, left, right]) if guide == Some("diff.output_style")
             && style == "-u" && format == "--line-format=%L" && operand(left) && operand(right) =>

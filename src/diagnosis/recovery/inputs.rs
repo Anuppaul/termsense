@@ -57,8 +57,12 @@ fn curl(args: &[String], code: i32, text: &str) -> Option<Recovery> {
             ))
         }
         7 => {
-            let (host, port) = authority.rsplit_once(':')?;
-            let port = port.parse::<u16>().ok()?;
+            let (host, port) = if let Some((host, port)) = authority.rsplit_once(':') {
+                (host, port.parse::<u16>().ok()?)
+            } else {
+                let url = args.iter().find(|arg| arg.starts_with("http://") || arg.starts_with("https://"))?;
+                (authority, if url.starts_with("https://") { 443 } else { 80 })
+            };
             let prefix = format!("curl: (7) Failed to connect to {host} port {port} after ");
             let elapsed = last.strip_prefix(&prefix)?.strip_suffix(" ms: Could not connect to server")?;
             elapsed.parse::<u64>().ok()?;

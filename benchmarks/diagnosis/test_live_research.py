@@ -208,3 +208,26 @@ class LiveResearch(unittest.TestCase):
         revoked = subprocess.run(args, env=self.env, capture_output=True, text=True, timeout=3)
         self.assertNotEqual(revoked.returncode, 0)
         self.assertIn("blocked", revoked.stderr)
+
+    def test_public_https_route_with_operator_confirmation(self):
+        # A real public HTTP failure, not a local HTTP fixture or fabricated stderr.
+        # The diagnosis itself is offline; only the two independently selected curl
+        # invocations may access the public network.
+        flags = ["curl", "--noproxy", "*", "--fail", "--silent", "--show-error", "--max-time", "20"]
+        wrong = [*flags, "https://docs.python.org/3/termsense-nonexistent-page-2026.html"]
+        expected = [*flags, "https://docs.python.org/3/library/venv.html"]
+        failed = subprocess.run(wrong, env=self.env, capture_output=True, timeout=25)
+        if failed.returncode != 22:
+            self.skipTest(f"Public Python documentation not reachable as expected: curl {failed.returncode}")
+        result = subprocess.run([BIN, "dynamic-diagnose", "--status", str(failed.returncode),
+                                 "--repair-input", "route=/3/library/venv.html", "--", *wrong],
+                                env=dict(self.env, TERMSENSE_RESEARCH_OFFLINE="1"),
+                                input=failed.stderr, capture_output=True, timeout=10, check=True)
+        receipt = json.loads(result.stdout)
+        self.assertFalse(receipt["repair_executed"])
+        self.assertFalse(receipt["network_used"])
+        self.assertEqual(receipt["decision"]["recommend"]["argv"], expected[1:], receipt)
+        verified = subprocess.run(expected, env=self.env, capture_output=True, timeout=25, check=True)
+        self.assertIn(b"venv", verified.stdout)
+        self.assertIn(b"virtual environment", verified.stdout)
+        print("LIVE guided public HTTPS repair", failed.returncode, "->", verified.returncode, len(verified.stdout), "bytes", flush=True)

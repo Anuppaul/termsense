@@ -2,6 +2,12 @@
 
 - Release policy: the owner approved the model-free diagnostic prerelease without detached publisher signing. CI, RustSec, license review, provenance and SHA-256 verification remain required.
 
+## Debian 0.2.0~rc.1-19
+
+- Normalize unambiguous English cardinal literals from zero to ninety-nine in native find depth and diff context diagnostics; keep ambiguous quantities unresolved.
+- Support operator-confirmed curl route and listener corrections for ordinary DNS names and loopback IPv4, preserving host and scheme and restricting request grammar. Never probe or execute suggested requests.
+- Verify all 25 previously abstained exact-argv cases through independently supplied operator intent and independently executed safe fixture commands; retain the original frozen exact-argv score separately.
+
 ## Debian 0.2.0~rc.1-18
 
 - Honor explicit official-manual deadlines across the transport layer (up to 20 seconds), without extending the general search budget. Independently probe Ubuntu HTTPS if retrieval times out.
