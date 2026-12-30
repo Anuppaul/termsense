@@ -50,7 +50,10 @@ fn endpoint(args: &[String]) -> Option<(&str, &str, Option<&str>, &str)> {
             "--fail" | "-f" | "--silent" | "-s" | "--show-error" | "-S" | "--fail-with-body" => {}
             "--noproxy" if flags.next()?.as_str() == "*" => {}
             "--connect-timeout" | "--max-time"
-                if flags.next()?.parse::<u32>().is_ok_and(|n| (1..=300).contains(&n)) => {}
+                if flags
+                    .next()?
+                    .parse::<u32>()
+                    .is_ok_and(|n| (1..=300).contains(&n)) => {}
             _ => return None,
         }
     }
@@ -80,13 +83,18 @@ fn valid_host(host: &str) -> bool {
     host.len() <= 253
         && tld.len() >= 2
         && tld.bytes().all(|b| b.is_ascii_alphabetic())
-        && !matches!(tld.to_ascii_lowercase().as_str(), "local" | "localhost" | "internal" | "lan" | "home" | "test" | "invalid" | "onion")
+        && !matches!(
+            tld.to_ascii_lowercase().as_str(),
+            "local" | "localhost" | "internal" | "lan" | "home" | "test" | "invalid" | "onion"
+        )
         && host.split('.').all(|label| {
             !label.is_empty()
                 && label.len() <= 63
                 && !label.starts_with('-')
                 && !label.ends_with('-')
-                && label.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                && label
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-')
         })
 }
 
@@ -281,7 +289,10 @@ pub(super) fn edit(
                     return None;
                 }
                 let suffix = argv.last()?.split_once("://")?.1.contains('/');
-                format!("{scheme}://{host}:{number}{}{route}", if suffix { "/" } else { "" })
+                format!(
+                    "{scheme}://{host}:{number}{}{route}",
+                    if suffix { "/" } else { "" }
+                )
             };
             *argv.last_mut()? = new_url;
             "Request the confirmed host and route only after reviewing the service identity, curl configuration and transport options. Confirm the expected status and content."
